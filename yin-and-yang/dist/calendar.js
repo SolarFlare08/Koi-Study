@@ -319,9 +319,18 @@ export function focusCalendarBlock(task,date=new Date()){
   return calendarBlocks([task],date).find(openFocusBlock);
 }
 
+export function focusTaskHolds(task,day,tasksById){
+  const holds=[];
+  if(task.snoozedUntil>day)holds.push({kind:'snoozed',day:task.snoozedUntil});
+  if(task.waitingFor)holds.push({kind:'waiting',subject:task.waitingFor.subject});
+  const prerequisites=unfinishedPrerequisites(task,tasksById);
+  if(prerequisites.length)holds.push({kind:'blocked',prerequisites});
+  return holds;
+}
+
 export function focusTaskQueue(tasks,date=new Date(),pinnedIds=[],tasksById=new Map(tasks.map(task=>[task.id,task]))){
   const day=dayKey(date);
-  const ready=tasks.filter(task=>!task.waitingFor&&!(task.snoozedUntil>day)&&!unfinishedPrerequisites(task,tasksById).length);
+  const ready=tasks.filter(task=>!focusTaskHolds(task,day,tasksById).length);
   const scheduled=[...new Set(calendarBlocks(ready,date).filter(openFocusBlock).map(block=>block.task))];
   const queued=new Set(scheduled);
   const unscheduled=ready.filter(task=>!queued.has(task)&&taskStatus(task,date)==='todo');

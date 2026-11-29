@@ -278,8 +278,14 @@ export const helpTopics = [
       'Set a task’s estimate and optional `Energy` in the task editor. In Garden, choose `Find a task by time`, enter your available minutes, and pick Light, Moderate, Demanding, or Any energy level. Garden shows ready tasks that fit, with higher priorities first.',
       'The finder remembers the last valid window you entered, including after a reload.'],
     tip:'Your pinned order is for today. A session started from a calendar block keeps that block’s task selected.',
-    action:'focus', actionLabel:'Open Garden', related:['resume','tomorrow','block-focus','task-bundles']
+    action:'focus', actionLabel:'Open Garden', related:['task-garden-readiness','resume','tomorrow','block-focus','task-bundles']
   },
+  {id:'task-garden-readiness',group:'Tasks & projects',title:'Find out why a task is missing from Garden',
+    summary:'Check the Garden focus queue section in a saved task’s editor.',
+    steps:['Open the task in Planner and look for Garden focus queue beneath its name.',
+      'The section lists any snooze date, what you’re waiting for, unfinished prerequisite tasks, or a schedule without work today. It also shows when a task is complete or belongs to an archived project.',
+      'To make it ready sooner, update its snooze, Waiting for, Waiting on, or Schedule fields, then choose Save task. Reopen the editor to check the saved status.'],
+    action:'planner',actionLabel:'Open Planner',related:['tasks','focus-queue','waiting-for']},
   {
     id:'task-bundles', group:'Tasks & projects', title:'Work through a task bundle in order',
     summary:'Group existing tasks and pick up where you left off across focus sessions.',

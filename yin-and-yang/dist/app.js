@@ -3,7 +3,7 @@ import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveni
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, blockProgressLabels, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusTotals, calendarPlanningBuffers, calendarTaskBlock, weekDays, focusCalendarBlock, focusTaskQueue, layoutBlocks, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, blockProgressLabels, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusTotals, calendarPlanningBuffers, calendarTaskBlock, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
 import {addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {currentFocusPause,editFocusPause} from './focus-replay.js';
@@ -4198,12 +4198,32 @@ function updateTemplateButtons(picker){
     button.disabled=!picker.value;
   }
 }
+function gardenTaskReadiness(task,archivedProject,now=new Date()){
+  const holds=focusTaskHolds(task,dayKey(now),taskIndex());
+  const reasons=holds.map(hold=>{
+    if(hold.kind==='snoozed')return `Snoozed until ${shortScheduleDate(hold.day)}.`;
+    if(hold.kind==='waiting')return `Waiting for ${hold.subject}.`;
+    return `Blocked by ${hold.prerequisites.map(item=>item.text).join(', ')}.`;
+  });
+  if(archivedProject)reasons.push('This task belongs to an archived project.');
+  const status=taskStatus(task,now);
+  if(status!=='todo'&&!focusCalendarBlock(task,now)){
+    if(status==='done')reasons.push('Already completed.');
+    else if(!task.repeat||task.repeat==='none')reasons.push(`Scheduled for ${shortScheduleDate(task.date)}.`);
+    else reasons.push('This repeating task has no occurrence scheduled today.');
+  }
+  return `<section class="task-garden-readiness" aria-labelledby="task-garden-readiness-title">
+    <h3 id="task-garden-readiness-title">Garden focus queue</h3>
+    ${reasons.length?`<ul>${reasons.map(reason=>`<li>${escape(reason)}</li>`).join('')}</ul>`:'<p>Available in today’s queue.</p>'}
+  </section>`;
+}
 function taskEditor(){
   const task=state.tasks.find(item=>item.id===editingTaskId);
   const values=task||taskDraft||{};
   const options=Object.entries(taskFrequencies).map(([value,label])=>`<option value="${value}" ${values.repeat===value?'selected':''}>${label}</option>`).join('');
   const projects=state.projects.filter(project=>!project.archived||project.id===values.projectId);
-  const projectName=projects.find(project=>project.id===values.projectId)?.name||'Inbox';
+  const project=projects.find(item=>item.id===values.projectId);
+  const projectName=project?.name||'Inbox';
   const projectOptions=projects.map(project=>`<option value="${escape(project.id)}" ${project.id===values.projectId?'selected':''}>${escape(project.name)}</option>`).join('');
   const subtasks=task?.subtasks||[];
   const split=taskSplitSuggestion(state,task);
@@ -4222,6 +4242,7 @@ function taskEditor(){
             <label class="sr-only" for="task-title">Task name</label>
             <textarea id="task-title" name="title" rows="2" maxlength="${Math.max(300,values.text?.length||0)}" placeholder="Task name" required>${escape(values.text)}</textarea>
           </div>
+          ${task?gardenTaskReadiness(task,project?.archived):''}
           <div class="task-calendar-options">
             <label class="task-important"><input type="checkbox" id="task-important" name="important" ${taskPriority(values)===1?'checked':''}> Important</label>
             <label class="task-calendar-color" for="task-calendar-color">Task color

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.12',date:'2026-11-29',title:'See why a task is missing from Garden',changes:[
+    'The task editor shows when a task is snoozed, waiting, blocked by prerequisites, or scheduled for another day.',
+    'See multiple reasons together, or confirm that a saved task is available in today’s focus queue.'
+  ]},
   {version:'6.1.11',date:'2026-11-29',title:'See the active app profile in Backups',changes:[
     'Check the current browser address or Windows profile folder in Backup and restore.',
     'See when the newest recovery copy was saved, including the full file path for a Windows disk backup.'
