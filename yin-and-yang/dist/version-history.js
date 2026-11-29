@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.11',date:'2026-11-29',title:'See the active app profile in Backups',changes:[
+    'Check the current browser address or Windows profile folder in Backup and restore.',
+    'See when the newest recovery copy was saved, including the full file path for a Windows disk backup.'
+  ]},
   {version:'6.1.10',date:'2026-11-29',title:'Navigate the Calendar timeline by keyboard',changes:[
     'Move a visible cursor between dates and 15-minute slots in the Planned timeline.',
     'Press Enter to create a task or event at the selected time, then return to that slot after saving or closing the editor.'

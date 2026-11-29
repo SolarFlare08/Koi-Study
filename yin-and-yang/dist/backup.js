@@ -382,6 +382,16 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
   dialog.innerHTML=`<form id="backup-form">
     <header><h2 id="backup-title">Backup and restore</h2><button type="button" data-backup-close aria-label="Close backup and restore">×</button></header>
     <p>Download your tasks, calendar, journal, notes, reading history, crochet projects, and settings in one file.</p>
+    <section class="backup-profile" aria-labelledby="backup-profile-title">
+      <h3 id="backup-profile-title">Current app profile</h3>
+      <p id="backup-profile-kind"></p>
+      <p id="backup-profile-location" class="backup-location"></p>
+      <h4>Latest recovery copy</h4>
+      <div role="status">
+        <p id="backup-copy-summary"></p>
+        <p id="backup-copy-location" class="backup-location" hidden></p>
+      </div>
+    </section>
     <p id="backup-result" role="status" hidden></p>
     <section id="backup-previous" class="backup-previous" aria-labelledby="backup-previous-title" hidden>
       <h3 id="backup-previous-title">Before the last import</h3>
@@ -396,7 +406,7 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
     </section>
     <section class="automatic-backup-card"><h3>Automatic protection</h3><p>Every five minutes while open, changed data gets a snapshot. Keep the last three automatic snapshots separately from your five manual restore points.</p><p id="automatic-backup-status" role="status"></p><button type="button" id="automatic-backup-now">Back up now</button> <button type="button" id="automatic-backup-folder" hidden>Open backup folder</button></section><button type="button" id="download-backup">Download backup</button>
     <section class="backup-restore" aria-labelledby="restore-points-heading"><h3 id="restore-points-heading">Local restore points</h3>
-      <p>Keep up to five snapshots in this browser. Saving another drops the oldest.</p>
+      <p>Keep up to five snapshots in this profile. Saving another drops the oldest.</p>
       <button type="button" id="save-restore-point" class="workspace-primary">Save restore point</button>
       <ul id="restore-points-list"></ul></section>
     <div class="backup-restore">
@@ -408,10 +418,14 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
       <button type="submit" id="apply-backup" hidden disabled>Restore selected sections</button>
     </div></form>`;
   const autoStatus=dialog.querySelector('#automatic-backup-status');
+  const profileKind=dialog.querySelector('#backup-profile-kind'),profileLocation=dialog.querySelector('#backup-profile-location');
+  const copySummary=dialog.querySelector('#backup-copy-summary'),copyLocation=dialog.querySelector('#backup-copy-location');
+  const desktop=Boolean(automaticBackup?.desktop||location.hostname==='yin-and-yang.local'&&window.chrome?.webview);
+  profileKind.textContent=sandbox?(desktop?'Windows app · Admin sandbox':'Browser · Admin sandbox'):desktop?'Windows app profile':'Current browser profile';
   if(sandbox)dialog.querySelector('.automatic-backup-card').hidden=true;
   function updateAutomaticStatus(){
     const value=automaticBackup?.status();
-    autoStatus.textContent=value?[value.local,value.disk].join(' · '):'Automatic backups are unavailable.';
+    autoStatus.textContent=value?(desktop?[value.local,value.disk].join(' · '):value.local):'Automatic backups are unavailable.';
     renderPoints();
   }
   window.addEventListener('garden-backup-status',updateAutomaticStatus);
@@ -428,7 +442,7 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
   const restorePrevious=dialog.querySelector('#restore-previous-backup'),confirmRollback=dialog.querySelector('#confirm-backup-rollback');
   const result=dialog.querySelector('#backup-result'),rollbackStatus=dialog.querySelector('#backup-rollback-status');
   const resultKey=sandbox?'yin-and-yang.sandbox-restore-result':'yin-and-yang.restore-result';
-  let staged, shown, revision=0,busy=false;
+  let staged,shown,pointsMarkup,revision=0,busy=false;
   const selected=()=>new Set([...sectionList.querySelectorAll('input:checked')].map(input=>input.value));
   function setBusy(value){
     busy=value;
@@ -484,10 +498,24 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
     report('');
   }
   function renderPoints(){
-    pointList.innerHTML=[...(automaticBackup?.points()||[]).map(p=>({...p,automatic:true})),...loadRestorePoints(storage)].map(point=>{
+    const automatic=automaticBackup?.points()||[],manual=loadRestorePoints(storage);
+    const disk=automaticBackup?.diskPoint();
+    const localProfile=sandbox?'this sandbox':desktop?'this Windows profile':'this browser profile';
+    profileLocation.textContent=desktop?automaticBackup?.status().profilePath||'On this device':location.origin;
+    const latest=[
+      {at:disk?.at,label:'Windows disk backup',where:disk?.path||'Windows backup folder'},
+      {at:automatic[0]?.snapshot.exportedAt,label:'Automatic restore point',where:'IndexedDB in '+localProfile},
+      {at:manual[0]?.snapshot.exportedAt,label:'Manual restore point',where:'Local storage in '+localProfile}
+    ].filter(copy=>Number.isFinite(Date.parse(copy.at))).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0];
+    const summary=latest?`${latest.label} · ${new Date(latest.at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})}`:'No recovery copy found yet.';
+    if(copySummary.textContent!==summary)copySummary.textContent=summary;
+    if(copyLocation.textContent!==(latest?.where||''))copyLocation.textContent=latest?.where||'';
+    copyLocation.hidden=!latest;
+    const markup=[...automatic.map(p=>({...p,automatic:true})),...manual].map(point=>{
       const date=new Date(point.snapshot.exportedAt).toLocaleString([],{dateStyle:'medium',timeStyle:'medium'});
       return `<li><button type="button" data-restore-point="${escape(point.id)}">${point.automatic?'Automatic · ':'Manual · '}${escape(date)}</button></li>`;
     }).join('')||'<li>No restore points saved yet.</li>';
+    if(markup!==pointsMarkup){pointList.innerHTML=markup;pointsMarkup=markup;}
   }
   function stage(parsed,label){
     staged=parsed;
@@ -564,6 +592,7 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
   dialog.addEventListener('close',clear);
   function open(message=''){
     clear();updateAutomaticStatus();showPrevious();
+    automaticBackup?.refresh();
     result.textContent=message;result.hidden=!message;
     dialog.showModal();
     if(message&&!previous.hidden)restorePrevious.focus({preventScroll:true});

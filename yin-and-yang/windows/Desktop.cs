@@ -219,7 +219,7 @@ internal sealed class Desktop : Form
                 .OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault();
         }
         view.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {
-            type = "backup-result", error = error, requestId = requestId,
+            type = "backup-result", error = error, requestId = requestId, profilePath = profile,
             at = latest == null ? null : latest.LastWriteTimeUtc.ToString("o"),
             path = latest == null ? null : latest.FullName
         }));
@@ -511,6 +511,9 @@ internal sealed class Desktop : Form
                         return state().settings.dailyFocusGoal===90?'passed':'Daily goal was not persisted';
                     }catch(error){return error.message;}})()");
                     if (checks != "\"passed\"") throw new InvalidOperationException("UI checks failed: " + checks);
+                    await VerifyScript("document.querySelector('#backup-profile-location').textContent===" + serializer.Serialize(profile) +
+                        " && document.querySelector('#backup-copy-location').textContent.startsWith(" + serializer.Serialize(Path.Combine(profile, "Backups") + Path.DirectorySeparatorChar) + ")",
+                        "Backups did not show the current Windows profile and recovery file.");
                     await Task.Delay(600);
                     string backupCheck = await view.ExecuteScriptAsync(@"(function(){
                         const point=document.querySelector('[data-restore-point]');
