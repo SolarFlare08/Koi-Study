@@ -115,7 +115,7 @@ const taskMenu=$('#task-menu');
 const builtinRoutines=[{id:'classic',name:'Classic',focus:25*60000,rest:5*60000},{id:'deep',name:'Deep work',focus:50*60000,rest:10*60000}];
 const desktopTasks=matchMedia('(min-width: 981px)');
 let editingTaskId=null,editingBlockId=null,renderedTaskDay='',agendaMinute=-1,agendaOffset=0,agendaMarkup='';
-let taskEditorScroll=null;
+let editorScroll=null;
 let taskDraft=null,blockDraft=null,calendarLayoutDay='',calendarOpenMinute,eventDraft=null,focusSwitch=null;
 let railDate='',railMonth=null,railMarkup='';
 let calendarAnchor=null,calendarExit=null,menuTaskId=null,menuAnchor=null,taskColorMenuId=null;
@@ -126,7 +126,7 @@ let capturePointer=null,nativeNotes=[],captureApiAvailable=true,syncingCaptures=
 let activeCaptureContext;
 let reopenTasksAfterCalendar=false;
 let effectiveAppearance=state.appearance, resumeTaskId=null, captureActionKey=null;
-let renderedGardenGrowth, renderedGardenProjects, selectedLandmark=null, gardenHistoryFilter='all', recapOrigin=null, recapMove=null;
+let renderedGardenGrowth, renderedGardenProjects, selectedLandmark=null, gardenHistoryFilter='all', recapOrigin=null, recapMove=null, recapReturn=null;
 let gardenFrom='',gardenThrough='',snapshotThrough='',selectedCourse='',gardenDuskPreview=false;
 let seasonPreview='',comparisonDates=null,snapshotLayoutId='',paintedGardenDesign;
 let renderedGardenDesign;
@@ -3043,9 +3043,10 @@ function dayRecapMarkup(){
   const {today,tomorrow,finished,moves,focus,blocks,due,firstTask,allDay,rituals:todayRituals}=summarizeDay(state,gardenTasks());
   const tasks=taskIndex();
   const list=(rows,empty)=>rows.length?`<ul>${rows.join('')}</ul>`:`<p>${empty}</p>`;
-  const entry=(title,detail,target)=>{
+  const entry=(title,detail,target,key)=>{
     const content=`<strong>${escape(title)}</strong>${detail?`<small>${escape(detail)}</small>`:''}`;
-    return target?`<button class="recap-entry" type="button" aria-haspopup="dialog" ${target}>${content}${icon('right')}</button>`:content;
+    return target?`<button class="recap-entry" type="button" aria-haspopup="dialog" ${target}
+      ${key?`data-recap-entry-key="${escape(JSON.stringify(key))}"`:''}>${content}${icon('right')}</button>`:content;
   };
   const taskTarget=(id,date)=>tasks.has(id)?`data-recap-task="${escape(id)}"${date?` data-occurrence="${escape(date)}"`:''}`:'';
   const blockTarget=({task,block,occurrence,taskDay,event})=>event?
@@ -3053,7 +3054,7 @@ function dayRecapMarkup(){
     `data-recap-block data-task="${escape(task)}" data-block="${escape(block)}" data-occurrence="${escape(occurrence)}" data-task-day="${escape(taskDay)}"`;
   const completed=[...finished].sort((a,b)=>b.at-a.at).map(item=>{
     const occurrence=item.id.slice(item.taskId.length+1);
-    return `<li>${entry(item.text,'',taskTarget(item.taskId,/^\d{4}-\d{2}-\d{2}$/.test(occurrence)?occurrence:today))}</li>`;
+    return `<li>${entry(item.text,'',taskTarget(item.taskId,/^\d{4}-\d{2}-\d{2}$/.test(occurrence)?occurrence:today),['finished',item.id])}</li>`;
   });
   for(const kind of completedRecapRituals(today,todayRituals)){
     completed.push(`<li>${entry(rituals[kind].label,'',`data-recap-ritual="${kind}" data-date="${today}"`)}</li>`);
@@ -3061,12 +3062,13 @@ function dayRecapMarkup(){
   const moved=moves.map(item=>{
     const target=recapMoveTarget(item,tasks,state.calendarEvents);
     const link=target?.event||target?.occurrence?blockTarget(target):taskTarget(target?.task);
-    return `<li>${entry(item.title,`${recapPosition(item.from)} → ${recapPosition(item.to)}`,link)}</li>`;
+    return `<li>${entry(item.title,`${recapPosition(item.from)} → ${recapPosition(item.to)}`,link,target?.task?['moved',item.id]:null)}</li>`;
   });
   const upcoming=[...allDay.map(event=>`<li>${entry(event.title,'All day',blockTarget({event:event.id}))}</li>`),
     ...blocks.map(block=>`<li>${entry(block.event?.title||block.task.text,calendarBlockTimeLabel(block),
-      blockTarget({event:block.event?.id,task:block.task?.id,block:block.blockId,occurrence:block.occurrence,taskDay:block.taskDay}))}</li>`),
-    ...due.map(task=>`<li>${entry(task.text,task.deadline===tomorrow?'Deadline':'Dated task',taskTarget(task.id,tomorrow))}</li>`)];
+      blockTarget({event:block.event?.id,task:block.task?.id,block:block.blockId,occurrence:block.occurrence,taskDay:block.taskDay}),
+      block.task?['block',block.task.id,block.blockId||null,block.occurrence]:null)}</li>`),
+    ...due.map(task=>`<li>${entry(task.text,task.deadline===tomorrow?'Deadline':'Dated task',taskTarget(task.id,tomorrow),['due',task.id])}</li>`)];
   const thoughts=[...availableCaptures(),...state.captureArchive]
     .filter(note=>dayKey(new Date(note.createdAt))===today)
     .sort((a,b)=>b.createdAt-a.createdAt).map(note=>`<li>${entry(note.text.trim().split(/\r?\n/)[0].slice(0,90),
@@ -3076,11 +3078,11 @@ function dayRecapMarkup(){
     <dl class="recap-totals"><div><dt>Focused</dt><dd>${focused}</dd></div>
       <div><dt>Completed</dt><dd>${completed.length}</dd></div><div><dt>Moved</dt><dd>${moves.length}</dd></div></dl>
     <div class="day-recap-sections">
-      <section><h3>Finished today</h3>${list(completed,'No completed items today.')}</section>
+      <section data-recap-section="finished"><h3>Finished today</h3>${list(completed,'No completed items today.')}</section>
       ${recapUnfinishedMarkup(today,tomorrow,firstTask,entry,taskTarget)}
-      <section><h3>Moved today</h3>${list(moved,'No schedule changes recorded today.')}</section>
-      <section><h3>Tomorrow · ${shortScheduleDate(tomorrow)}</h3>
-      ${firstTask?entry(firstTask.text,'First focus task',taskTarget(firstTask.id,tomorrow)):''}${list(upcoming,'Nothing lined up yet.')}
+      <section data-recap-section="moved"><h3>Moved today</h3>${list(moved,'No schedule changes recorded today.')}</section>
+      <section data-recap-section="tomorrow"><h3>Tomorrow · ${shortScheduleDate(tomorrow)}</h3>
+      ${firstTask?entry(firstTask.text,'First focus task',taskTarget(firstTask.id,tomorrow),['first',firstTask.id]):''}${list(upcoming,'Nothing lined up yet.')}
       <button type="button" class="text-button" id="recap-open-tomorrow">Plan tomorrow</button></section>
       ${thoughts.length?`<section><h3>Captured today</h3>${list(thoughts,'')}</section>`:''}
       <button type="button" class="text-button" data-evening-lights>Evening lights</button>${shutdownMarkup(today)}
@@ -3097,7 +3099,7 @@ function recapUnfinishedMarkup(today,tomorrow,firstTask,entry,taskTarget){
     const {task,slot,occurrence,key}=item;
     const detail=slot?[occurrence===today?'':shortScheduleDate(occurrence),calendarBlockTimeLabel({},slot)].filter(Boolean).join(' · '):
       task.date?recapPosition({date:task.date}):'Unscheduled';
-    const title=entry(task.text,detail,taskTarget(task.id,slot?.taskDay||today));
+    const title=entry(task.text,detail,taskTarget(task.id,slot?.taskDay||today),['unfinished',key]);
     const attrs=`class="recap-unfinished-row" data-recap-key="${escape(key)}" data-recap-day="${today}"`;
     if(reviewed.has(key)){
       leftOpen.push(`<li ${attrs}>${title}<div class="recap-actions">${action(item,'review','Review again')}</div></li>`);
@@ -3117,10 +3119,39 @@ function recapUnfinishedMarkup(today,tomorrow,firstTask,entry,taskTarget){
         <div class="recap-actions">${action(item,'cancel','Cancel')}${preview.error?'':action(item,'move','Confirm move')}</div>
       </div>`:''}</li>`);
   }
-  return `<section class="recap-unfinished" aria-labelledby="recap-unfinished-title"><h3 id="recap-unfinished-title" tabindex="-1">Unfinished today <small>${pending.length}</small></h3>
+  return `<section class="recap-unfinished" data-recap-section="unfinished" aria-labelledby="recap-unfinished-title"><h3 id="recap-unfinished-title" tabindex="-1">Unfinished today <small>${pending.length}</small></h3>
     ${pending.length?`<ul>${pending.join('')}</ul>`:'<p>No unfinished items to review.</p>'}
     ${leftOpen.length?`<details class="recap-left-open"><summary>Left open · ${leftOpen.length}</summary><ul>${leftOpen.join('')}</ul></details>`:''}
   </section>`;
+}
+function rememberRecapPlace(entry){
+  const section=entry.closest('[data-recap-section]'),panel=visiblePanel();
+  const entries=[...section.querySelectorAll('[data-recap-entry-key]')];
+  const index=entries.indexOf(entry);
+  return {workspace,day:dayKey(),anchor:lastAnchor,top:panel.scrollTop,section:section.dataset.recapSection,
+    keys:[entry,entries[index+1],entries[index-1]].filter(Boolean).map(button=>button.dataset.recapEntryKey),
+    leftOpen:panel.querySelector('.recap-left-open')?.open,move:recapMove};
+}
+function returnToRecap(place){
+  if(!place||place.workspace!==workspace)return false;
+  const anchor=place.anchor?.isConnected?place.anchor:
+    workspace==='planner'?($('[data-day-recap]')||$('#planner-heading')):$('[data-panel="progress"]');
+  openPanel('day-recap',anchor);
+  const panel=visiblePanel();
+  if(place.day!==dayKey())return true;
+  if(place.move){recapMove=place.move;refreshPanel();}
+  const reviewed=panel.querySelector('.recap-left-open');
+  if(reviewed)reviewed.open=Boolean(place.leftOpen);
+  panel.scrollTop=place.top;
+  const candidate=place.keys.map(key=>panel.querySelector(`[data-recap-entry-key="${CSS.escape(key)}"]`))
+    .find(button=>button?.getClientRects().length);
+  const fallback=panel.querySelector(`[data-recap-section="${place.section}"] h3`)||panel.querySelector('#panel-title');
+  if(!candidate)fallback.tabIndex=-1;
+  const target=candidate||fallback;
+  target.focus({preventScroll:true});
+  const rect=target.getBoundingClientRect(),bounds=panel.getBoundingClientRect();
+  if(rect.top<bounds.top||rect.bottom>bounds.bottom)target.scrollIntoView({block:'nearest'});
+  return true;
 }
 function recapTomorrowMove(item,today){
   const {task,slot,blockId,occurrence}=item;
@@ -3376,7 +3407,7 @@ function clearGardenDone(entries){
 function openTaskEditor(id,anchor,defaults=null){
   editingTaskId=id??null;
   taskDraft=defaults;
-  if(workspace==='focus')setTaskSidebar(true);
+  if(workspace==='focus'&&!recapReturn)setTaskSidebar(true);
   openPanel('task-editor',anchor);
 }
 function openBlockEditor(id,anchor,blockId=null,defaults=null){
@@ -5138,8 +5169,10 @@ function keepEditorScroll(){
   };
 }
 function openPanel(id,anchor,landmarkIndex=null){
+  const nextRecap=anchor?.hasAttribute('data-recap-entry-key')?recapReturn:null;
   if(closePanel(false)===false)return;
-  if(id==='task-editor')taskEditorScroll=keepEditorScroll();
+  recapReturn=nextRecap;
+  if(id==='task-editor'||id==='block-editor'&&workspace==='calendar')editorScroll=keepEditorScroll();
   if(id==='day-recap')recapMove=null;
   if(id==='capture')activeCaptureContext=currentCaptureContext();
   if(id==='focus-goal')goalTimer=state.timer;
@@ -5177,25 +5210,27 @@ function closePanel(restore=true){
   if(restore&&returnToCaptureInbox&&(['capture-project','capture-link'].includes(activePanel)||activePanel==='task-editor'&&taskDraft?.captureKey)){
     returnToCaptureInbox=false;openCaptureInbox(false);return;
   }
-  const wasEvening=activePanel==='evening-lights';
-  const restoreScroll=activePanel==='task-editor'?taskEditorScroll:null;
-  if(restoreScroll)taskEditorScroll=null;
+  const closed=activePanel,wasEvening=closed==='evening-lights';
+  const restoreScroll=editorScroll,place=recapReturn;
+  editorScroll=null;recapReturn=null;
   app.classList.remove('evening-view','evening-layout');
   if(activePanel==='garden-landmark')landmarkPanelSize.disconnect();
   const p=visiblePanel();if(p){if(p.id==='music-panel'){p.classList.add('music-hidden');p.setAttribute('aria-hidden','true');p.inert=true;p.querySelector('h2').id='music-hidden-title';p.setAttribute('aria-labelledby','music-hidden-title');}else p.remove();}
-  if(lastAnchor){
-    lastAnchor.setAttribute('aria-expanded','false');
-    if(restore){
-      const anchor=lastAnchor.isConnected?lastAnchor:lastAnchor.classList.contains('recap-entry')&&recapOrigin?.isConnected?recapOrigin:
-        inSchedule()?$('#planner-heading'):$('#sidebar-calendar');
-      anchor.focus({preventScroll:true});
-    }
-  }
+  lastAnchor?.setAttribute('aria-expanded','false');
   if(selectedLandmark!==null)$(`[data-garden-landmark="${selectedLandmark}"]`)?.classList.remove('landmark-selected');
   selectedLandmark=null;
   activePanel=null;
   if(wasEvening)render();
   restoreScroll?.();
+  if(restore&&lastAnchor&&!returnToRecap(place)){
+    if(workspace==='calendar'&&['task-editor','block-editor','calendar-block'].includes(closed)){
+      restoreCalendarEditorFocus(lastAnchor);
+    }else{
+      const anchor=lastAnchor.isConnected?lastAnchor:lastAnchor.classList.contains('recap-entry')&&recapOrigin?.isConnected?recapOrigin:
+        inSchedule()?$('#planner-heading'):$('#sidebar-calendar');
+      anchor.focus({preventScroll:true});
+    }
+  }
   wake();
 }
 function refreshPanel(){
@@ -5828,15 +5863,17 @@ function closeTaskMenu(restore=true){
   wake();
 }
 
-function deleteTask(id){
+function deleteTask(id,restoreFocus){
   const index=state.tasks.findIndex(task=>task.id===id);
   if(index<0)return;
   const undo=restoreDeletedTask(state.tasks[index],index),before=state.activeTask;
   state.tasks=state.tasks.filter(task=>task.id!==id);
   if(state.activeTask===id)state.activeTask=null;
   persist();refreshTasks();
-  const focus=state.focusMode?currentTaskButton:inSchedule()?$('#planner-heading'):taskSidebar.hidden?taskToggle:$('#sidebar-add-task');
-  focus.focus({preventScroll:true});
+  if(!restoreFocus?.()){
+    const focus=state.focusMode?currentTaskButton:inSchedule()?$('#planner-heading'):taskSidebar.hidden?taskToggle:$('#sidebar-add-task');
+    focus.focus({preventScroll:true});
+  }
   confirmChange('Task deleted.',restoreActiveTask(undo,before,state.activeTask));
 }
 let nextCompletionRipple=false;
@@ -7278,34 +7315,48 @@ function focusCalendarEditOrigin(anchor){
   }
   const timeline=planner.calendarVisible();
   const scroller=timeline?calendarScroll:$('#planner-content');
+  const onScreen=button=>{
+    if(!button?.getClientRects().length)return false;
+    if(!scroller.contains(button))return true;
+    const rect=button.getBoundingClientRect(),viewport=scroller.getBoundingClientRect();
+    const headerHeight=timeline&&button.closest('.calendar-day')?calendarGrid.querySelector('.calendar-days').offsetHeight:0;
+    return rect.right>viewport.left&&rect.left<viewport.right&&rect.bottom>viewport.top+headerHeight&&rect.top<viewport.bottom&&
+      !button.closest('[aria-hidden=true]');
+  };
   let target=anchor?.isConnected?anchor:null;
   if(!target&&anchor){
     const key=anchor.dataset.calendarEvent?'calendarEvent':anchor.dataset.task?'task':null;
     const idAttribute=key==='calendarEvent'?'data-calendar-event':'data-task';
     const scope=anchor.closest('.calendar-day,.calendar-date,.planner-month-cell');
     const day=scope?.dataset.date||scope?.dataset.boardDay||anchor.dataset.occurrence;
-    if(key)target=[...scroller.querySelectorAll(`button[${idAttribute}="${CSS.escape(anchor.dataset[key])}"]`)].find(button=>{
-      const column=button.closest('.calendar-day,.calendar-date,.planner-month-cell');
-      return (!day||day===(column?.dataset.date||column?.dataset.boardDay||button.dataset.occurrence))&&
-        ['eventDay','occurrence','block'].every(name=>(anchor.dataset[name]||'')===(button.dataset[name]||''));
-    });
+    if(key){
+      const options=[...scroller.querySelectorAll(`button[${idAttribute}="${CSS.escape(anchor.dataset[key])}"]`)].filter(onScreen);
+      target=options.find(button=>{
+        const column=button.closest('.calendar-day,.calendar-date,.planner-month-cell');
+        return (!day||day===(column?.dataset.date||column?.dataset.boardDay||button.dataset.occurrence))&&
+          ['eventDay','occurrence','block'].every(name=>(anchor.dataset[name]||'')===(button.dataset[name]||''));
+      });
+      if(!target&&key==='task'){
+        const task=state.tasks.find(task=>task.id===anchor.dataset.task);
+        if(anchor.dataset.block||task?.repeat==='none'){
+          target=options.find(button=>(button.dataset.block||'')===(anchor.dataset.block||''));
+        }
+      }
+    }
   }
-  if(target&&scroller.contains(target)){
-    const rect=target.getBoundingClientRect(),viewport=scroller.getBoundingClientRect();
-    const headerHeight=timeline&&target.closest('.calendar-day')?calendarGrid.querySelector('.calendar-days').offsetHeight:0;
-    if(rect.right<=viewport.left||rect.left>=viewport.right||rect.bottom<=viewport.top+headerHeight||rect.top>=viewport.bottom||
-      target.closest('[aria-hidden=true]'))target=null;
-  }
-  (target||(timeline?scroller:$('#planner-heading'))).focus({preventScroll:true});
+  (onScreen(target)?target:timeline?scroller:$('#planner-heading')).focus({preventScroll:true});
+}
+function restoreCalendarEditorFocus(anchor){
+  if(planner.calendarVisible())updatePlannerViewport();
+  focusCalendarEditOrigin(anchor);
 }
 function finishCalendarEdit(){
-  const anchor=lastAnchor;
-  const restore=workspace==='calendar'?keepEditorScroll():null;
+  const anchor=lastAnchor,place=recapReturn;
+  const restore=editorScroll||(workspace==='calendar'?keepEditorScroll():null);
   closePanel(false);
   refreshTasks();
   restore?.();
-  if(restore&&planner.calendarVisible())updatePlannerViewport();
-  focusCalendarEditOrigin(anchor);
+  if(!returnToRecap(place))restoreCalendarEditorFocus(anchor);
 }
 $('#calendar-jump-date').addEventListener('change',event=>{
   if(!event.target.value)return;
@@ -7719,6 +7770,7 @@ root.addEventListener('click',e=>{
   if(recap){
     const {recapTask,recapCapture,recapRitual,date}=recap.dataset;
     recapOrigin=lastAnchor;
+    if(recap.hasAttribute('data-recap-entry-key'))recapReturn=rememberRecapPlace(recap);
     if(recapTask)openTaskEditor(recapTask,recap);
     else if(recap.hasAttribute('data-recap-block'))openCalendarBlock(recap);
     else if(recapCapture)openCapturedThought(recapCapture);
@@ -7993,7 +8045,15 @@ root.addEventListener('click',e=>{
     positionPanel(visiblePanel(),lastAnchor);return;
   }
   if(btn.id==='delete-task'){
-    closePanel(false);deleteTask(editingTaskId);
+    const anchor=lastAnchor,place=recapReturn,restore=editorScroll;
+    closePanel(false);
+    deleteTask(editingTaskId,()=>{
+      restore?.();
+      if(returnToRecap(place))return true;
+      if(workspace!=='calendar')return false;
+      restoreCalendarEditorFocus(anchor);return true;
+    });
+    return;
   }
   if(btn.id==='task-detail-complete'){
     const task=state.tasks.find(item=>item.id===editingTaskId);
@@ -8010,9 +8070,10 @@ root.addEventListener('click',e=>{
     if(!task)return;
     const finishUndo=captureTaskChange(task,['blocks']);
     task.blocks=task.blocks.filter(block=>block.id!==editingBlockId);
-    closePanel(false);persist();refreshTasks();
-    (inSchedule()?$('#planner-heading'):$('#sidebar-calendar')).focus({preventScroll:true});
-    confirmChange('Block deleted.',finishUndo());
+    const undo=finishUndo();
+    if(!persist()){undo?.(state);return;}
+    finishCalendarEdit();
+    confirmChange('Block deleted.',undo);
   }
 });
 root.addEventListener('keydown',event=>{
@@ -8661,7 +8722,7 @@ root.addEventListener('submit',e=>{
       state.activeTask=before;
       return;
     }
-    const restoreScroll=taskEditorScroll,editOrigin=lastAnchor;
+    const restoreScroll=editorScroll,editOrigin=lastAnchor,place=recapReturn;
     closePanel(false);refreshTasks();
     if(captureKey&&returnToCaptureInbox){restoreScroll?.();finishCaptureFiling('Thought filed as a task.');return;}
     let noteField;
@@ -8674,13 +8735,12 @@ root.addEventListener('submit',e=>{
       restoreScroll?.();openDeadlinePlanner(task.id,anchor);return;
     }
     if(status==='upcoming'&&workspace==='focus')$('.task-upcoming')?.setAttribute('open','');
-    if(fromCurrentTask)currentTaskButton.focus({preventScroll:true});
-    else if(workspace==='planner')$('#planner-heading').focus({preventScroll:true});
-    else if(!inSchedule()&&!linkedNote)taskSidebar.querySelector(`[data-task="${CSS.escape(task.id)}"] .task-open`)?.focus({preventScroll:true});
     restoreScroll?.();
-    if(workspace==='calendar'){
-      if(planner.calendarVisible())updatePlannerViewport();
-      focusCalendarEditOrigin(editOrigin);
+    if(!returnToRecap(place)){
+      if(fromCurrentTask)currentTaskButton.focus({preventScroll:true});
+      else if(workspace==='calendar')restoreCalendarEditorFocus(editOrigin);
+      else if(workspace==='planner')$('#planner-heading').focus({preventScroll:true});
+      else if(!linkedNote)taskSidebar.querySelector(`[data-task="${CSS.escape(task.id)}"] .task-open`)?.focus({preventScroll:true});
     }
     const move=finishMove?.();
     if(move)confirmChange('Task moved.',restoreActiveTask(move,before,state.activeTask));
@@ -8704,7 +8764,7 @@ root.addEventListener('submit',e=>{
     const previous=state.history,followUpId=blockDraft?.incompleteSessionId;
     if(followUpId)state.history=previous.map(item=>item.id===followUpId&&!item.followUp?{...item,followUp:'rescheduled'}:item);
     if(!persist()){undo?.(state);state.history=previous;return;}
-    if(workspace==='calendar')finishCalendarEdit();
+    if(workspace==='calendar'||recapReturn)finishCalendarEdit();
     else{
       closePanel(false);refreshTasks();
       openSchedule('calendar',calendarToggle,new Date(`${date}T00:00:00`),Math.max(0,timeMinutes(time)-60));

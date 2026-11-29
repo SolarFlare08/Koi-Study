@@ -13,7 +13,7 @@ export const helpTopics = [
   {id:'calendar-timeline',group:'Calendar',title:'Read short blocks, overlaps, and buffers',summary:'Use the timeline labels and the legend below the grid.',steps:[
     'In Calendar’s Day, 3 days, or Week view, short blocks show the title on one line. The shortest blocks appear as narrow time marks. Hover or Tab to either one to see its full title and time.',
     'In Planned view, a corner mark means the block shares time with another visible block. Stripes along the day’s right edge indicate travel, setup, or recovery time saved under Planning buffers.',
-    'When you save edits, Calendar keeps your date and scroll position. If you move a block out of view, use the date controls to find it.'
+    'Save, close, or press Escape in a task or block editor to return to the same Calendar block and scroll position. If the block moved out of view, Calendar returns focus to the schedule so you can continue from the same date.'
   ],related:['resize-calendar','move-blocks']},
   {id:'quick-task-capture',group:'Calendar & planning',title:'Capture a task in one line',summary:'See the parsed task before saving it.',
     steps:['In Garden, open Session tools → Capture a task. Try “Review chapter 4 tomorrow for 30m”.',
@@ -356,6 +356,7 @@ export const helpTopics = [
       'In Prompt, run `recap today` followed by `copy` to share the finished items, schedule moves, and tomorrow’s first task as plain text.',
       'Review completed tasks and rituals, focus time, and the schedule changes recorded today.',
       'Select a task, a moved or upcoming block, an event, or a captured thought to open it. Unsorted and archived thoughts captured today appear under Captured today.',
+      'Save, close, or press Escape in a task or block editor to reopen the recap at the same row. If that row is gone, focus moves to a nearby row or its section heading.',
       'Under Unfinished today, choose Move to tomorrow and confirm the date or suggested time. A timed block keeps its duration and original time if it fits. If it conflicts, the recap looks for another opening that respects commitments, buffers, and availability. Moving a timed repeat applies to that block. Edit untimed recurring dates in Planner.',
       'Choose Pin first tomorrow to set tomorrow’s first focus task without reserving time. Leave open files the item under Left open for today without changing the task or its schedule. Expand Left open and choose Review again to bring it back. The recap also offers Undo after each change.',
       'Check tomorrow’s events, focus blocks, and due tasks. Choose `Plan tomorrow` to reserve your first focus block.',

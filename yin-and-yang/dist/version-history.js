@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.5',date:'2026-11-28',title:'Return to where you were',changes:[
+    'Return to the same Calendar block and keep your scroll position after saving or closing a task or block editor.',
+    'Return to the same row and scroll position in the daily recap, including tasks under Left open.'
+  ]},
   {version:'6.1.4',date:'2026-11-28',title:'A reliability pass',changes:[
     'Recover timers from their saved deadlines after sleep, including Calendar blocks that crossed several phases.',
     'Keep Quick Capture available from the Windows tray when another program owns Ctrl+Alt+N.',
