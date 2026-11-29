@@ -10,6 +10,15 @@
 .workspace-dialog header button,#focus-notes-panel header button { flex: none; padding: 3px 8px; border-radius: 6px; font-size: 22px; }
 .workspace-dialog header button:hover,#focus-notes-panel header button:hover { background: var(--surface-raised); }
 .workspace-dialog p { margin: 0; color: var(--surface-muted); font-size: 13px; line-height: 1.55; }
+#recent-undo > p { margin-top: 6px; }
+#recent-undo-status:empty { margin: 0; }
+#recent-undo-list { display: grid; gap: 6px; list-style: none; margin: 12px 0 0; padding: 0; }
+#recent-undo-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 10px; border: 1px solid var(--surface-line); border-radius: 8px;
+  background: var(--surface-raised); font-size: 13px; overflow-wrap: anywhere;
+}
+#recent-undo-list button { flex: none; }
 .workspace-dialog select,.workspace-dialog input[type="file"],#reading-search {
   min-width: 0; width: 100%; padding: 8px; border: 1px solid var(--surface-line); border-radius: 8px;
   background: var(--surface-field); color: var(--surface-ink); font: inherit;

@@ -1233,10 +1233,11 @@ export function installPlanner({root,getState,commit,editTask,openBlock,taskMenu
     if ('completeTask' in data) {
       const day=parseDay(card.dataset.occurrence), done=taskStatus(task,day)!=='done';
       const undo=completeTask(task,done,day,button);
-      commit();
+      const saved=commit();
+      if(!saved){undo?.(state());render();}
       const next=content.querySelector(`[data-task="${CSS.escape(task.id)}"] [data-complete-task]`);
       (next||$('#planner-heading')).focus({preventScroll:true});
-      notify(done?'Task completed.':'Task reopened.',undo);
+      if(saved)notify(done?'Task completed.':'Task reopened.',undo,`${done?'Completed':'Reopened'} ${task.text}`);
     }
   });
 
@@ -1335,7 +1336,10 @@ export function installPlanner({root,getState,commit,editTask,openBlock,taskMenu
       task.projectId=selection; task.sectionId=column.dataset.boardSection;
     }
     const undo=finishUndo();
-    if (undo) { commit(); notify('Task moved.',undo); }
+    if (undo) {
+      if(commit())notify('Task moved.',undo,`Moved ${task.text}`);
+      else{undo(state());render();}
+    }
   });
 
   document.addEventListener('keydown',event=>{

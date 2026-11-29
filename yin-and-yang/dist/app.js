@@ -155,6 +155,9 @@ const spotifyEmbed=createSpotifyEmbed(updateMediaPlayback);
 const youtubeEmbed=createYouTubeEmbed(updateMediaPlayback,setMediaStatus);
 const undoToast=$('#undo-toast'),undoButton=$('#undo-action');
 const dismissBrushButton=$('#dismiss-brush-action');
+const recentUndoDialog=$('#recent-undo'),recentUndoList=$('#recent-undo-list'),recentUndoButton=$('#open-recent-undo');
+const recentUndo=[];
+let nextUndoId=0;
 let pendingUndo,undoTimeout,undoReturn,pendingBrush;
 const promptUndo=[],promptRedo=[];
 let commitmentPreview;
@@ -314,12 +317,33 @@ function queueUndoExpiry(){
   clearTimeout(undoTimeout);
   if(pendingUndo&&!pendingBrush&&!undoToast.matches(':hover, :focus-within'))undoTimeout=setTimeout(dismissUndo,12000);
 }
-function confirmChange(message,undo){
+function renderRecentUndo(){
+  recentUndoButton.hidden=!recentUndo.length;
+  if(!recentUndoDialog.open)return;
+  const focused=document.activeElement.dataset.undoId;
+  recentUndoList.innerHTML=recentUndo.map(({id,label})=>`<li><span>${escape(label)}</span>
+    <button type="button" class="workspace-primary" data-undo-id="${id}" aria-label="Undo ${escape(label)}">Undo</button></li>`).join('');
+  $('#recent-undo-empty').hidden=Boolean(recentUndo.length);
+  if(focused)(recentUndoList.querySelector(`[data-undo-id="${focused}"]`)||recentUndoList.querySelector('button')||$('#close-recent-undo')).focus();
+}
+function rememberUndo(label,undo){
+  const entry={id:++nextUndoId,label,undo};
+  recentUndo.unshift(entry);
+  if(recentUndo.length>5)recentUndo.pop();
+  renderRecentUndo();
+  return entry;
+}
+function forgetUndo(undo){
+  const index=recentUndo.findIndex(entry=>entry.undo===undo);
+  if(index>=0){recentUndo.splice(index,1);renderRecentUndo();}
+  if(pendingUndo?.undo===undo)dismissUndo();
+}
+function confirmChange(message,undo,label=message){
   if(!undo){toast(message);announce(message);return;}
   undoReturn=document.activeElement;
   pendingBrush=null;undoButton.textContent='Undo';
   dismissBrushButton.hidden=true;
-  pendingUndo=undo;
+  pendingUndo=rememberUndo(label,undo);
   undoToast.hidden=false;
   $('#undo-message').textContent=message;
   announce(`${message} Undo available.`);
@@ -331,12 +355,12 @@ function rememberPromptEdit(message,description,undo){
     if(promptUndo.length>50)promptUndo.shift();
     promptRedo.length=0;
   }
-  confirmChange(message,undo);
+  confirmChange(message,undo,description);
 }
-function applyPromptEdit(direction){
+function applyPromptEdit(direction,chosen){
   const undoing=direction==='undo';
   const [from,to]=undoing?[promptUndo,promptRedo]:[promptRedo,promptUndo];
-  const edit=from.at(-1);
+  const edit=chosen||from.at(-1);
   if(!edit)return `No Prompt edit to ${direction}.`;
   const apply=undoing?edit.undo:edit.undo.redo,reverse=undoing?edit.undo.redo:edit.undo;
   if(!apply(state))return `Could not ${direction} ${edit.description}. The item changed after the edit.`;
@@ -344,13 +368,50 @@ function applyPromptEdit(direction){
     reverse(state);
     return `Could not save the ${direction}.`;
   }
-  from.pop();to.push(edit);
-  if(pendingUndo===edit.undo)dismissUndo();
+  from.splice(from.indexOf(edit),1);to.push(edit);
+  if(undoing)forgetUndo(edit.undo);
+  else rememberUndo(edit.description,edit.undo);
   refreshTasks();
   const message=`${undoing?'Undid':'Redid'} ${edit.description}.`;
   toast(message);announce(message);
   return message;
 }
+function applyConfirmedUndo(entry){
+  const edit=promptUndo.find(item=>item.undo===entry.undo);
+  if(edit)return applyPromptEdit('undo',edit);
+  const previous=structuredClone(state);
+  if(!entry.undo(state)){
+    if(pendingUndo===entry)dismissUndo();
+    return 'This item changed before it could be undone.';
+  }
+  if(!persist()){
+    state=previous;
+    return 'Could not save the undo. Try again.';
+  }
+  refreshTasks();
+  stickyBoard.render();
+  if(activePanel==='task-editor')updateTaskCompletionButton();
+  if(activePanel==='plan-tomorrow')syncTomorrowPinStatus($('#plan-tomorrow-form'));
+  forgetUndo(entry.undo);
+  return 'Change undone.';
+}
+function openRecentUndo(){
+  $('#recent-undo-status').textContent='';
+  recentUndoDialog.showModal();
+  renderRecentUndo();
+}
+recentUndoButton.onclick=openRecentUndo;
+$('#close-recent-undo').onclick=()=>recentUndoDialog.close();
+recentUndoDialog.addEventListener('close',()=>{
+  if(document.activeElement===document.body)$('#open-help').focus({preventScroll:true});
+});
+recentUndoList.addEventListener('click',event=>{
+  const id=Number(event.target.closest('[data-undo-id]')?.dataset.undoId);
+  const entry=recentUndo.find(item=>item.id===id);
+  if(!entry)return;
+  $('#recent-undo-status').textContent=applyConfirmedUndo(entry);
+  if(activePanel==='day-recap')refreshDayRecap();
+});
 undoToast.addEventListener('pointerenter',()=>clearTimeout(undoTimeout));
 undoToast.addEventListener('pointerleave',queueUndoExpiry);
 undoToast.addEventListener('focusin',()=>clearTimeout(undoTimeout));
@@ -368,28 +429,14 @@ undoButton.onclick=()=>{
     showBrushAction(stroke,!redo,redo?'Painted copies restored.':'Painted copies removed.');
     return;
   }
-  const undo=pendingUndo;
-  if(!undo)return;
-  if(undo===promptUndo.at(-1)?.undo){
-    const message=applyPromptEdit('undo');
-    if(pendingUndo===undo){toast(message);announce(message);}
-    if(undoReturn?.isConnected&&undoReturn.getClientRects().length)undoReturn.focus({preventScroll:true});
-    return;
-  }
-  dismissUndo();
-  const reverted=undo(state);
-  if(reverted){
-    persist();refreshTasks();
-    stickyBoard.render();
-    if(activePanel==='task-editor')updateTaskCompletionButton();
-    if(activePanel==='plan-tomorrow')syncTomorrowPinStatus($('#plan-tomorrow-form'));
-  }
-  if(activePanel==='day-recap')refreshDayRecap(undoReturn?.closest('[data-recap-key]')?.dataset.recapKey,undoReturn?.dataset.recapAction);
+  const entry=pendingUndo,anchor=undoReturn;
+  if(!entry)return;
+  const message=applyConfirmedUndo(entry);
+  if(activePanel==='day-recap')refreshDayRecap(anchor?.closest('[data-recap-key]')?.dataset.recapKey,anchor?.dataset.recapAction);
   else{
-    const target=undoReturn?.isConnected&&undoReturn.getClientRects().length?undoReturn:inSchedule()?$('#planner-heading'):currentTaskButton;
+    const target=anchor?.isConnected&&anchor.getClientRects().length?anchor:inSchedule()?$('#planner-heading'):currentTaskButton;
     target.focus({preventScroll:true});
   }
-  const message=reverted?'Change undone.':'This item changed before it could be undone.';
   toast(message);announce(message);
 };
 const mistakeNotebook=installMistakeNotebook({dialog:$('#mistake-dialog'),getState:()=>state,notify:confirmChange,startFocus:startMistakeFocus,save:entries=>{
@@ -995,6 +1042,7 @@ function runHelpAction(action){
   if(workspaces.includes(action)){visitWorkspace(action);return;}
   if(action==='search'){commandPalette.open();return;}
   if(action==='backup'){backup.open();return;}
+  if(action==='recent-undo'){openRecentUndo();return;}
   if(action==='focus-replay'){
     visitWorkspace('calendar');$('[data-calendar-activity="actual"]').click();return;
   }
@@ -6009,15 +6057,16 @@ function closeTaskMenu(restore=true){
 function deleteTask(id,restoreFocus){
   const index=state.tasks.findIndex(task=>task.id===id);
   if(index<0)return;
-  const undo=restoreDeletedTask(state.tasks[index],index),before=state.activeTask;
+  const task=state.tasks[index],undo=restoreDeletedTask(task,index),before=state.activeTask,previous=state.tasks;
   state.tasks=state.tasks.filter(task=>task.id!==id);
   if(state.activeTask===id)state.activeTask=null;
-  persist();refreshTasks();
+  if(!persist()){state.tasks=previous;state.activeTask=before;return;}
+  refreshTasks();
   if(!restoreFocus?.()){
     const focus=state.focusMode?currentTaskButton:inSchedule()?$('#planner-heading'):taskSidebar.hidden?taskToggle:$('#sidebar-add-task');
     focus.focus({preventScroll:true});
   }
-  confirmChange('Task deleted.',restoreActiveTask(undo,before,state.activeTask));
+  confirmChange('Task deleted.',restoreActiveTask(undo,before,state.activeTask),`Deleted ${task.text}`);
 }
 let nextCompletionRipple=false;
 function animateTaskCompletion(anchor){
@@ -6103,7 +6152,7 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
     activeBundleStatus()?.next?'Bundle is waiting on the next task.':finishedBundle?'Bundle complete.':'No ready tasks left.';
   const message=`Task finished. ${activity}${next?` Up next: ${next.text}.`:''}`;
   if(fromPrompt)rememberPromptEdit(message,`completing ${task.text}`,undo);
-  else confirmChange(message,undo);
+  else confirmChange(message,undo,`Completed ${task.text}`);
   return message;
 }
 
@@ -6161,11 +6210,12 @@ taskMenu.addEventListener('click',async event=>{
     else task.blocks=task.blocks.filter(block=>block.id!==anchor.dataset.block);
     undo=scheduleUndo();message=action==='unschedule'?'Task unscheduled.':'Block deleted.';
   }
-  persist();refreshTasks();
+  if(!persist()&&undo){undo(state);refreshTasks();return;}
+  refreshTasks();
   const block=blockSurface.querySelector(`[data-task="${CSS.escape(task.id)}"]`);
   const next=anchor.classList.contains('calendar-block')?block||$(blockSurface===miniCalendar?'#sidebar-calendar':'#close-calendar'):taskButton(task.id);
   (next||(inSchedule()?$('#planner-heading'):taskToggle)).focus({preventScroll:true});
-  if(message)confirmChange(message,undo);
+  if(message)confirmChange(message,undo,`${message} ${task.text}`);
 });
 
 taskMenu.addEventListener('keydown',event=>{
@@ -6315,7 +6365,7 @@ function commitCalendarDrop(task,drag,date,minute){
   if(!persist()){undo?.(state);return;}
   if(activePanel==='schedule-drop')closePanel();
   refreshTasks();
-  confirmChange(`Task scheduled for ${timeLabel(minute)}.`,undo);
+  confirmChange(`Task scheduled for ${timeLabel(minute)}.`,undo,`${drag.move||drag.block?'Moved':'Scheduled'} ${task.text} for ${shortScheduleDate(date)} at ${timeLabel(minute)}`);
 }
 for(const calendar of [calendarPanel,miniCalendar]){
   calendar.addEventListener('dragover',onCalendarDragOver);
@@ -7682,9 +7732,11 @@ taskSidebar.addEventListener('change',event=>{
   const task=state.tasks.find(item=>item.id===checkbox.closest('[data-task]').dataset.task);
   if(!task || taskStatus(task)==='upcoming')return;
   const undo=markTask(task,checkbox.checked,undefined,checkbox);
-  persist();refreshTasks();
+  const saved=persist();
+  if(!saved)undo?.(state);
+  refreshTasks();
   taskSidebar.querySelector(`[data-task="${CSS.escape(task.id)}"] .task-check`)?.focus();
-  confirmChange(checkbox.checked?'Task completed.':'Task reopened.',undo);
+  if(saved)confirmChange(checkbox.checked?'Task completed.':'Task reopened.',undo,`${checkbox.checked?'Completed':'Reopened'} ${task.text}`);
 });
 function setMediaStatus(message){
   const status=$('#media-status');
@@ -8071,7 +8123,7 @@ root.addEventListener('click',e=>{
     confirmChange('Event deleted.',latest=>{
       if(latest.calendarEvents.some(item=>item.id===id))return false;
       latest.calendarEvents.push(event);return true;
-    });
+    },`Deleted event ${event.title}`);
     return;
   }
   if(btn.id==='focus-task-add'||btn.id==='focus-task-edit'){
@@ -8231,9 +8283,11 @@ root.addEventListener('click',e=>{
     if(!task||task.repeat!=='none'&&!taskOccursOn(task,day))return;
     const done=taskStatus(task,day)!=='done';
     const undo=markTask(task,done,day,btn);
-    persist();refreshTasks();
+    const saved=persist();
+    if(!saved)undo?.(state);
+    refreshTasks();
     updateTaskCompletionButton();
-    confirmChange(done?'Task completed.':'Task reopened.',undo);
+    if(saved)confirmChange(done?'Task completed.':'Task reopened.',undo,`${done?'Completed':'Reopened'} ${task.text}`);
   }
   if(btn.id==='delete-block'){
     const task=state.tasks.find(item=>item.id===editingTaskId);
@@ -8243,7 +8297,7 @@ root.addEventListener('click',e=>{
     const undo=finishUndo();
     if(!persist()){undo?.(state);return;}
     finishCalendarEdit();
-    confirmChange('Block deleted.',undo);
+    confirmChange('Block deleted.',undo,`Deleted a block for ${task.text}`);
   }
 });
 root.addEventListener('keydown',event=>{
@@ -8914,7 +8968,7 @@ root.addEventListener('submit',e=>{
       else if(!linkedNote)taskSidebar.querySelector(`[data-task="${CSS.escape(task.id)}"] .task-open`)?.focus({preventScroll:true});
     }
     const move=finishMove?.();
-    if(move)confirmChange('Task moved.',restoreActiveTask(move,before,state.activeTask));
+    if(move)confirmChange('Task moved.',restoreActiveTask(move,before,state.activeTask),`Moved ${task.text}`);
     else if(linkedNote)confirmChange('Task created and linked to its note.');
     else announce(existing?'Task updated.':'Task added.');
   }

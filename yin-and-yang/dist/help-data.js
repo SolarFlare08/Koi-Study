@@ -576,10 +576,16 @@ export const helpTopics = [
     steps:['Check a task’s completion circle to finish it. A small animation marks the completion.',
       'Use `Clear done` above the Garden’s Done column to hide finished items from that column.',
       'To see completed tasks in Planner, open Display options and enable `Show completed`. Reporting also keeps completion history.',
-      'After a supported delete, move, or completion, choose `Undo` in the confirmation message to reverse it before the message expires.'],
+      'After a supported deletion, move, or completion, choose `Undo` in the confirmation. After it disappears, open `Recent undo` next to Help.'],
     tip:'Clear done hides items in Garden; it does not delete the tasks. Resetting or skipping a timer does not mark its task complete.',
     action:'planner', actionLabel:'Open Planner', related:['reporting','focus-queue']
   },
+  {id:'recent-undo',group:'Tasks & projects',title:'Undo a recent change after the message disappears',
+    summary:'Find recent reversible calendar, task, and other changes in Recent undo.',
+    steps:['Open `Recent undo` next to Help when you have changes to undo. The list keeps the latest five reversible confirmations from this session, newest first.',
+      'Choose Undo beside the action you want to reverse. Undo from the confirmation removes that action from the list too.',
+      'If a later edit prevents an undo, the list tells you. Recent undo starts fresh when you reload the app.'],
+    action:'recent-undo',actionLabel:'Open Recent undo',related:['completion','move-blocks']},
   {
     id:'calendar', group:'Calendar & planning', title:'Schedule tasks and navigate dates',
     summary:'Use the full calendar, the task shelf, or Garden’s 5-hour view.',
