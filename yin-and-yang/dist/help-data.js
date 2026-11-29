@@ -3,7 +3,8 @@ export const helpTopics = [
   {id:'timer-recovery',group:'Focus & rest',title:'Resume the timer after sleep',
     summary:'See what happens to a running or paused timer when the device wakes.',
     steps:['A running timer follows its saved end time. Return to Garden after sleep to see the remaining time or the next phase. A paused timer keeps the same time left.',
-      'A regular countdown records its finish once and prepares the next phase. A running Calendar block catches up to the phase that matches the clock.'],
+      'A regular countdown records its finish once and prepares the next phase. A running Calendar block catches up to the phase that matches the clock.',
+      'When a session ends while you’re away, a note below the timer in Garden shows its finish time and the current phase. Select the note to open the recorded session or use Dismiss timer update to remove it. Delayed completions appear quietly when you return.'],
     related:['timer','block-focus','windows-app']},
   {id:'garden-home',group:'Start here',title:'Find your place in Garden',summary:'See your timer, current task, and what’s next on the calendar.',steps:[
     'Use the countdown and timer controls at the center. Use Current task just below them to choose what you’re working on.',

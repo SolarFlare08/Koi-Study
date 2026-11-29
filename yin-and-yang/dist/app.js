@@ -156,6 +156,8 @@ const dismissBrushButton=$('#dismiss-brush-action');
 let pendingUndo,undoTimeout,undoReturn,pendingBrush;
 const promptUndo=[],promptRedo=[];
 let commitmentPreview;
+let lastTimerCheckAt=null;
+const missedTimerDelay=5000;
 const clockFormat=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
 const secondsClockFormat=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true});
 const weekdayFormat=new Intl.DateTimeFormat('en-US',{weekday:'short'});
@@ -2186,6 +2188,7 @@ function render(){
     if(activePreset.textContent!==label)activePreset.textContent=label;
   }
   const t=state.timer, overtime=t.status==='overtime';
+  renderTimerRecovery(t);
   const ms=remaining(state),seconds=overtime?Math.floor(overtimeElapsed(t,clock.getTime())/1000):Math.ceil(ms/1000);
   const mins=Math.floor(seconds/60),secs=seconds%60;
   $('#countdown').innerHTML=`${overtime?'+':''}${String(mins).padStart(2,'0')}<span>:</span>${String(secs).padStart(2,'0')}`;
@@ -2302,6 +2305,8 @@ function render(){
 }
 function checkCompletion(){
   const now=Date.now(),wasOvertime=state.timer.status==='overtime',wasBlock=Boolean(state.timer.block),wasRoutine=Boolean(state.timer.sequence);
+  const delayed=lastTimerCheckAt!==null&&now-lastTimerCheckAt>=missedTimerDelay;
+  lastTimerCheckAt=now;
   const {sessions,changed}=recoverTimer(state,now),completed=sessions.at(-1);
   const focused=sessions.findLast(phase=>phase.mode==='focus');
   if(focused)resumeTaskId=focused.replay?.at(-1)?.taskId??focused.taskId??null;
@@ -2338,13 +2343,41 @@ function checkCompletion(){
     : completed.mode==='focus'?'Focus session complete. Your break is ready.':'Break complete. Your focus timer is ready.';
   if(completed.mistakeId)message+=' Review your retry when you’re ready.';
   else if(completed.goal)message+=' Review your outcome when you’re ready.';
-  persist();render();planner.refreshReporting();toast(message);announce(message);
-  notifyTimer(completed.mode==='focus'?'Focus finished':'Break finished',message,`${completed.id}-complete`);
-  gardenAudio.cue(completed.mode);
+  const missed=delayed||now-completed.finishedAt>=missedTimerDelay;
+  if(missed||document.hidden)showTimerRecovery(completed,now);
+  persist();render();planner.refreshReporting();
+  if(!missed){
+    toast(message);announce(message);
+    notifyTimer(completed.mode==='focus'?'Focus finished':'Break finished',message,`${completed.id}-complete`);
+    gardenAudio.cue(completed.mode);
+  }
   if(activePanel==='progress'||activePanel==='focus-task')refreshPanel();
   if(focused&&workspace==='planner'&&!activePanel)planner.render();
   wake();
 }
+function showTimerRecovery(session,now){
+  const finished=new Date(session.finishedAt),today=dayKey(new Date(now));
+  const at=dayKey(finished)===today?clockFormat.format(finished):`${shortScheduleDate(dayKey(finished))}, ${clockFormat.format(finished)}`;
+  const button=$('#open-recovered-session');
+  button.dataset.finishedText=`${session.mode==='break'?'Break':'Focus'} ended at ${at}`;
+  button.dataset.replaySession=session.id;
+  $('#timer-recovery').hidden=false;
+  renderTimerRecovery(state.timer);
+  if(!document.hidden)announce($('#timer-recovery-message').textContent);
+}
+function renderTimerRecovery(timer){
+  if($('#timer-recovery').hidden)return;
+  const next=timer.mode==='break'?'Break':'Focus';
+  const label={running:`${next} running`,paused:`${next} paused`,idle:`${next} ready`,overtime:'Overtime running'};
+  const message=`${$('#open-recovered-session').dataset.finishedText} · ${label[timer.status]}`;
+  const text=$('#timer-recovery-message');
+  if(text.textContent!==message)text.textContent=message;
+}
+$('#open-recovered-session').onclick=event=>openPanel('focus-replay',event.currentTarget);
+$('#dismiss-timer-recovery').onclick=()=>{
+  $('#timer-recovery').hidden=true;
+  $('#toggle-timer').focus({preventScroll:true});
+};
 const notificationsSupported=()=>!adminSandbox&&globalThis.isSecureContext&&typeof Notification!=='undefined';
 function notificationStatus(){
   if(!notificationsSupported())return 'Browser notifications are unavailable here. In-app warnings are active.';
@@ -5520,7 +5553,10 @@ function renderDailyRituals(date,kinds,showDetails=true){
 const replayLabels={start:'Started',pause:'Paused',resume:'Resumed',switch:'Switched to',overtime:'Overtime began',finish:'Timer finished',early:'Finished early',skip:'Skipped'};
 const replayClock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
 function focusReplayMarkup(){
-  const session=replaySessions(state.history,state.timer,Date.now()).find(item=>item.id===lastAnchor?.dataset.replaySession);
+  const id=lastAnchor?.dataset.replaySession;
+  const rest=state.history.find(item=>item.id===id&&item.mode==='break');
+  if(rest)return `${header('SESSION HISTORY','Break session')}<p>Break ended at ${escape(replayClock(rest.finishedAt))}.</p>`;
+  const session=replaySessions(state.history,state.timer,Date.now()).find(item=>item.id===id);
   if(!session)return header('CALENDAR','Session unavailable');
   const status=session.live==='overtime'?'In overtime':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.events.at(-1)?.action==='early'?'Finished early':
     session.outcome==='skipped'?'Skipped':'Completed';

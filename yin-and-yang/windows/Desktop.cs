@@ -426,6 +426,13 @@ internal sealed class Desktop : Form
             const state=JSON.parse(localStorage.getItem('yin-and-yang.v1'));
             return state.timer.mode==='break' && state.history.filter(h=>h.id==='sleep-verification').length===1;
         })()", "Windows resume did not recover the expired timer.");
+        await VerifyScript(@"!document.querySelector('#timer-recovery').hidden &&
+            document.querySelector('#open-recovered-session').dataset.replaySession==='sleep-verification' &&
+            document.querySelector('#timer-recovery-message').textContent.endsWith('Break ready')",
+            "Windows resume did not show the recovery summary.");
+        await view.ExecuteScriptAsync("document.querySelector('#open-recovered-session').click()");
+        await VerifyScript("Boolean(document.querySelector('.replay-summary'))", "The recovery summary did not open the recorded session.");
+        await VerifyKey("Escape", "Escape", 27);
 
         var inbox = Path.Combine(profile, "Capture");
         Directory.CreateDirectory(inbox);

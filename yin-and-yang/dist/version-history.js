@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.6',date:'2026-11-28',title:'Show what happened while you were away',changes:[
+    'See when the last session ended and what phase is ready or running when you return to Garden.',
+    'Open the recorded session from the quiet timer update, or dismiss it when you’re done.'
+  ]},
   {version:'6.1.5',date:'2026-11-28',title:'Return to where you were',changes:[
     'Return to the same Calendar block and keep your scroll position after saving or closing a task or block editor.',
     'Return to the same row and scroll position in the daily recap, including tasks under Left open.'

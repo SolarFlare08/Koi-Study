@@ -76,6 +76,13 @@
           <strong data-commitment-title></strong>
           <span data-commitment-time></span>
         </div>
+        <div id="timer-recovery" hidden>
+          <button id="open-recovered-session" type="button" aria-haspopup="dialog" title="View recorded session">
+            <span data-icon="calendar" aria-hidden="true"></span><span id="timer-recovery-message"></span>
+            <span data-icon="right" aria-hidden="true"></span>
+          </button>
+          <button id="dismiss-timer-recovery" type="button" aria-label="Dismiss timer update"><span data-icon="close" aria-hidden="true"></span></button>
+        </div>
       </div>
       <p id="routine-phase" class="routine-phase-caption" aria-live="polite" hidden></p>
       <p id="routine-next-phase" class="routine-phase-caption" hidden></p>
