@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.8',date:'2026-11-28',title:'Preview the first task’s morning',changes:[
+    'See the pinned task’s next step, booked time, and following timed commitment in Plan tomorrow, the daily recap, and Evening lights.',
+    'For an unbooked task, see the day’s first timed commitment while choosing when to start.'
+  ]},
   {version:'6.1.7',date:'2026-11-28',title:'Make room for a task tomorrow',changes:[
     'Preview two shorter openings in the daily recap when tomorrow has no single free slot for a timed block.',
     'Confirm both parts together or undo the split in one step.'

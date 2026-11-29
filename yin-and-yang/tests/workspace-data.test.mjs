@@ -55,7 +55,7 @@ test('course skies connect earned exams in date order and keep legacy and standa
   assert.match(gardenGrowthMarkup(history,{courses}).stars,/<polyline /);
   assert.doesNotMatch(gardenGrowthMarkup(history,{courses,through:'2026-10-01'}).stars,/<polyline /);
 });
-import {recordScheduleMoves,snapshotSchedule,summarizeDay,recapMoveTarget,unfinishedRecapItems} from '../dist/day-recap.js';
+import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from '../dist/day-recap.js';
 import {remainingProjectWork} from '../dist/project-planning.js';
 import {borrowedReturnStatus,reviewChapter,ratingTier} from '../dist/reading-progress.js';
 import {needsRetry} from '../dist/mistake-notebook.js';
@@ -266,6 +266,29 @@ test('day recap prioritizes a first-task pin and carries leave-open decisions th
   const snapshot=readBackup(JSON.stringify(createBackup(state,storage,[],now)));
   assert.deepEqual(snapshot.state.recapOpen,state.recapOpen);
   assert.equal(summarizeDay(snapshot.state,snapshot.state.tasks,now).firstTask?.id,'review');
+});
+
+test('morning preview uses the reserved block and finds the commitment starting at its end',()=>{
+  const day='2026-11-13',date=new Date(day+'T12:00'),at=time=>+new Date(day+'T'+time);
+  const task={id:'read',text:'Reading',resumeNote:'Review the proof',blocks:[
+    {id:'early',date:day,time:'08:00',minutes:30},{id:'reserved',date:day,time:'10:00',minutes:30}
+  ]};
+  const events=[
+    {id:'earlier',title:'Breakfast',start:at('09:00'),end:at('09:30')},
+    {id:'overlap',title:'Meeting in progress',start:at('10:25'),end:at('10:45')},
+    {id:'class',title:'Physics',start:at('10:30'),end:at('11:30')}
+  ];
+  const preview=firstTaskMorning(task,date,[task],events,{day,taskId:'read',blockId:'reserved'});
+  assert.equal(+preview.booked.start,at('10:00'));
+  assert.deepEqual(preview.following,{title:'Physics',start:at('10:30')});
+  assert.equal(preview.nextStep,'Review the proof');
+
+  const unbooked={id:'notes',text:'Notes',subtasks:[{text:'Gather sources',done:false}]};
+  const openMorning=firstTaskMorning(unbooked,date,[task,unbooked],events);
+  assert.equal(openMorning.booked,null);
+  assert.deepEqual(openMorning.following,{title:'Reading',start:at('08:00')});
+  assert.equal(openMorning.nextStep,'Gather sources');
+  assert.equal(firstTaskMorning(task,date,[task],[],{day,taskId:'read',blockId:'reserved'}).following,null);
 });
 
 test('earned Garden details stay unique and survive a backup without the original project or book',()=>{

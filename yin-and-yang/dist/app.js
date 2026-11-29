@@ -12,7 +12,7 @@ import {installExamPlans} from './exam-plans.js';
 import {installMistakeNotebook,mistakeSource,needsRetry} from './mistake-notebook.js';
 import {bundleProgress,installBundleEditor} from './task-bundles.js';
 import {CAPTURE_PREFIX, cleanCaptureContext, readCaptures, saveCapture, storeCapture} from './capture.js';
-import {recordScheduleMoves,snapshotSchedule,summarizeDay,recapMoveTarget,unfinishedRecapItems} from './day-recap.js';
+import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskBlock,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from './day-recap.js';
 import {installPlanner} from './planner.js';
 import {gardenPalettes,lightingOptions,seasonOptions,sceneryMotionOptions,weatherBySeason,gardenWeather,loadAppearance,loadGardenLooks,loadGardenSchedule,scheduledAppearance} from './garden-appearance.js';
 import {createGardenStudio} from './garden-studio.js';
@@ -380,6 +380,7 @@ undoButton.onclick=()=>{
     persist();refreshTasks();
     stickyBoard.render();
     if(activePanel==='task-editor')updateTaskCompletionButton();
+    if(activePanel==='plan-tomorrow')syncTomorrowPinStatus($('#plan-tomorrow-form'));
   }
   if(activePanel==='day-recap')refreshDayRecap(undoReturn?.closest('[data-recap-key]')?.dataset.recapKey,undoReturn?.dataset.recapAction);
   else{
@@ -3115,7 +3116,9 @@ function dayRecapMarkup(){
       ${recapUnfinishedMarkup(today,tomorrow,firstTask,entry,taskTarget)}
       <section data-recap-section="moved"><h3>Moved today</h3>${list(moved,'No schedule changes recorded today.')}</section>
       <section data-recap-section="tomorrow"><h3>Tomorrow · ${shortScheduleDate(tomorrow)}</h3>
-      ${firstTask?entry(firstTask.text,'First focus task',taskTarget(firstTask.id,tomorrow),['first',firstTask.id]):''}${list(upcoming,'Nothing lined up yet.')}
+      ${firstTask?entry(firstTask.text,'First focus task',taskTarget(firstTask.id,tomorrow),['first',firstTask.id])+
+        morningPreview(firstTask,new Date(tomorrow+'T12:00:00'),'recap-morning-preview'):''}
+      ${list(upcoming,'Nothing lined up yet.')}
       <button type="button" class="text-button" id="recap-open-tomorrow">Plan tomorrow</button></section>
       ${thoughts.length?`<section><h3>Captured today</h3>${list(thoughts,'')}</section>`:''}
       <button type="button" class="text-button" data-evening-lights>Evening lights</button>${shutdownMarkup(today)}
@@ -3227,7 +3230,7 @@ function recapTomorrowMove(item,today){
     `Move to ${promptBlockTime({date:day,start:parts[0].to,minutes})} · ${minutesLabel(minutes)}.`;
   return {day,parts,from:+slot.start,label};
 }
-function refreshDayRecap(key,action){
+function refreshDayRecap(key,action,showMorning=false){
   if(activePanel!=='day-recap')return;
   const panel=visiblePanel(),top=panel.scrollTop,showLeftOpen=panel.querySelector('.recap-left-open')?.open;
   if(lastAnchor?.hasAttribute('data-day-recap')&&!lastAnchor.isConnected){
@@ -3239,11 +3242,14 @@ function refreshDayRecap(key,action){
   if(reviewed)reviewed.open=Boolean(showLeftOpen);
   panel.scrollTop=top;
   const row=key&&panel.querySelector(`[data-recap-key="${CSS.escape(key)}"]`);
-  const target=(action&&row?.querySelector(`[data-recap-action="${action}"]`))||
+  const morning=showMorning?$('#recap-morning-preview'):null;
+  const target=morning?.querySelector('h4')||(action&&row?.querySelector(`[data-recap-action="${action}"]`))||
     row?.querySelector('.recap-actions button')||$('#recap-unfinished-title');
   target.focus({preventScroll:true});
-  const bounds=panel.getBoundingClientRect(),position=target.getBoundingClientRect();
-  if(position.top<bounds.top||position.bottom>bounds.bottom)target.scrollIntoView({block:'nearest'});
+  const bounds=panel.getBoundingClientRect();
+  const visible=morning&&morning.offsetHeight<=panel.clientHeight?morning:target;
+  const position=visible.getBoundingClientRect();
+  if(position.top<bounds.top||position.bottom>bounds.bottom)visible.scrollIntoView({block:'nearest'});
 }
 function changeRecapReview(day,key,leaveOpen){
   const previous=state.recapOpen;
@@ -3279,7 +3285,7 @@ function actOnRecapItem(button){
     }
     const undo=saveTomorrowPin(task.id,dayKey(tomorrow));
     if(!undo)return;
-    refreshTasks();refreshDayRecap(key);confirmChange('First task pinned for tomorrow.',undo);return;
+    refreshTasks();refreshDayRecap(key,undefined,true);confirmChange('First task pinned for tomorrow.',undo);return;
   }
   if(action==='leave'||action==='review'){
     const leaveOpen=action==='leave',undo=changeRecapReview(day,key,leaveOpen);
@@ -3323,6 +3329,7 @@ function eveningLightsMarkup(){
   const {today,tomorrow,firstTask}=summarizeDay(state,gardenTasks());
   return `${header(shortScheduleDate(today),'Evening lights')}
     <div class="evening-next"><h3>Tomorrow’s first task</h3><p>${firstTask?escape(firstTask.text):'No first task reserved.'}</p>
+    ${firstTask?morningPreview(firstTask,new Date(tomorrow+'T12:00:00')):''}
     <button type="button" class="text-button" id="recap-open-tomorrow">${firstTask?'Edit tomorrow’s plan':'Plan tomorrow'}</button></div>
     ${shutdownMarkup(today)}`;
 }
@@ -6771,10 +6778,22 @@ function tomorrowChoices(date){
   const carry=unfinished.filter(task=>!task.repeat||task.repeat==='none'||available.has(task.id));
   return {unfinished,choices:[...new Set([...carry,...next])]};
 }
+function morningPreview(task,date,id=''){
+  if(!task)return '';
+  const {booked,following,nextStep}=firstTaskMorning(task,date,gardenTasks(),state.calendarEvents,state.tomorrowPlan);
+  return `<div class="morning-preview"${id?` id="${id}"`:''}>
+    <h4 tabindex="-1">Morning preview</h4>
+    <dl>
+      <div><dt>Next step</dt><dd class="morning-next-step">${escape(nextStep||'No next step saved.')}</dd></div>
+      <div><dt>Booked time</dt><dd>${booked?escape(calendarBlockTimeLabel({},booked)):'No time booked.'}</dd></div>
+      <div><dt>${booked?'Following commitment':'First timed commitment'}</dt><dd>${following?`<strong>${escape(clockFormat.format(following.start))}</strong> · ${escape(following.title)}`:
+        booked?'No later timed commitment tomorrow.':'No timed commitments tomorrow.'}</dd></div>
+    </dl>
+  </div>`;
+}
 function tomorrowBlockDefaults(task,date){
   const previous=state.tomorrowPlan?.day===dayKey(date)?state.tomorrowPlan:null;
-  const blocks=task?calendarBlocks([task],date).filter(block=>!block.continues&&openFocusBlock(block)):[];
-  const existing=blocks.find(block=>previous&&previous.taskId===task.id&&(block.blockId||null)===previous.blockId)||blocks[0];
+  const existing=firstTaskBlock(task,date,previous);
   if(existing&&!unavailableRanges(state.availability,date).some(range=>range.start<existing.end&&range.end>existing.start)){
     return {start:existing.start,minutes:existing.end-existing.start};
   }
@@ -6793,6 +6812,7 @@ function planTomorrowMarkup(){
     ${choices.length?`<form id="plan-tomorrow-form" data-day="${day}">
       <label class="field-label" for="tomorrow-task">Tomorrow’s first task</label>
       <select name="taskId" id="tomorrow-task" required>${choices.map(task=>`<option value="${escape(task.id)}" ${task===selected?'selected':''}>${escape(task.text)}</option>`).join('')}</select>
+      <div id="tomorrow-morning-preview" aria-live="polite">${morningPreview(selected,date)}</div>
       <div class="ritual-goal-fields">
         <label class="field-label" for="tomorrow-start">Start time<input name="start" id="tomorrow-start" type="time" required value="${start===null?'':timeValue(start)}"></label>
         <label class="field-label" for="tomorrow-minutes">Focus minutes<input name="minutes" id="tomorrow-minutes" type="number" min="1" max="1440" required value="${minutes}"></label>
@@ -6800,7 +6820,7 @@ function planTomorrowMarkup(){
       <button type="button" class="text-button" id="tomorrow-find-slot">Find open time</button>
       <p class="event-error" role="alert" ${start===null?'':'hidden'}>${start===null?'No open time fits that duration. Try a shorter block.':''}</p>
       <div class="panel-actions"><button type="button" class="text-button" id="pin-tomorrow-task">Pin first task</button><button class="panel-primary">Reserve focus block</button></div>
-      ${pin&&selected?.id===pin.taskId?`<p>First task pinned for ${escape(shortScheduleDate(day))}.</p>`:''}
+      <p id="tomorrow-pin-status" ${pin&&selected?.id===pin.taskId?'':'hidden'}>First task pinned for ${escape(shortScheduleDate(day))}.</p>
     </form>`:'<p>Add a task in Planner to choose what to focus on tomorrow.</p>'}`;
 }
 function pinTomorrowTask(form){
@@ -6810,7 +6830,7 @@ function pinTomorrowTask(form){
   }
   const undo=saveTomorrowPin(taskId,day);
   if(!undo)return;
-  refreshPanel();confirmChange('First task pinned for tomorrow.',undo);
+  syncTomorrowPinStatus(form);confirmChange('First task pinned for tomorrow.',undo);
 }
 function saveTomorrowPin(taskId,day){
   const previous=state.tomorrowPin;
@@ -6828,11 +6848,20 @@ function updateTomorrowSlot(form,useDefaults){
   const suggestion=useDefaults?tomorrowBlockDefaults(task,date):{
     start:form.elements.minutes.checkValidity()?tomorrowFocusSlot(gardenTasks(),state.calendarEvents,date,Number(form.elements.minutes.value),state.tomorrowPlan,state.availability,state.planningCooldown):null
   };
-  if(useDefaults)form.elements.minutes.value=suggestion.minutes;
+  if(useDefaults){
+    form.elements.minutes.value=suggestion.minutes;
+    $('#tomorrow-morning-preview').innerHTML=morningPreview(task,date);
+    syncTomorrowPinStatus(form);
+  }
   form.elements.start.value=suggestion.start===null?'':timeValue(suggestion.start);
   const error=form.querySelector('.event-error');
   error.hidden=suggestion.start!==null;
   error.textContent='No open time fits that duration. Try a shorter block.';
+}
+function syncTomorrowPinStatus(form){
+  if(!form)return;
+  const pin=[state.tomorrowPin,state.tomorrowPlan].find(item=>item?.day===form.dataset.day);
+  $('#tomorrow-pin-status').hidden=pin?.taskId!==form.elements.taskId.value;
 }
 function saveTomorrowPlan(form){
   const date=shiftDay(new Date(),1),previous=state.tomorrowPlan,error=form.querySelector('.event-error');

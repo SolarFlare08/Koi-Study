@@ -1,5 +1,6 @@
 import {allDayEvents,calendarBlocks,calendarTaskBlock,focusTaskQueue,openFocusBlock,shiftDay,timeValue} from './calendar.js';
 import {dayKey,taskOccursOn,taskStatus} from './state.js';
+import {sessionHandoff} from './session-handoff.js';
 
 const label = (items,id) => items.find(item=>item.id===id)?.name || '';
 
@@ -79,6 +80,28 @@ export function summarizeDay(state,tasks,now=new Date()) {
   const firstTask=pin&&focusTaskQueue(tasks,date,[pin.taskId],new Map(state.tasks.map(task=>[task.id,task])))
     .find(task=>task.id===pin.taskId);
   return {today,tomorrow,finished,moves,focus,blocks,due,firstTask,allDay:allDayEvents(state.calendarEvents,date),rituals:state.dailyRituals[today]||{}};
+}
+
+export function firstTaskBlock(task,date,plan){
+  if(!task)return null;
+  const blocks=calendarBlocks([task],date).filter(block=>!block.continues&&openFocusBlock(block));
+  return blocks.find(block=>plan?.taskId===task.id&&plan.day===dayKey(date)&&(block.blockId||null)===plan.blockId)||blocks[0]||null;
+}
+
+export function firstTaskMorning(task,date,tasks,events,plan){
+  const block=firstTaskBlock(task,date,plan);
+  const booked=block&&calendarTaskBlock(task,block.blockId,block.occurrence);
+  const from=booked?+booked.end:+shiftDay(date,0);
+  let following=null;
+  for(const item of calendarBlocks(tasks,date,events)){
+    if(item.continues||!item.event&&!openFocusBlock(item))continue;
+    const slot=item.event||calendarTaskBlock(item.task,item.blockId,item.occurrence);
+    if(slot&&+slot.start>=from&&(!following||+slot.start<following.start)){
+      following={title:item.event?.title||item.task?.text||'Event',start:+slot.start};
+    }
+  }
+  const handoff=sessionHandoff(task);
+  return {booked,following,nextStep:handoff?.resumeNote||handoff?.resumeLocation||''};
 }
 
 export function unfinishedRecapItems(tasks,now=new Date()){

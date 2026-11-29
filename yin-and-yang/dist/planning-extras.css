@@ -173,6 +173,13 @@
 .tomorrow-review { padding: 10px 12px; border-radius: 8px; background: var(--surface-field); border: 1px solid var(--surface-line); }
 .tomorrow-review h3 { display: flex; justify-content: space-between; gap: 10px; margin: 0; font-size: 13px; }
 .tomorrow-review h3 span,.tomorrow-review p { color: var(--surface-muted); }
+.morning-preview { margin: 8px 0; padding: 9px 11px; border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-field); color: var(--surface-ink); }
+.morning-preview h4 { margin: 0 0 7px; color: var(--surface-accent); font-size: 12px; }
+.morning-preview dl { display: grid; gap: 5px; margin: 0; font-size: 12px; }
+.morning-preview dl div { display: grid; grid-template-columns: minmax(68px,34%) minmax(0,1fr); align-items: baseline; gap: 8px; }
+.morning-preview dt { color: var(--surface-muted); font-size: 11px; }
+.morning-preview dd { margin: 0; overflow-wrap: anywhere; }
+.morning-next-step { white-space: pre-wrap; }
 .task-waiting,
 #calendar-panel .planner-task-copy .task-waiting {
   color: var(--surface-muted); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere;

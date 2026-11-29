@@ -361,6 +361,7 @@ export const helpTopics = [
       'Under Unfinished today, choose Move to tomorrow and confirm the date or suggested time. A timed block keeps its duration and original time if it fits. If it conflicts, the recap looks for another opening that respects commitments, buffers, and availability. Moving a timed repeat applies to that block. Edit untimed recurring dates in Planner.',
       'If a flexible move needs two openings, the recap shows both time ranges and the minutes in each. Choose Confirm split to move the full duration onto tomorrow’s calendar. Undo restores the original block in one step.',
       'Choose Pin first tomorrow to set tomorrow’s first focus task without reserving time. Leave open files the item under Left open for today without changing the task or its schedule. Expand Left open and choose Review again to bring it back. The recap also offers Undo after each change.',
+      'Pin first tomorrow opens Morning preview in the recap. See the saved next step, the booked block if there is one, and the timed commitment that starts after it. If the task has no booking, the preview shows tomorrow’s first timed commitment.',
       'Check tomorrow’s events, focus blocks, and due tasks. Choose `Plan tomorrow` to reserve your first focus block.',
       'Use `Shutdown checklist` to check off your steps. Choose `Edit recurring steps` to add, remove, or reorder them, one per line. Checkmarks reset each day.'],
     action:'day-recap', actionLabel:'Open end-of-day recap', related:['progress','tomorrow','weekly-review']
@@ -692,6 +693,7 @@ export const helpTopics = [
     summary:'Choose tomorrow’s first task and reserve a focus block.',
     steps:['Open Planner → `Plan tomorrow`, or run that action from `Ctrl+K`.',
       'Review the unfinished-today list and choose `Tomorrow’s first task`.',
+      'Check Morning preview for the next step and time already booked. It shows the first timed commitment after the booked block, or the day’s first timed commitment if you still need to book time.',
       'Check the suggested start time and focus minutes. Use `Find open time` to search for another available slot, or enter a time yourself.',
       'Choose `Reserve focus block` to book time or `Pin first task` to set a first task without booking a slot. The task appears beside the Garden timer on that day.'],
     tip:'You can reopen this flow to change the plan. It updates the block it created rather than accumulating duplicate reservations. A manually pinned focus queue can take precedence.',
