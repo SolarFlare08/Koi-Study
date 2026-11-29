@@ -5,7 +5,7 @@ import {calendarBlocks,calendarEventFromFields} from '../dist/calendar.js';
 import {captureCalendarDay,copyCalendarDay,loadDayTemplates,previewCalendarDay} from '../dist/calendar-day-templates.js';
 import {loadProjectResources} from '../dist/project-planning.js';
 import assert from 'node:assert/strict';
-import {applyBackupRestore,createBackup,loadRestorePoints,planBackupRestore,readBackup,restoreBackup,saveRestorePoint} from '../dist/backup.js';
+import {applyBackupRestore,applyProtectedBackupRestore,createBackup,loadRestorePoints,planBackupRestore,readBackup,restoreBackup,restorePreviousImport,saveRestorePoint} from '../dist/backup.js';
 import {CAPTURE_PREFIX,readCaptures} from '../dist/capture.js';
 import {CROCHET_KEY,loadCrochet,logCrochetTime} from '../dist/crochet.js';
 import {JOURNAL_KEY,loadJournal} from '../dist/journal.js';
@@ -107,6 +107,57 @@ test('selective Planner and Journal backup restores keep bundle and reflection r
   assert.deepEqual(restored.activeBundle,state.activeBundle);
   assert.deepEqual(restored.taskBundles,state.taskBundles);
   assert.deepEqual(restored.weeklyReflections,state.weeklyReflections);
+});
+
+test('pre-import recovery restores replaced records and removes additions while keeping unselected edits',async()=>{
+  const original=freshState(),rawBackup=freshState(),day='2026-11-20';
+  original.tasks=[{id:'task',text:'Local task',done:false}];
+  original.dailyRituals={[day]:{annotate:{title:'Local book'},journal:{done:false}}};
+  rawBackup.tasks=[{id:'task',text:'Replaced task',done:false},{id:'added',text:'Added task',done:false}];
+  rawBackup.dailyRituals={[day]:{annotate:{title:'Imported book'},journal:{done:true}}};
+  const storage=memoryStorage([[STORAGE_KEY,JSON.stringify(original)]]);
+  const noteKey=CAPTURE_PREFIX+'recovery-test',points=new Map();
+  const incoming=readBackup(JSON.stringify(createBackup(rawBackup,memoryStorage(),[{key:noteKey,text:'Imported thought',createdAt:42}])));
+  const current=loadState(storage),sections=new Set(['planner','reading','notes']);
+  await applyProtectedBackupRestore(storage,current,planBackupRestore(storage,current,incoming,sections),sections,points);
+  const after=loadState(storage);
+  assert.deepEqual(after.tasks.map(task=>task.text),['Replaced task','Added task']);
+  assert.equal(after.dailyRituals[day].annotate.title,'Imported book');
+  assert.equal(JSON.parse(storage.getItem(noteKey)).text,'Imported thought');
+
+  after.calendarTheme='night';
+  after.dailyRituals[day].journal={done:true};
+  storage.setItem(STORAGE_KEY,JSON.stringify(after));
+  await restorePreviousImport(storage,points);
+  const restored=loadState(storage);
+  assert.deepEqual(restored.tasks.map(task=>task.text),['Local task']);
+  assert.equal(restored.dailyRituals[day].annotate.title,'Local book');
+  assert.equal(restored.dailyRituals[day].journal.done,true);
+  assert.equal(restored.calendarTheme,'night');
+  assert.equal(storage.getItem(noteKey),null);
+  assert.equal(points.size,0);
+});
+
+test('protected restore stops if its checkpoint cannot save, and guards newer edits on rollback',async()=>{
+  const state=freshState(),incomingState=freshState(),sections=new Set(['planner']);
+  state.tasks=[{id:'t',text:'Before',done:false}];
+  incomingState.tasks=[{id:'t',text:'After',done:false}];
+  const storage=memoryStorage([[STORAGE_KEY,JSON.stringify(state)]]);
+  const current=loadState(storage);
+  const incoming=readBackup(JSON.stringify(createBackup(incomingState,memoryStorage(),[])));
+  const plan=planBackupRestore(storage,current,incoming,sections);
+  await assert.rejects(applyProtectedBackupRestore(storage,current,plan,sections,{
+    set(){throw new Error('No storage');}
+  }),/No sections were restored/);
+  assert.equal(loadState(storage).tasks[0].text,'Before');
+  const points=new Map();
+  await applyProtectedBackupRestore(storage,current,plan,sections,points);
+  const edited=loadState(storage);
+  edited.tasks[0].text='Later edit';
+  storage.setItem(STORAGE_KEY,JSON.stringify(edited));
+  await assert.rejects(restorePreviousImport(storage,points),/Data changed/);
+  assert.equal(loadState(storage).tasks[0].text,'Later edit');
+  assert.equal(points.size,1);
 });
 
 test('selective Planner restore includes mistake corrections and retry status',()=>{

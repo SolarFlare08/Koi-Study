@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.9',date:'2026-11-29',title:'Create a restore point before importing',changes:[
+    'Save the affected data before restoring selected backup sections.',
+    'Use Restore previous version in Backups to reverse the last import and remove records it added. Portable backups keep their existing format.'
+  ]},
   {version:'6.1.8',date:'2026-11-28',title:'Preview the first task’s morning',changes:[
     'See the pinned task’s next step, booked time, and following timed commitment in Plan tomorrow, the daily recap, and Evening lights.',
     'For an unbooked task, see the day’s first timed commitment while choosing when to start.'

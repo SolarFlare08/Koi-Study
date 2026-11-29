@@ -7,6 +7,7 @@ import {scratchNoteId} from './sticky-notes.js';
 const format='yin-and-yang-backup';
 const version=1;
 const RESTORE_POINTS_KEY='yin-and-yang.restore-points.v1';
+const IMPORT_POINT_KEY='yin-and-yang.previous-import.v1';
 const restorePointLimit=5;
 const validCapture=note=>typeof note?.key==='string'&&
   (note.key.startsWith(CAPTURE_PREFIX)||/^native:[a-f0-9]{32}$/.test(note.key))&&
@@ -250,6 +251,104 @@ export function planBackupRestore(storage,current,incoming,sections){
 
 export function applyBackupRestore(storage,plan){writeBackupChanges(storage,plan.writes);}
 
+const importPoints={
+  get:id=>importPointRequest('readonly',store=>store.get(id)),
+  set:(id,point)=>importPointRequest('readwrite',store=>store.put(point,id)),
+  delete:id=>importPointRequest('readwrite',store=>store.delete(id))
+};
+function importPointRequest(mode,access){
+  return new Promise((resolve,reject)=>{
+    const open=indexedDB.open('yin-and-yang.import-restore-points',1);
+    open.onupgradeneeded=()=>open.result.createObjectStore('points');
+    open.onerror=open.onblocked=()=>reject(new Error('Restore point storage is unavailable.'));
+    open.onsuccess=()=>{
+      const db=open.result;
+      const transaction=db.transaction('points',mode);
+      const request=access(transaction.objectStore('points'));
+      transaction.oncomplete=()=>{db.close();resolve(request.result);};
+      transaction.onabort=()=>{db.close();reject(transaction.error);};
+    };
+  });
+}
+function importPointInfo(storage){
+  try{
+    const value=JSON.parse(storage.getItem(IMPORT_POINT_KEY));
+    return typeof value?.id==='string'&&Array.isArray(value.sections)&&Number.isFinite(Date.parse(value.at))?value:null;
+  }catch{return null;}
+}
+function changedImportState(before,after){
+  const changes=[];
+  const compare=(path,previous,next)=>{
+    if(comparable(previous)!==comparable(next))changes.push({path,before:previous,after:next});
+  };
+  for(const key of Object.keys(after)){
+    if(key!=='dailyRituals'){compare([key],before[key],after[key]);continue;}
+    for(const [day,entries] of Object.entries(after.dailyRituals||{})){
+      for(const kind of Object.keys(entries))compare([key,day,kind],before.dailyRituals?.[day]?.[kind],entries[kind]);
+    }
+  }
+  return changes;
+}
+export async function applyProtectedBackupRestore(storage,current,plan,sections,points=importPoints){
+  const previous=importPointInfo(storage);
+  const raw=new Map([...plan.writes.keys(),IMPORT_POINT_KEY].map(key=>[key,storage.getItem(key)]));
+  const writes=new Map(plan.writes);
+  const fields=writes.has(STORAGE_KEY)?changedImportState(current,JSON.parse(writes.get(STORAGE_KEY))):[];
+  if(!fields.length)writes.delete(STORAGE_KEY);
+  const records=[];
+  for(const [key,after] of writes){
+    if(key===STORAGE_KEY)continue;
+    const before=raw.get(key);
+    if(before===after)writes.delete(key);
+    else records.push({key,before,after});
+  }
+  if(!writes.size)return false;
+  const point={id:crypto.randomUUID(),at:new Date().toISOString(),sections:[...sections]};
+  try{await points.set(point.id,{fields,records});}
+  catch{throw new Error('Could not save the pre-import restore point. No sections were restored.');}
+  try{
+    if([...raw].some(([key,value])=>storage.getItem(key)!==value)){
+      throw new Error('Your data changed while creating the restore point. Review the backup preview again.');
+    }
+    writes.set(IMPORT_POINT_KEY,JSON.stringify(point));
+    writeBackupChanges(storage,writes);
+  }catch(error){
+    try{await points.delete(point.id);}catch{ /* Keep the original error. */ }
+    throw error;
+  }
+  if(previous){
+    try{await points.delete(previous.id);}catch{ /* The new point is already active. */ }
+  }
+  return true;
+}
+export async function restorePreviousImport(storage,points=importPoints){
+  const point=importPointInfo(storage);
+  if(!point)throw new Error('No pre-import restore point is available.');
+  const saved=await points.get(point.id);
+  if(!saved||importPointInfo(storage)?.id!==point.id)throw new Error('The pre-import restore point is no longer available.');
+  const {fields,records}=saved;
+  const writes=new Map(),remove=[IMPORT_POINT_KEY];
+  const conflict=()=>new Error('Data changed in the imported sections. The previous version was not applied.');
+  if(fields.length){
+    const current=JSON.parse(storage.getItem(STORAGE_KEY));
+    for(const {path,before,after} of fields){
+      const parent=path.slice(0,-1).reduce((data,key)=>data?.[key],current),key=path.at(-1);
+      if(!parent||comparable(parent[key])!==comparable(after))throw conflict();
+      if(before===undefined){
+        delete parent[key];
+        if(path.length===3&&!Object.keys(parent).length)delete current.dailyRituals[path[1]];
+      }else parent[key]=before;
+    }
+    writes.set(STORAGE_KEY,JSON.stringify(current));
+  }
+  for(const {key,before,after} of records){
+    if(storage.getItem(key)!==after)throw conflict();
+    if(before===null)remove.push(key);else writes.set(key,before);
+  }
+  writeBackupChanges(storage,writes,remove);
+  try{await points.delete(point.id);}catch{ /* The restored point is already inactive. */ }
+}
+
 const escape=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
 const fieldLabel=field=>field.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,char=>char.toUpperCase());
 function conflictValue(value,field){
@@ -283,6 +382,18 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
   dialog.innerHTML=`<form id="backup-form">
     <header><h2 id="backup-title">Backup and restore</h2><button type="button" data-backup-close aria-label="Close backup and restore">×</button></header>
     <p>Download your tasks, calendar, journal, notes, reading history, crochet projects, and settings in one file.</p>
+    <p id="backup-result" role="status" hidden></p>
+    <section id="backup-previous" class="backup-previous" aria-labelledby="backup-previous-title" hidden>
+      <h3 id="backup-previous-title">Before the last import</h3>
+      <p id="backup-previous-detail"></p>
+      <button type="button" id="restore-previous-backup" aria-controls="backup-rollback" aria-expanded="false">Restore previous version</button>
+      <div id="backup-rollback" hidden>
+        <p>Restore the affected data and remove records added by this import.</p>
+        <button type="button" id="cancel-backup-rollback">Cancel</button>
+        <button type="button" id="confirm-backup-rollback" class="workspace-primary">Restore previous version</button>
+      </div>
+      <p id="backup-rollback-status" role="status" hidden></p>
+    </section>
     <section class="automatic-backup-card"><h3>Automatic protection</h3><p>Every five minutes while open, changed data gets a snapshot. Keep the last three automatic snapshots separately from your five manual restore points.</p><p id="automatic-backup-status" role="status"></p><button type="button" id="automatic-backup-now">Back up now</button> <button type="button" id="automatic-backup-folder" hidden>Open backup folder</button></section><button type="button" id="download-backup">Download backup</button>
     <section class="backup-restore" aria-labelledby="restore-points-heading"><h3 id="restore-points-heading">Local restore points</h3>
       <p>Keep up to five snapshots in this browser. Saving another drops the oldest.</p>
@@ -292,7 +403,7 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
       <label for="backup-file">Restore from a backup</label><input type="file" id="backup-file" accept=".json,application/json">
       <p id="backup-status" role="status" hidden></p>
       <fieldset id="backup-preview" hidden><legend>Choose sections to restore</legend>
-        <p>Matching records are replaced. New records are added. Other records stay on this device.</p>
+        <p>Matching records are replaced and new records are added. A recovery point is saved for the affected data before the import.</p>
         <div id="backup-preview-sections"></div></fieldset>
       <button type="submit" id="apply-backup" hidden disabled>Restore selected sections</button>
     </div></form>`;
@@ -313,8 +424,54 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
   const preview=dialog.querySelector('#backup-preview');
   const sectionList=dialog.querySelector('#backup-preview-sections');
   const pointList=dialog.querySelector('#restore-points-list');
-  let staged, shown, revision=0;
+  const previous=dialog.querySelector('#backup-previous'),rollback=dialog.querySelector('#backup-rollback');
+  const restorePrevious=dialog.querySelector('#restore-previous-backup'),confirmRollback=dialog.querySelector('#confirm-backup-rollback');
+  const result=dialog.querySelector('#backup-result'),rollbackStatus=dialog.querySelector('#backup-rollback-status');
+  const resultKey=sandbox?'yin-and-yang.sandbox-restore-result':'yin-and-yang.restore-result';
+  let staged, shown, revision=0,busy=false;
   const selected=()=>new Set([...sectionList.querySelectorAll('input:checked')].map(input=>input.value));
+  function setBusy(value){
+    busy=value;
+    dialog.setAttribute('aria-busy',String(value));
+    file.disabled=preview.disabled=restorePrevious.disabled=confirmRollback.disabled=value;
+    apply.disabled=value||!selected().size;
+  }
+  function finish(message){
+    try{sessionStorage.setItem(resultKey,message);}catch{ /* The recovery point is still accessible in Backups. */ }
+    location.reload();
+  }
+  function showPrevious(){
+    const point=importPointInfo(storage);
+    previous.hidden=!point;
+    if(point){
+      const time=new Date(point.at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+      dialog.querySelector('#backup-previous-detail').textContent=[time,...point.sections].join(' · ');
+    }
+    rollback.hidden=rollbackStatus.hidden=true;
+    restorePrevious.setAttribute('aria-expanded','false');
+  }
+  restorePrevious.onclick=()=>{
+    rollback.hidden=false;
+    restorePrevious.setAttribute('aria-expanded','true');
+    confirmRollback.focus();
+  };
+  dialog.querySelector('#cancel-backup-rollback').onclick=()=>{
+    if(busy)return;
+    showPrevious();
+    restorePrevious.focus();
+  };
+  confirmRollback.onclick=async()=>{
+    if(busy)return;
+    rollbackStatus.hidden=true;
+    setBusy(true);
+    try{
+      await restorePreviousImport(storage);
+      finish('Previous version restored.');
+    }catch(error){
+      rollbackStatus.textContent=error.message;
+      rollbackStatus.hidden=false;setBusy(false);
+    }
+  };
   function report(message){
     status.textContent=message;
     status.hidden=!message;
@@ -381,23 +538,41 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     notify('Backup downloaded.');
   });
-  dialog.querySelector('[data-backup-close]').addEventListener('click',()=>dialog.close());
-  dialog.addEventListener('submit',event=>{
+  dialog.querySelector('[data-backup-close]').addEventListener('click',()=>{if(!busy)dialog.close();});
+  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+  dialog.addEventListener('submit',async event=>{
     event.preventDefault();
     const choices=selected();
-    if(!staged||!choices.size)return;
+    if(busy||!staged||!choices.size)return;
     try{
-      const plan=planBackupRestore(storage,getState(),staged,choices);
+      const current=getState(),plan=planBackupRestore(storage,current,staged,choices);
       const chosen=rows=>rows.filter(row=>choices.has(row.id));
       if(comparable(chosen(shown))!==comparable(chosen(plan.preview))){
         shown=plan.preview;sectionList.innerHTML=previewMarkup(shown,choices);
         report('Your data changed after the preview. Review the updated comparisons before restoring.');return;
       }
-      applyBackupRestore(storage,plan);
+      setBusy(true);
+      report('Saving a pre-import restore point…');
+      if(await applyProtectedBackupRestore(storage,current,plan,chosen(plan.preview).map(row=>row.label))){
+        finish('Import complete. Your previous version is saved.');return;
+      }
+      report('The selected sections already match this backup.');
     }
-    catch(error){report(error.message);return;}
-    location.reload();
+    catch(error){report(error.message);}
+    setBusy(false);
   });
   dialog.addEventListener('close',clear);
-  return {open(){clear();updateAutomaticStatus();dialog.showModal();}};
+  function open(message=''){
+    clear();updateAutomaticStatus();showPrevious();
+    result.textContent=message;result.hidden=!message;
+    dialog.showModal();
+    if(message&&!previous.hidden)restorePrevious.focus({preventScroll:true});
+  }
+  queueMicrotask(()=>{
+    let message;
+    try{message=sessionStorage.getItem(resultKey);if(message)sessionStorage.removeItem(resultKey);}
+    catch{ /* Reopening the dialog is optional. */ }
+    if(message)open(message);
+  });
+  return {open};
 }

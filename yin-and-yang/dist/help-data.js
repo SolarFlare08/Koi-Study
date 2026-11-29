@@ -1083,6 +1083,7 @@ export const helpTopics = [
       'Open Garden → Settings → `Backups`, then choose `Download backup` to export one file with tasks, calendar, journal, notes, reading history, crochet projects/time, and settings.',
       'On another device or after a reset, open Backup and restore and choose the `.json` file.',
       'Review the add and replace counts. Open `Show records`, then expand a `Replace` row to compare the current and incoming values for each changed field. Check the sections you want and choose `Restore selected sections`. Reading logs match by date.',
+      'Before restoring, the app saves a local recovery point for the changes in the selected sections. Backups reopens afterward with `Restore previous version`. Use it to bring back replaced data and remove records added by the most recent import. Later changes to affected data stop the rollback so they stay saved.',
       'Choose `Save restore point` to keep a dated snapshot in this browser. The five newest points stay available. Choose the dated snapshot and restore the sections you want through the same preview.'],
     tip:'There is no account sync. Clearing site data, using a different browser/profile/address or port, or ending a private session can make saved work unavailable. Keep a downloaded backup of work you want to preserve.',
     action:'backup', actionLabel:'Open Backup and restore', related:['automatic-backups','windows-app','journal','calendar-import'], keywords:'save persist export import restore computer delete tab offline storage localstorage data lost'

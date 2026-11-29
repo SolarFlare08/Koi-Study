@@ -19,6 +19,12 @@
   background: var(--surface-button); color: var(--surface-field); font-size: 13px;
 }
 .backup-restore { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--surface-line); }
+.backup-previous { display: grid; justify-items: start; gap: 8px; padding: 12px; border-radius: 9px; border: 1px solid var(--surface-line); background: var(--surface-raised); }
+.backup-previous h3 { margin: 0; font-size: 14px; }
+.backup-previous button:not(.workspace-primary) { padding: 6px 9px; border: 1px solid var(--surface-line); border-radius: 6px; background: var(--surface-field); color: var(--surface-ink); font-size: 12px; }
+#backup-rollback { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+#backup-rollback p { flex-basis: 100%; }
+#backup-rollback-status { color: var(--surface-danger); }
 #backup-dialog { width: min(720px,calc(100% - 26px)); }
 #exam-dialog, #mistake-dialog { width: min(680px,calc(100% - 26px)); }
 #bundle-dialog { width: min(520px,calc(100% - 26px)); }

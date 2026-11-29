@@ -456,6 +456,13 @@ internal sealed class Desktop : Form
         });document.querySelector('#apply-backup').click();");
         await VerifyScript(@"Boolean(window.gardenDesktopSnapshot)&&JSON.parse(window.gardenDesktopSnapshot()).data.state.tasks
             .some(task=>task.id==='browser-transfer-task')", "Browser backup did not restore in Windows.");
+        await VerifyScript("document.querySelector('#backup-dialog').open && !document.querySelector('#backup-previous').hidden",
+            "The pre-import recovery action did not survive reload in Windows.");
+        await view.ExecuteScriptAsync(@"document.querySelector('#restore-previous-backup').click();
+            document.querySelector('#confirm-backup-rollback').click()");
+        await VerifyScript(@"document.querySelector('#backup-result').textContent==='Previous version restored.' &&
+            !JSON.parse(window.gardenDesktopSnapshot()).data.state.tasks.some(task=>task.id==='browser-transfer-task')",
+            "Windows could not restore the previous version.");
     }
 
     private async void VerifyGarden(object sender, CoreWebView2NavigationCompletedEventArgs args)
