@@ -4,8 +4,36 @@ import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calen
 import {freshState, loadState, record, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {ritualComplete} from '../dist/daily-rituals.js';
-import {calendarTaskBlock,calendarBlockDurationChange,calendarEntryOnDay,planRunningBlockExtension} from '../dist/calendar.js';
+import {calendarTaskBlock,calendarBlockDurationChange,calendarEntryOnDay,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
+
+test('a recap split finds two short openings that fit the full duration',()=>{
+  assert.deepEqual(splitAcrossTwoSlots([{start:540,end:552},{start:600,end:608}],20,1),
+    [{to:540,minutes:12},{to:600,minutes:8}]);
+  assert.equal(splitAcrossTwoSlots([{start:540,end:552},{start:600,end:607}],20,1),null);
+});
+
+test('moving a primary block in two parts updates the task date and preserves separate recurring occurrences',()=>{
+  const today='2026-11-12',tomorrow='2026-11-13';
+  const original={id:'read',text:'Reading',date:today,time:'11:00',estimate:70,deadline:today};
+  const parts=[{to:550,minutes:40},{to:720,minutes:30}];
+  const task={...original,repeat:'none'};
+  moveTimedTaskBlock(task,today,null,tomorrow,parts);
+  assert.equal(task.date,tomorrow);
+  assert.equal(task.deadline,today);
+  assert.equal(task.estimate,70);
+  assert.equal(calendarTaskBlock(task,null,today),null);
+  assert.equal(calendarTaskBlock(task,null,tomorrow).minutes,40);
+  assert.equal(calendarTaskBlock(task,task.blocks[0].id,tomorrow).minutes,30);
+
+  const recurring={...original,repeat:'daily'};
+  moveTimedTaskBlock(recurring,today,null,tomorrow,parts);
+  assert.equal(calendarTaskBlock(recurring,null,today),null);
+  assert.equal(calendarTaskBlock(recurring,null,tomorrow).minutes,70);
+  assert.deepEqual(recurring.blocks.map(({date,time,minutes,taskDay})=>[date,time,minutes,taskDay]),[
+    [tomorrow,'09:10',40,today],[tomorrow,'12:00',30,today]
+  ]);
+});
 
 test('moving an overnight or all-day entry to a new date preserves its span',()=>{
   const entry={startDay:'2026-11-10',endDay:'2026-11-11',startTime:'23:30',endTime:'01:00',allDay:false};

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.7',date:'2026-11-28',title:'Make room for a task tomorrow',changes:[
+    'Preview two shorter openings in the daily recap when tomorrow has no single free slot for a timed block.',
+    'Confirm both parts together or undo the split in one step.'
+  ]},
   {version:'6.1.6',date:'2026-11-28',title:'Show what happened while you were away',changes:[
     'See when the last session ended and what phase is ready or running when you return to Garden.',
     'Open the recorded session from the quiet timer update, or dismiss it when you’re done.'

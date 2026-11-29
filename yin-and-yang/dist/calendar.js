@@ -440,12 +440,12 @@ export function reserveTomorrowFocus(tasks,events,date,{taskId,start,minutes},pr
   if(block)changes.set(task.id,[...(changes.get(task.id)||task.blocks||[]),block]);
   return {plan:{day,taskId,blockId:block?.id||existing?.blockId||null,ownsBlock:Boolean(block)},changes};
 }
-function twoSlots(slots,minutes){
-  if(minutes<2*replanStep)return null;
+export function splitAcrossTwoSlots(slots,minutes,minimum=replanStep){
+  if(minutes<2*minimum)return null;
   for(let index=0;index<slots.length;index++){
     const first=slots[index];
-    const firstMinutes=Math.min(first.end-first.start,minutes-replanStep);
-    if(firstMinutes<replanStep)continue;
+    const firstMinutes=Math.min(first.end-first.start,minutes-minimum);
+    if(firstMinutes<minimum)continue;
     const second=slots.slice(index+1).find(slot=>slot.end-slot.start>=minutes-firstMinutes);
     if(second)return [{to:first.start,minutes:firstMinutes},{to:second.start,minutes:minutes-firstMinutes}];
   }
@@ -480,7 +480,7 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     const details={taskId:task.id,blockId:blockId||null,title:task.text,from:start,minutes};
     const slots=openSlots(busy,elapsed,cutoff);
     const whole=slots.find(slot=>slot.end-slot.start>=minutes);
-    let parts=whole?[{to:whole.start,minutes}]:options?twoSlots(slots,minutes):null;
+    let parts=whole?[{to:whole.start,minutes}]:options?splitAcrossTwoSlots(slots,minutes):null;
     let targetDay=day, reserved=busy;
     if(!parts&&options){
       const next=openSlots(busyTomorrow,9*60,cutoff).find(slot=>slot.end-slot.start>=minutes);
@@ -518,12 +518,20 @@ export function applyCalendarReplan(task,sourceDay,move){
   }
 }
 
-export function moveTimedTaskBlock(task,occurrence,blockId,date,start,minutes){
-  applyCalendarReplan(task,occurrence,{day:date,blockId,parts:[{to:start,minutes}]});
-  if(!blockId&&(!task.repeat||task.repeat==='none')){
-    task.occurrenceMinutes={...task.occurrenceMinutes};
-    delete task.occurrenceMinutes[occurrence];
-    task.occurrenceMinutes[date]=minutes;
+export function moveTimedTaskBlock(task,occurrence,blockId,date,parts){
+  if(blockId||task.repeat&&task.repeat!=='none'){
+    applyCalendarReplan(task,occurrence,{day:date,blockId,parts});
+    return;
+  }
+  const [first,...extra]=parts;
+  // Keep the first part on the task's primary schedule so its date moves too.
+  applyCalendarReplan(task,occurrence,{day:date,blockId,parts:[first]});
+  task.occurrenceMinutes={...task.occurrenceMinutes};
+  delete task.occurrenceMinutes[occurrence];
+  task.occurrenceMinutes[date]=first.minutes;
+  for(const part of extra){
+    const block=addTaskBlock(task,date,timeValue(part.to),part.minutes);
+    if(task.flexibility)block.flexibility=task.flexibility;
   }
 }
 

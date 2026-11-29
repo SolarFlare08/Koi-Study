@@ -359,6 +359,7 @@ export const helpTopics = [
       'Select a task, a moved or upcoming block, an event, or a captured thought to open it. Unsorted and archived thoughts captured today appear under Captured today.',
       'Save, close, or press Escape in a task or block editor to reopen the recap at the same row. If that row is gone, focus moves to a nearby row or its section heading.',
       'Under Unfinished today, choose Move to tomorrow and confirm the date or suggested time. A timed block keeps its duration and original time if it fits. If it conflicts, the recap looks for another opening that respects commitments, buffers, and availability. Moving a timed repeat applies to that block. Edit untimed recurring dates in Planner.',
+      'If a flexible move needs two openings, the recap shows both time ranges and the minutes in each. Choose Confirm split to move the full duration onto tomorrow’s calendar. Undo restores the original block in one step.',
       'Choose Pin first tomorrow to set tomorrow’s first focus task without reserving time. Leave open files the item under Left open for today without changing the task or its schedule. Expand Left open and choose Review again to bring it back. The recap also offers Undo after each change.',
       'Check tomorrow’s events, focus blocks, and due tasks. Choose `Plan tomorrow` to reserve your first focus block.',
       'Use `Shutdown checklist` to check off your steps. Choose `Edit recurring steps` to add, remove, or reorder them, one per line. Checkmarks reset each day.'],

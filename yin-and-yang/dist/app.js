@@ -28,7 +28,7 @@ import {adminSandboxStorage,adminSandboxUrl,isAdminSandbox,workspaceStorageEvent
 import {installAutomaticBackup} from './automatic-backup.js';
 import {installFocusCompass,focusCompass,focusWeek} from './focus-compass.js';
 import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,wrapUpMinutes} from './state.js';
-import {calendarBlockDurationChange,moveTimedTaskBlock,planRunningBlockExtension,timerExtensionConflicts} from './calendar.js';
+import {calendarBlockDurationChange,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerExtensionConflicts} from './calendar.js';
 import {quickTask} from './planner-data.js';
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
 import {installMiniTimer} from './mini-timer.js';
@@ -2026,7 +2026,7 @@ function previewPromptMove(source,destination,reviewed){
     confirm:()=>previewPromptMove(source,destination,signature)
   };
   const finishUndo=captureTaskChange(task,['date','time','blocks','occurrenceTimes','occurrenceMinutes']);
-  moveTimedTaskBlock(task,occurrence,blockId,date,start,minutes);
+  moveTimedTaskBlock(task,occurrence,blockId,date,[{to:start,minutes}]);
   const undo=finishUndo();
   if(!persist()){undo?.(state);return {text:'Could not save the move on this device.'};}
   refreshTasks();
@@ -3140,7 +3140,7 @@ function recapUnfinishedMarkup(today,tomorrow,firstTask,entry,taskTarget){
     }
     const repeatingUntimed=!slot&&task.repeat&&task.repeat!=='none';
     const preview=recapMove?.day===today&&recapMove.key===key?recapMove.plan:null;
-    const isPinned=firstTask?.id===task.id;
+    const isPinned=firstTask?.id===task.id,split=preview?.parts?.length===2;
     pending.push(`<li ${attrs}>${title}<div class="recap-actions">
       ${repeatingUntimed?'':action(item,'preview','Move to tomorrow',`aria-expanded="${Boolean(preview)}"`)}
       ${isPinned?'<span class="recap-pinned">Pinned first</span>':pinOptions.has(task.id)?action(item,'pin','Pin first tomorrow'):''}
@@ -3148,8 +3148,9 @@ function recapUnfinishedMarkup(today,tomorrow,firstTask,entry,taskTarget){
       ${repeatingUntimed?'<small>Change the date of this untimed recurring task in Planner.</small>':''}
       ${preview?`<div class="recap-move-preview" aria-live="polite">
         <p>${escape(preview.error||preview.label)}</p>
+        ${split?`<ol>${preview.parts.map(({to,minutes})=>`<li>${escape(promptBlockTime({date:preview.day,start:to,minutes}))} · ${minutesLabel(minutes)}</li>`).join('')}</ol>`:''}
         ${!preview.error&&task.deadline&&task.deadline<tomorrow?`<p>Deadline stays ${escape(shortScheduleDate(task.deadline))}.</p>`:''}
-        <div class="recap-actions">${action(item,'cancel','Cancel')}${preview.error?'':action(item,'move','Confirm move')}</div>
+        <div class="recap-actions">${action(item,'cancel','Cancel')}${preview.error?'':action(item,'move',split?'Confirm split':'Confirm move')}</div>
       </div>`:''}</li>`);
   }
   return `<section class="recap-unfinished" data-recap-section="unfinished" aria-labelledby="recap-unfinished-title"><h3 id="recap-unfinished-title" tabindex="-1">Unfinished today <small>${pending.length}</small></h3>
@@ -3209,21 +3210,22 @@ function recapTomorrowMove(item,today){
   };
   const windowContains=(ranges,start,end)=>ranges.some(gap=>gap.start<=start&&end<=gap.end);
   const end=original+minutes;
-  let start=original;
-  if(!valid(start)||!windowContains(tomorrow,start,Math.min(end,1440))||
-    end>1440&&!windowContains(gaps(shiftDay(date,1),0,1440),0,end-1440)){
-    start=null;
-    if(flexibility?.mode!=='fixed'){
-      const from=flexibility?.earliest?timeMinutes(flexibility.earliest):9*60;
-      const to=flexibility?.latest?timeMinutes(flexibility.latest):schedulingCutoff();
-      for(const gap of tomorrow){
-        const candidate=Math.max(from,gap.start);
-        if(candidate+minutes<=Math.min(to,gap.end)&&valid(candidate)){start=candidate;break;}
-      }
-    }
+  let parts=null;
+  if(valid(original)&&windowContains(tomorrow,original,Math.min(end,1440))&&
+    (end<=1440||windowContains(gaps(shiftDay(date,1),0,1440),0,end-1440))){
+    parts=[{to:original,minutes}];
+  }else if(flexibility?.mode!=='fixed'){
+    const from=flexibility?.earliest?timeMinutes(flexibility.earliest):9*60;
+    const to=flexibility?.latest?timeMinutes(flexibility.latest):schedulingCutoff();
+    const slots=tomorrow.map(gap=>({start:Math.ceil(Math.max(from,gap.start)),end:Math.floor(Math.min(to,gap.end))}))
+      .filter(gap=>gap.start<gap.end&&valid(gap.start));
+    const whole=slots.find(gap=>gap.end-gap.start>=minutes);
+    parts=whole?[{to:whole.start,minutes}]:splitAcrossTwoSlots(slots,minutes,1);
   }
-  if(start===null)return {error:'No open time fits tomorrow. Use the task editor to choose a different date or time.'};
-  return {day,start,minutes,from:+slot.start,label:`Move to ${promptBlockTime({date:day,start,minutes})} · ${minutesLabel(minutes)}.`};
+  if(!parts)return {error:'No open time fits tomorrow. Use the task editor to choose a different date or time.'};
+  const label=parts.length===2?`Split ${minutesLabel(minutes)} across two openings tomorrow.`:
+    `Move to ${promptBlockTime({date:day,start:parts[0].to,minutes})} · ${minutesLabel(minutes)}.`;
+  return {day,parts,from:+slot.start,label};
 }
 function refreshDayRecap(key,action){
   if(activePanel!=='day-recap')return;
@@ -3297,13 +3299,14 @@ function actOnRecapItem(button){
   }
   const capture=captureTaskChange(task,['date','time','blocks','occurrenceTimes','occurrenceMinutes']);
   const previousActive=state.activeTask;
-  if(slot)moveTimedTaskBlock(task,occurrence,blockId,plan.day,plan.start,plan.minutes);
+  if(slot)moveTimedTaskBlock(task,occurrence,blockId,plan.day,plan.parts);
   else task.date=plan.day;
   if(state.activeTask===task.id&&!gardenFocusQueue().includes(task))state.activeTask=null;
   const undo=restoreActiveTask(capture(),previousActive,state.activeTask);
   if(!persist()){undo?.(state);return;}
   recapMove=null;refreshTasks();refreshDayRecap(nextKey);
-  confirmChange(`Moved ${task.text} to tomorrow${slot?` at ${timeLabel(plan.start)}`:''}.`,undo);
+  const when=plan.parts?.length===2?' in two blocks':slot?` at ${timeLabel(plan.parts[0].to)}`:'';
+  confirmChange(`Moved ${task.text} to tomorrow${when}.`,undo);
 }
 function shutdownChecked(today){
   return new Set(state.shutdownProgress?.day===today?state.shutdownProgress.ids:[]);
