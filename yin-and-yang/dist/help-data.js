@@ -777,6 +777,7 @@ export const helpTopics = [
     summary:'Get a thought out of your head without losing your place.',
     steps:['Press `Ctrl+Alt+N` while using the app, or open Garden → `Tools` → `Quick notes` and choose `Quick capture`.',
       'Write the thought and press `Ctrl+Enter` or choose `Save note`. Escape closes capture without submitting it.',
+      'Reopen Quick capture after closing it to resume the same draft at your cursor or selection. In-app capture and its mini window share the draft in the same app profile. Saving sends the thought to the Note inbox and clears the draft.',
       'When a task is selected in Garden, check `Remember` in the browser capture or its mini window to attach the task and any active calendar block.',
       'Open the `Note inbox` in Notes to sort your captured thoughts.',
       'Give a thought a destination: make a task, attach it to a project, or move it to Quick Notes. Attached thoughts are available from that project’s Thoughts button.'],
@@ -798,7 +799,8 @@ export const helpTopics = [
     steps:['In Garden’s Notes tool or quick capture, choose `Open mini window`. Allow popups for this site if your browser blocks it.',
       'For a system-wide Windows shortcut, keep the app server running and open a second terminal in the `yin-and-yang` folder.',
       'Run `npm run capture-hotkey -- PORT`, replacing `PORT` with the port in your app’s address. For example: `npm run capture-hotkey -- 5180`.',
-      'While the helper is running, `Ctrl+Alt+N` opens a note near the pointer even from another application. `Ctrl+Enter` saves; Escape hides it. Saved thoughts appear back in the app.'],
+      'While the helper is running, `Ctrl+Alt+N` opens a note near the pointer even from another application. `Ctrl+Enter` saves; Escape hides it. Saved thoughts appear back in the app.',
+      'The Windows hotkey helper keeps its own draft and cursor. Open it again from the tray or with the hotkey, even after restarting the helper.'],
     tip:'The browser alone cannot register a system-wide hotkey. The optional helper is Windows-only; its port must match the app server.',
     action:'capture', actionLabel:'Open quick capture', related:['capture','shortcuts'], keywords:'global windows shortcut popup sticky minitab'
   },

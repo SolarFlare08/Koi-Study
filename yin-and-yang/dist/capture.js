@@ -1,4 +1,47 @@
 export const CAPTURE_PREFIX = 'yin-and-yang.capture.';
+const CAPTURE_DRAFT_KEY = 'yin-and-yang.capture-draft.v1';
+
+export function bindCaptureDraft(editor,storage){
+  const read=()=>{
+    const raw=storage.getItem(CAPTURE_DRAFT_KEY);
+    try{
+      const value=JSON.parse(raw);
+      return typeof value?.text==='string'?value:null;
+    }catch{return null;}
+  };
+  try{
+    const draft=read();
+    if(draft){
+      editor.value=draft.text.slice(0,editor.maxLength);
+      const start=Number.isInteger(draft.start)?Math.max(0,draft.start):editor.value.length;
+      const end=Number.isInteger(draft.end)?Math.max(start,draft.end):start;
+      editor.setSelectionRange(start,end,draft.direction);
+    }
+  }catch{ /* A missing or damaged draft should not prevent capture. */ }
+  const current=()=>({text:editor.value,start:editor.selectionStart,end:editor.selectionEnd,direction:editor.selectionDirection});
+  let previous=current();
+  function save(){
+    const draft=current();
+    if(draft.text===previous.text&&draft.start===previous.start&&draft.end===previous.end&&draft.direction===previous.direction)return;
+    try{
+      // A cursor move in an older window must not overwrite newer text from another window.
+      const stored=read();
+      if(draft.text&&(draft.text!==previous.text||stored?.text===draft.text)){
+        storage.setItem(CAPTURE_DRAFT_KEY,JSON.stringify(draft));
+      }else if(!draft.text&&stored?.text===previous.text)storage.removeItem(CAPTURE_DRAFT_KEY);
+      previous=draft;
+    }catch{ /* Keep the unsaved draft in the editor if storage is unavailable. */ }
+  }
+  for(const event of ['input','selectionchange','select','blur'])editor.addEventListener(event,save);
+  return {save,clear(){
+    try{
+      const stored=read();
+      if(stored&&(stored.text===editor.value||stored.text===previous.text))storage.removeItem(CAPTURE_DRAFT_KEY);
+    }catch{ /* The submitted note is already stored. */ }
+    editor.value='';
+    previous=current();
+  }};
+}
 
 export function cleanCaptureContext(value){
   if(typeof value?.taskId!=='string'||!value.taskId||typeof value.title!=='string'||!value.title.trim())return undefined;

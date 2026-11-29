@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.13',date:'2026-11-29',title:'Recover an unsent Quick Capture draft',changes:[
+    'Reopen Quick Capture or its mini window to recover the draft text and cursor or selection.',
+    'The Windows hotkey helper keeps its own draft across closes and restarts. Saving a note clears its draft.'
+  ]},
   {version:'6.1.12',date:'2026-11-29',title:'See why a task is missing from Garden',changes:[
     'The task editor shows when a task is snoozed, waiting, blocked by prerequisites, or scheduled for another day.',
     'See multiple reasons together, or confirm that a saved task is available in today’s focus queue.'

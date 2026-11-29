@@ -29,14 +29,24 @@ internal sealed class QuickNote : Form
     private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
     private readonly string inbox;
+    private readonly string draftPath;
     private readonly TextBox thought;
     private readonly Label status;
     private readonly NotifyIcon tray;
     private bool quitting;
+    private string savedDraft;
+
+    private sealed class Draft
+    {
+        public string Text { get; set; }
+        public int Start { get; set; }
+        public int Length { get; set; }
+    }
 
     private QuickNote(string directory)
     {
         inbox = directory;
+        draftPath = Path.Combine(inbox, "quick-note.draft");
         Text = "Quick note · Yin and Yang";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
@@ -63,7 +73,7 @@ internal sealed class QuickNote : Form
         close.FlatAppearance.MouseOverBackColor = Field;
         close.SizeChanged += delegate { RoundCorners(close, 12); };
         RoundCorners(close, 12);
-        close.Click += delegate { Hide(); };
+        close.Click += delegate { HideDraft(); };
         Controls.Add(close);
 
         var editor = new Panel { Location = new Point(17, 64), Size = new Size(324, 88), Padding = new Padding(10, 8, 10, 8), BackColor = Field };
@@ -82,6 +92,11 @@ internal sealed class QuickNote : Form
         Controls.Add(save);
         status = new Label { Text = "Ctrl+Enter saves · Esc hides", Location = new Point(119, 163), Size = new Size(222, 31), ForeColor = Muted, TextAlign = ContentAlignment.MiddleLeft };
         Controls.Add(status);
+        RestoreDraft();
+        thought.TextChanged += delegate { StoreDraft(); };
+        thought.KeyUp += delegate { StoreDraft(); };
+        thought.MouseUp += delegate { StoreDraft(); };
+        thought.Leave += delegate { StoreDraft(); };
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Quick note (Ctrl+Alt+N)", null, delegate { ShowAtCursor(); });
@@ -89,8 +104,58 @@ internal sealed class QuickNote : Form
         tray = new NotifyIcon { Icon = SystemIcons.Information, Text = "Yin and Yang quick note", ContextMenuStrip = menu };
         tray.DoubleClick += delegate { ShowAtCursor(); };
         FormClosing += delegate(object sender, FormClosingEventArgs args) {
-            if (!quitting && args.CloseReason == CloseReason.UserClosing) { args.Cancel = true; Hide(); }
+            if (!quitting && args.CloseReason == CloseReason.UserClosing) { args.Cancel = true; HideDraft(); }
+            else StoreDraft();
         };
+    }
+
+    private void RestoreDraft()
+    {
+        try
+        {
+            if (!File.Exists(draftPath)) return;
+            var json = File.ReadAllText(draftPath);
+            var draft = new JavaScriptSerializer().Deserialize<Draft>(json);
+            if (draft == null || draft.Text == null) return;
+            thought.Text = draft.Text.Substring(0, Math.Min(thought.MaxLength, draft.Text.Length));
+            int start = Math.Min(Math.Max(draft.Start, 0), thought.TextLength);
+            thought.Select(start, Math.Min(Math.Max(draft.Length, 0), thought.TextLength - start));
+            savedDraft = json;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (ArgumentException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private void StoreDraft()
+    {
+        try
+        {
+            if (thought.TextLength == 0)
+            {
+                if (savedDraft != null) File.Delete(draftPath);
+                savedDraft = null;
+                return;
+            }
+            var draft = new Draft { Text = thought.Text, Start = thought.SelectionStart, Length = thought.SelectionLength };
+            string json = new JavaScriptSerializer().Serialize(draft);
+            if (json == savedDraft) return;
+            Directory.CreateDirectory(inbox);
+            string temporary = draftPath + ".tmp";
+            File.WriteAllText(temporary, json, new UTF8Encoding(false));
+            if (File.Exists(draftPath)) File.Replace(temporary, draftPath, null);
+            else File.Move(temporary, draftPath);
+            savedDraft = json;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private void HideDraft()
+    {
+        StoreDraft();
+        Hide();
     }
 
     protected override void OnSizeChanged(EventArgs args)
@@ -134,9 +199,11 @@ internal sealed class QuickNote : Form
         if (x + Width > area.Right) x = cursor.X - Width - 12;
         if (y + Height > area.Bottom) y = cursor.Y - Height - 12;
         Location = new Point(Math.Max(area.Left, Math.Min(x, area.Right - Width)), Math.Max(area.Top, Math.Min(y, area.Bottom - Height)));
+        int start = thought.SelectionStart, length = thought.SelectionLength;
         if (!Visible) Show();
         Activate();
         thought.Focus();
+        thought.Select(start, length);
     }
 
     private void SaveNote()
@@ -164,7 +231,7 @@ internal sealed class QuickNote : Form
 
     protected override bool ProcessCmdKey(ref Message message, Keys keys)
     {
-        if (keys == Keys.Escape) { Hide(); return true; }
+        if (keys == Keys.Escape) { HideDraft(); return true; }
         if (keys == (Keys.Control | Keys.Enter)) { SaveNote(); return true; }
         return base.ProcessCmdKey(ref message, keys);
     }
@@ -177,6 +244,7 @@ internal sealed class QuickNote : Form
 
     private void Quit()
     {
+        StoreDraft();
         quitting = true;
         Application.ExitThread();
     }

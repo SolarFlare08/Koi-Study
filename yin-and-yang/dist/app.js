@@ -11,7 +11,7 @@ import {handoffLink,sessionHandoff,nextFocusSubtask} from './session-handoff.js'
 import {installExamPlans} from './exam-plans.js';
 import {installMistakeNotebook,mistakeSource,needsRetry} from './mistake-notebook.js';
 import {bundleProgress,installBundleEditor} from './task-bundles.js';
-import {CAPTURE_PREFIX, cleanCaptureContext, readCaptures, saveCapture, storeCapture} from './capture.js';
+import {CAPTURE_PREFIX, bindCaptureDraft, cleanCaptureContext, readCaptures, saveCapture, storeCapture} from './capture.js';
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskBlock,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from './day-recap.js';
 import {installPlanner} from './planner.js';
 import {gardenPalettes,lightingOptions,seasonOptions,sceneryMotionOptions,weatherBySeason,gardenWeather,loadAppearance,loadGardenLooks,loadGardenSchedule,scheduledAppearance} from './garden-appearance.js';
@@ -124,6 +124,8 @@ let plannerDays=[],plannerColumnWidth=0,plannerOffset=0,plannerVisibleRange='',p
 let dragOffset=0,workspace='focus';
 let capturePointer=null,nativeNotes=[],captureApiAvailable=true,syncingCaptures=false;
 let activeCaptureContext;
+let captureDraft;
+window.addEventListener('pagehide',()=>captureDraft?.save());
 let reopenTasksAfterCalendar=false;
 let effectiveAppearance=state.appearance, resumeTaskId=null, captureActionKey=null;
 let renderedGardenGrowth, renderedGardenProjects, selectedLandmark=null, gardenHistoryFilter='all', recapOrigin=null, recapMove=null, recapReturn=null;
@@ -5259,6 +5261,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='appearance')renderSeasonPreview();
   if(id==='garden-comparison')renderGardenComparison(comparisonDates);
   if(id==='garden-studio')studio.mount(panel.querySelector('#garden-studio-form'));
+  if(id==='capture')captureDraft=bindCaptureDraft(panel.querySelector('#capture-text'),storage);
   const scheduleForm=panel.querySelector('#task-editor-form,#block-editor-form');
   if(scheduleForm)updateScheduleEditor(scheduleForm);
   if(id==='music')syncSound();
@@ -5275,6 +5278,7 @@ function closePanel(restore=true){
     returnToCaptureInbox=false;openCaptureInbox(false);return;
   }
   const closed=activePanel,wasEvening=closed==='evening-lights';
+  if(closed==='capture'){captureDraft?.save();captureDraft=null;}
   const restoreScroll=editorScroll,place=recapReturn;
   const returnSlot=closed==='event-editor'&&eventDraft?.keyboardSlot;
   editorScroll=null;recapReturn=null;
@@ -5301,7 +5305,7 @@ function closePanel(restore=true){
   wake();
 }
 function refreshPanel(){
-  if(activePanel==='garden-studio')return;
+  if(activePanel==='garden-studio'||activePanel==='capture')return;
   if(!activePanel||activePanel==='music')return;
   const p=visiblePanel();
   if(!p)return;
@@ -8149,6 +8153,7 @@ root.addEventListener('click',e=>{
   if(btn.id==='quick-capture')openPanel('capture',gardenToolAnchor('notes'));
   if(btn.id==='capture-window'){
     if(adminSandbox){toast('Use in-app capture to keep this note in the sandbox.');return;}
+    captureDraft?.save();
     const left=Math.round(capturePointer?.screenX??window.screenX);
     const top=Math.round(capturePointer?.screenY??window.screenY);
     const windowRef=window.open('./capture.html','yin-yang-capture',`popup,width=380,height=285,left=${left},top=${top}`);
@@ -8762,6 +8767,7 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='capture-form'){
     try{
       if(!saveCapture(storage,$('#capture-text').value,e.target.elements.context?.checked?activeCaptureContext:undefined))return;
+      captureDraft?.clear();
       renderCaptures();closePanel();toast('Note captured.');
     }catch{toast('Could not save the note. Your text is still here.');}
   }
