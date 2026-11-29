@@ -5255,6 +5255,7 @@ function closePanel(restore=true){
   }
   const closed=activePanel,wasEvening=closed==='evening-lights';
   const restoreScroll=editorScroll,place=recapReturn;
+  const returnSlot=closed==='event-editor'&&eventDraft?.keyboardSlot;
   editorScroll=null;recapReturn=null;
   app.classList.remove('evening-view','evening-layout');
   if(activePanel==='garden-landmark')landmarkPanelSize.disconnect();
@@ -5266,7 +5267,9 @@ function closePanel(restore=true){
   if(wasEvening)render();
   restoreScroll?.();
   if(restore&&lastAnchor&&!returnToRecap(place)){
-    if(workspace==='calendar'&&['task-editor','block-editor','calendar-block'].includes(closed)){
+    if(returnSlot&&canUseCalendarCursor()){
+      returnToCalendarSlot(returnSlot);
+    }else if(workspace==='calendar'&&['task-editor','block-editor','calendar-block'].includes(closed)){
       restoreCalendarEditorFocus(lastAnchor);
     }else{
       const anchor=lastAnchor.isConnected?lastAnchor:lastAnchor.classList.contains('recap-entry')&&recapOrigin?.isConnected?recapOrigin:
@@ -5657,6 +5660,7 @@ function renderPlannerDays(now=new Date()){
   calendarGrid.style.setProperty('--planner-date-count',plannerDays.length);
   calendarGrid.innerHTML=`<div class="calendar-days"><div class="calendar-corner"></div>${headers}</div><div class="calendar-week"><div class="calendar-hours" aria-hidden="true">${hours}</div>${columns}</div>`;
   plannerVisibleRange='';
+  renderCalendarCursor();
 }
 
 function leadingPlannerIndex(){
@@ -5742,6 +5746,60 @@ function scrollCalendarTo(date=new Date(),minute){
 const calendarSlotPreview=document.createElement('span');
 calendarSlotPreview.className='calendar-slot-preview';
 calendarSlotPreview.setAttribute('aria-hidden','true');
+const calendarCursor=document.createElement('span');
+calendarCursor.className='calendar-slot-preview calendar-keyboard-cursor';
+calendarCursor.setAttribute('aria-hidden','true');
+let calendarKeyboardSlot=null;
+
+function canUseCalendarCursor(){
+  return workspace==='calendar'&&!actualCalendar&&planner.calendarVisible()&&!calendarGrid.classList.contains('brush-active');
+}
+function renderCalendarCursor(){
+  const column=canUseCalendarCursor()&&calendarKeyboardSlot&&calendarGrid.querySelector(`.calendar-day[data-date="${calendarKeyboardSlot.day}"]`);
+  if(!column){calendarCursor.remove();return;}
+  const {minute}=calendarKeyboardSlot;
+  calendarCursor.style.top=`${minute/14.4}%`;
+  calendarCursor.textContent=`+ ${timeLabel(minute)}`;
+  if(calendarCursor.parentElement!==column)column.append(calendarCursor);
+}
+function calendarCursorViewport(){
+  const bounds=calendarScroll.getBoundingClientRect();
+  return {top:calendarGrid.querySelector('.calendar-days').getBoundingClientRect().bottom,
+    bottom:bounds.top+calendarScroll.clientTop+calendarScroll.clientHeight,
+    left:calendarGrid.querySelector('.calendar-corner').getBoundingClientRect().right,
+    right:bounds.left+calendarScroll.clientLeft+calendarScroll.clientWidth};
+}
+function syncCalendarCursor(){
+  const viewport=calendarCursorViewport(),marker=calendarCursor.getBoundingClientRect();
+  if(calendarCursor.isConnected&&marker.bottom>viewport.top&&marker.top<viewport.bottom&&
+    marker.right>viewport.left&&marker.left<viewport.right)return;
+  const day=dayKey(leadingPlannerDay()),column=calendarGrid.querySelector(`.calendar-day[data-date="${day}"]`);
+  if(!column)return;
+  const bounds=column.getBoundingClientRect();
+  calendarKeyboardSlot={day,minute:calendarSlotMinute(viewport.top-bounds.top,bounds.height)};
+  renderCalendarCursor();
+}
+function selectCalendarSlot(slot){
+  calendarKeyboardSlot=slot;
+  renderCalendarCursor();
+  const date=new Date(`${slot.day}T12:00:00`);
+  const viewport=calendarCursorViewport(),marker=calendarCursor.getBoundingClientRect();
+  if(!calendarCursor.isConnected||marker.left<viewport.left||marker.right>viewport.right)scrollCalendarTo(date);
+  const {top,bottom}=calendarCursorViewport(),bounds=calendarCursor.getBoundingClientRect();
+  if(bounds.top<top)calendarScroll.scrollTop+=Math.floor(bounds.top-top);
+  else if(bounds.bottom>bottom)calendarScroll.scrollTop+=Math.ceil(bounds.bottom-bottom);
+  announce(`${date.toLocaleDateString([],{weekday:'long',month:'short',day:'numeric'})}, ${timeLabel(slot.minute)}`);
+}
+function returnToCalendarSlot(slot){
+  selectCalendarSlot(slot);
+  calendarScroll.focus({preventScroll:true});
+}
+
+calendarScroll.addEventListener('focus',()=>{
+  if(!canUseCalendarCursor())return;
+  syncCalendarCursor();
+  if(calendarKeyboardSlot)selectCalendarSlot(calendarKeyboardSlot);
+});
 function calendarPointerMinute(event,column){
   const bounds=column.getBoundingClientRect();
   return calendarSlotMinute(event.clientY-bounds.top,bounds.height);
@@ -5763,8 +5821,22 @@ calendarScroll.addEventListener('scroll',()=>{
   plannerScrollEnd=setTimeout(extendPlannerDates,160);
 },{passive:true});
 calendarScroll.addEventListener('keydown',event=>{
-  if(event.target!==calendarScroll)return;
-  if(event.key==='Enter'&&workspace==='calendar'&&!actualCalendar){event.preventDefault();openCalendarEvent(calendarScroll);return;}
+  if(event.target!==calendarScroll||event.defaultPrevented||event.ctrlKey||event.altKey||event.metaKey)return;
+  const key=event.key;
+  if(canUseCalendarCursor()&&['Enter','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(key)){
+    event.preventDefault();
+    syncCalendarCursor();
+    if(!calendarKeyboardSlot)return;
+    const {day,minute}=calendarKeyboardSlot;
+    if(key==='Enter'){
+      if(!event.repeat)openCalendarEvent(calendarScroll,{date:day,time:timeValue(minute),keyboardSlot:calendarKeyboardSlot});
+    }else if(key==='ArrowUp'||key==='ArrowDown'){
+      selectCalendarSlot({day,minute:Math.max(0,Math.min(1425,minute+(key==='ArrowDown'?15:-15)))});
+    }else{
+      selectCalendarSlot({day:dayKey(shiftDay(new Date(`${day}T12:00:00`),key==='ArrowRight'?1:-1)),minute});
+    }
+    return;
+  }
   if(!['ArrowLeft','ArrowRight'].includes(event.key))return;
   event.preventDefault();
   scrollCalendarTo(shiftDay(leadingPlannerDay(),event.key==='ArrowRight'?1:-1));
@@ -7420,11 +7492,15 @@ function restoreCalendarEditorFocus(anchor){
 }
 function finishCalendarEdit(){
   const anchor=lastAnchor,place=recapReturn;
+  const returnSlot=activePanel==='event-editor'&&eventDraft?.keyboardSlot;
   const restore=editorScroll||(workspace==='calendar'?keepEditorScroll():null);
   closePanel(false);
   refreshTasks();
   restore?.();
-  if(!returnToRecap(place))restoreCalendarEditorFocus(anchor);
+  if(!returnToRecap(place)){
+    if(returnSlot&&canUseCalendarCursor())returnToCalendarSlot(returnSlot);
+    else restoreCalendarEditorFocus(anchor);
+  }
 }
 $('#calendar-jump-date').addEventListener('change',event=>{
   if(!event.target.value)return;

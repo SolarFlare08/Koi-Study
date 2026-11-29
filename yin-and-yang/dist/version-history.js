@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.10',date:'2026-11-29',title:'Navigate the Calendar timeline by keyboard',changes:[
+    'Move a visible cursor between dates and 15-minute slots in the Planned timeline.',
+    'Press Enter to create a task or event at the selected time, then return to that slot after saving or closing the editor.'
+  ]},
   {version:'6.1.9',date:'2026-11-29',title:'Create a restore point before importing',changes:[
     'Save the affected data before restoring selected backup sections.',
     'Use Restore previous version in Backups to reverse the last import and remove records it added. Portable backups keep their existing format.'

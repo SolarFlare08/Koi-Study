@@ -15,7 +15,12 @@ export const helpTopics = [
     'In Calendar’s Day, 3 days, or Week view, short blocks show the title on one line. The shortest blocks appear as narrow time marks. Hover or Tab to either one to see its full title and time.',
     'In Planned view, a corner mark means the block shares time with another visible block. Stripes along the day’s right edge indicate travel, setup, or recovery time saved under Planning buffers.',
     'Save, close, or press Escape in a task or block editor to return to the same Calendar block and scroll position. If the block moved out of view, Calendar returns focus to the schedule so you can continue from the same date.'
-  ],related:['resize-calendar','move-blocks']},
+  ],related:['calendar-keyboard','resize-calendar','move-blocks']},
+  {id:'calendar-keyboard',group:'Calendar',title:'Create a Calendar block with the keyboard',summary:'Use arrow keys to choose a time slot and Enter to open its editor.',steps:[
+    'Open Calendar in Planned mode and choose Day, 3 days, or Week. Press Tab until the Schedule grid is focused and a time slot is outlined.',
+    'Press Up or Down to move 15 minutes. Press Left or Right to change dates while keeping the same time. The grid scrolls to keep the slot in view.',
+    'Press Enter to open the editor with the selected date and time filled in. Choose Event or Task and save. Calendar returns focus to the same slot so you can keep moving with the arrow keys.'
+  ],related:['calendar-timeline','resize-calendar']},
   {id:'quick-task-capture',group:'Calendar & planning',title:'Capture a task in one line',summary:'See the parsed task before saving it.',
     steps:['In Garden, open Session tools → Capture a task. Try “Review chapter 4 tomorrow for 30m”.',
       'Check the title, date, and estimate in the preview. Adjust the line if needed, then choose Add task. Add a time such as “at 9am” to put it on the calendar.'],related:['focus-queue']},
@@ -1070,7 +1075,7 @@ export const helpTopics = [
       ['Q','Open Planner Quick Add when you are not typing or in a dialog.'],
       ['/','Open Planner task search when you are not typing or in a dialog.'],
       ['Shift+V','Cycle supported Planner layouts outside forms and dialogs.'],
-      ['Arrow keys','Reposition/resize a sticky note when its handle is focused; navigate calendar dates when the schedule is focused.'],
+      ['Arrow keys / Enter','In Calendar’s Planned schedule, use Left or Right for dates, Up or Down for 15-minute slots, and Enter to create a block. Arrow keys also reposition or resize a focused sticky-note handle.'],
       ['Escape','Close one layer per press. For example, close the task menu first, then close Calendar.'],
       ['Tab / Shift+Tab','Move forward/backward between interactive controls.']],
     tip:'The Windows app starts its own note helper. In a browser, launch the optional Windows helper for system-wide capture. Use the tray icon or Garden’s Quick capture if the global shortcut is taken.',
