@@ -425,6 +425,7 @@ export const helpTopics = [
       'Set `Snooze until` to keep the task out of the focus queue until that date. Its schedule and deadline stay visible in Planner. Clear the date to bring it back early.',
       'Expand `Task templates` and choose `Save as template` to reuse a task’s subtasks, labels, and estimate. In a new task, select a saved template and choose `Use template`. Review the draft and save it as a task.',
       'Save the task. Click its title to edit it again. Closing the editor returns you to the same scroll position in the task list or calendar.',
+      'If you try to close the task editor with unsaved edits, choose `Keep editing`, `Discard`, or `Save and close`. Pressing Escape in this prompt keeps your edits. If a field needs attention, Save and close leaves the editor open so you can fix it.',
       'Right-click a task or open its menu. Choose Copy task title to paste the name into a search, or use the menu to edit, prioritize, finish, reopen, or delete the task.'],
     tip:'Task reminders are shown while the app is open. A task’s estimate is also useful for scheduling and estimate-accuracy reports.',
     action:'planner', actionLabel:'Open Planner', related:['repeat','quick-add','completion','waiting-for']

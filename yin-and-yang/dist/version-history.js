@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.15',date:'2026-11-30',title:'Protect unsaved task edits',changes:[
+    'Closing a changed task editor offers Keep editing, Discard, or Save and close.',
+    'Save and close uses task validation and keeps the editor open when a field needs attention.'
+  ]},
   {version:'6.1.14',date:'2026-11-29',title:'Keep recent undo actions available',changes:[
     'Open Recent undo next to Help to reverse up to five recent changes after their confirmation messages disappear.',
     'Review supported calendar moves, task completions, and deletions one at a time.'

@@ -10,6 +10,11 @@
 .workspace-dialog header button,#focus-notes-panel header button { flex: none; padding: 3px 8px; border-radius: 6px; font-size: 22px; }
 .workspace-dialog header button:hover,#focus-notes-panel header button:hover { background: var(--surface-raised); }
 .workspace-dialog p { margin: 0; color: var(--surface-muted); font-size: 13px; line-height: 1.55; }
+#task-editor-unsaved p { margin-top: 8px; }
+.task-editor-leave-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.task-editor-leave-actions button { padding: 8px 10px; border: 1px solid var(--surface-line); border-radius: 8px; font-size: 13px; }
+.task-editor-leave-actions button[value="discard"] { color: var(--surface-danger); }
+.task-editor-leave-actions button:not(.workspace-primary):hover { background: var(--surface-raised); }
 #recent-undo > p { margin-top: 6px; }
 #recent-undo-status:empty { margin: 0; }
 #recent-undo-list { display: grid; gap: 6px; list-style: none; margin: 12px 0 0; padding: 0; }

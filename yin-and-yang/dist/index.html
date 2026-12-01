@@ -301,6 +301,15 @@
       <p id="recent-undo-empty" hidden>No recent changes to undo.</p>
     </dialog>
     <dialog id="help-guide" aria-labelledby="help-title"></dialog>
+    <dialog id="task-editor-unsaved" class="workspace-dialog" aria-labelledby="task-editor-unsaved-title" aria-describedby="task-editor-unsaved-message">
+      <h2 id="task-editor-unsaved-title">Unsaved task changes</h2>
+      <p id="task-editor-unsaved-message">Save your changes before closing this task?</p>
+      <div class="task-editor-leave-actions">
+        <button type="button" value="keep" autofocus>Keep editing</button>
+        <button type="button" value="discard">Discard</button>
+        <button type="button" value="save" class="workspace-primary">Save and close</button>
+      </div>
+    </dialog>
     <dialog id="version-history" class="workspace-dialog" aria-labelledby="version-title"></dialog>
     <dialog id="backup-dialog" class="workspace-dialog" aria-labelledby="backup-title"></dialog>
     <dialog id="command-palette" class="workspace-dialog" aria-labelledby="command-title"></dialog>

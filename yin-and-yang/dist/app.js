@@ -115,6 +115,8 @@ const taskMenu=$('#task-menu');
 const builtinRoutines=[{id:'classic',name:'Classic',focus:25*60000,rest:5*60000},{id:'deep',name:'Deep work',focus:50*60000,rest:10*60000}];
 const desktopTasks=matchMedia('(min-width: 981px)');
 let editingTaskId=null,editingBlockId=null,renderedTaskDay='',agendaMinute=-1,agendaOffset=0,agendaMarkup='';
+const taskEditorUnsaved=$('#task-editor-unsaved');
+let taskEditorBaseline,taskEditorLeave;
 let editorScroll=null;
 let taskDraft=null,blockDraft=null,calendarLayoutDay='',calendarOpenMinute,eventDraft=null,focusSwitch=null;
 let railDate='',railMonth=null,railMarkup='';
@@ -917,7 +919,7 @@ $('#workspace-tabs').addEventListener('click',event=>{
   if(!button)return;
   const inMore=compactNavigation.matches&&workspaceLibrary.contains(button);
   if(button.dataset.workspace===workspace){if(inMore)setWorkspaceMenu(false,true);return;}
-  if(closePanel(false)===false)return;
+  if(confirmTaskEditorLeave(false,()=>button.click())||closePanel(false)===false)return;
   closeTaskMenu(false);
   const next=button.dataset.workspace;
   if(next==='planner'||next==='calendar'){openSchedule(next,button);return;}
@@ -2662,6 +2664,7 @@ function syncFocusMode(){
   const enabled=state.focusMode;
   if(app.classList.contains('focus-view')===enabled)return;
   if(enabled){
+    if(hasUnsavedTaskEdits())return;
     if(renderedTaskDay){
       sidebarBeforeFocus=inSchedule()?reopenTasksAfterCalendar:workspace==='crochet'?desktopTasks.matches:!taskSidebar.hidden;
     }
@@ -2679,6 +2682,7 @@ function syncFocusMode(){
   if(!document.activeElement.getClientRects().length)focusModeButton.focus({preventScroll:true});
 }
 function toggleFocusMode(){
+  if(confirmTaskEditorLeave(false,toggleFocusMode))return;
   if(activePanel==='garden-studio'&&closePanel(false)===false)return;
   state.focusMode=!state.focusMode;
   persist();render();wake();
@@ -3498,12 +3502,14 @@ function clearGardenDone(entries){
   });
 }
 function openTaskEditor(id,anchor,defaults=null){
+  if(confirmTaskEditorLeave(false))return;
   editingTaskId=id??null;
   taskDraft=defaults;
   if(workspace==='focus'&&!recapReturn)setTaskSidebar(true);
   openPanel('task-editor',anchor);
 }
 function openBlockEditor(id,anchor,blockId=null,defaults=null){
+  if(confirmTaskEditorLeave(false))return;
   editingTaskId=id;
   editingBlockId=blockId;
   blockDraft=defaults;
@@ -5265,6 +5271,44 @@ function positionPanel(panel,anchor){
   panel.style.top=`${Math.max(16,Math.min(y,H-h-16))}px`;
 }
 function visiblePanel(){return root.querySelector('.panel:not(.music-hidden,.music-mini)');}
+function taskEditorFields(form){
+  return JSON.stringify([...new FormData(form)]);
+}
+function hasUnsavedTaskEdits(){
+  const form=activePanel==='task-editor'&&$('#task-editor-form');
+  return Boolean(form&&taskEditorFields(form)!==taskEditorBaseline);
+}
+function confirmTaskEditorLeave(restore,retry){
+  if(taskEditorUnsaved.open)return true;
+  if(!hasUnsavedTaskEdits())return false;
+  taskEditorLeave={restore,retry};
+  taskEditorUnsaved.showModal();
+  return true;
+}
+function keepEditingTask(){
+  taskEditorLeave=null;
+  taskEditorUnsaved.close();
+  const form=$('#task-editor-form');
+  if(form&&!form.closest('.panel').contains(document.activeElement))$('#task-title').focus({preventScroll:true});
+}
+taskEditorUnsaved.addEventListener('cancel',event=>{
+  event.preventDefault();keepEditingTask();
+});
+taskEditorUnsaved.addEventListener('click',event=>{
+  const action=event.target.closest('button')?.value;
+  if(!action)return;
+  if(action==='keep'){keepEditingTask();return;}
+  const leave=taskEditorLeave,form=$('#task-editor-form');
+  keepEditingTask();
+  if(!leave||!form)return;
+  if(action==='save'){
+    form.requestSubmit();
+    if(!form.isConnected)leave.retry?.();
+  }else if(action==='discard'){
+    closePanel(leave.restore,true);
+    leave.retry?.();
+  }
+});
 function keepEditorScroll(){
   const origin=workspace;
   const scrollers=[document.scrollingElement,...document.querySelectorAll(
@@ -5312,6 +5356,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='capture')captureDraft=bindCaptureDraft(panel.querySelector('#capture-text'),storage);
   const scheduleForm=panel.querySelector('#task-editor-form,#block-editor-form');
   if(scheduleForm)updateScheduleEditor(scheduleForm);
+  if(id==='task-editor')taskEditorBaseline=taskEditorFields(scheduleForm);
   if(id==='music')syncSound();
   positionPanel(panel,anchor);wake();
   if(id==='garden-landmark')landmarkPanelSize.observe(panel);
@@ -5320,12 +5365,15 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(initialFocus.id==='panel-title')initialFocus.tabIndex=-1;
   initialFocus.focus({preventScroll:true});
 }
-function closePanel(restore=true){
+function closePanel(restore=true,taskEditsResolved=false){
   if(activePanel==='garden-studio'&&!studio.canLeave())return false;
+  if(!taskEditsResolved&&confirmTaskEditorLeave(restore))return false;
+  if(taskEditsResolved&&activePanel==='task-editor')taskEditorBaseline=taskEditorFields($('#task-editor-form'));
   if(restore&&returnToCaptureInbox&&(['capture-project','capture-link'].includes(activePanel)||activePanel==='task-editor'&&taskDraft?.captureKey)){
     returnToCaptureInbox=false;openCaptureInbox(false);return;
   }
   const closed=activePanel,wasEvening=closed==='evening-lights';
+  if(closed==='task-editor')taskEditorBaseline=undefined;
   if(closed==='capture'){captureDraft?.save();captureDraft=null;}
   const restoreScroll=editorScroll,place=recapReturn;
   const returnSlot=closed==='event-editor'&&eventDraft?.keyboardSlot;
@@ -5353,7 +5401,7 @@ function closePanel(restore=true){
   wake();
 }
 function refreshPanel(){
-  if(activePanel==='garden-studio'||activePanel==='capture')return;
+  if(activePanel==='garden-studio'||activePanel==='capture'||hasUnsavedTaskEdits())return;
   if(!activePanel||activePanel==='music')return;
   const p=visiblePanel();
   if(!p)return;
@@ -5368,6 +5416,7 @@ function refreshPanel(){
   if(activePanel==='routine-editor')updatePhaseButtons();
   const scheduleForm=p.querySelector('#task-editor-form,#block-editor-form');
   if(scheduleForm)updateScheduleEditor(scheduleForm);
+  if(activePanel==='task-editor')taskEditorBaseline=taskEditorFields(scheduleForm);
   if(activePanel==='calendar-block')updateBlockPreview(Date.now());
   if(activePanel==='break-ideas')renderBreakSuggestion();
   if(activePanel==='appearance')renderSeasonPreview();
@@ -5942,6 +5991,8 @@ function openSchedule(destination,anchor,date=new Date(),minute){
 }
 
 function closeCalendar(){
+  if(confirmTaskEditorLeave(false,closeCalendar))return;
+  if(activePanel==='task-editor'&&closePanel(false)===false)return;
   closeTaskMenu(false);
   showWorkspace('focus');
   setTaskSidebar(reopenTasksAfterCalendar);
@@ -8268,7 +8319,7 @@ root.addEventListener('click',e=>{
   }
   if(btn.id==='delete-task'){
     const anchor=lastAnchor,place=recapReturn,restore=editorScroll;
-    closePanel(false);
+    if(closePanel(false)===false)return;
     deleteTask(editingTaskId,()=>{
       restore?.();
       if(returnToRecap(place))return true;
@@ -8948,7 +8999,7 @@ root.addEventListener('submit',e=>{
       return;
     }
     const restoreScroll=editorScroll,editOrigin=lastAnchor,place=recapReturn;
-    closePanel(false);refreshTasks();
+    closePanel(false,true);refreshTasks();
     if(captureKey&&returnToCaptureInbox){restoreScroll?.();finishCaptureFiling('Thought filed as a task.');return;}
     let noteField;
     if(linkedNote){
@@ -9020,7 +9071,10 @@ document.addEventListener('click',()=>syncSound(true),{capture:true});
 document.addEventListener('pointerdown',e=>{
   if(workspaceMenuOpen()&&!workspaceNav.contains(e.target))setWorkspaceMenu(false);
   if(!taskMenu.hidden&&!e.target.closest('#task-menu'))closeTaskMenu(false);
-  if(activePanel&&!e.target.closest('.panel, dialog[open], #undo-toast, [data-garden-landmark]')&&!e.target.closest('[data-panel]')&&!e.target.closest('#music-shortcut')&&!e.target.closest('#current-task, #resume-task, #finish-current-task'))closePanel(false);
+  if(activePanel==='task-editor'&&e.target.closest('#workspace-tabs button[data-workspace], #close-calendar'))return;
+  if(activePanel&&!e.target.closest('.panel, dialog[open], #undo-toast, [data-garden-landmark]')&&!e.target.closest('[data-panel]')&&!e.target.closest('#music-shortcut')&&!e.target.closest('#current-task, #resume-task, #finish-current-task')){
+    if(!confirmTaskEditorLeave(true))closePanel(false);
+  }
 });
 document.addEventListener('click',event=>{
   if(event.target.closest('#open-capture-inbox,[data-open-capture-inbox]')){openCaptureInbox();return;}
