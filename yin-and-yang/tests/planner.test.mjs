@@ -4,7 +4,7 @@ import {importTodoistProject,matchesPlannerQuery,nextTaskDate,quickTask} from '.
 import {calendarBlocks} from '../dist/calendar.js';
 import {completeTask,freshState,loadState,recordTaskCompletion,settle,skipPhase,startPause,taskStatus} from '../dist/state.js';
 import {estimateAccuracy,estimateReportDays,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics} from '../dist/planner-report.js';
-import {captureTaskChange,restoreDeletedTask} from '../dist/task-undo.js';
+import {blockingScheduleUndo,captureTaskChange,restoreActiveTask,restoreDeletedTask} from '../dist/task-undo.js';
 import {markWaitingTaskReady,waitingForRecord} from '../dist/task-readiness.js';
 
 test('clearing a waiting hold preserves dependencies and can be undone after reloading the task',()=>{
@@ -188,4 +188,29 @@ test('undo restores a task completion, a move, or a deleted task without replaci
   assert.equal(undoDelete(state),true);
   assert.equal(state.tasks[0].text,'Revised title');
   assert.equal(undoDelete(state),false);
+});
+test('recent undo finds the first required newer move without changing live tasks',()=>{
+  const task={id:'report',date:'2026-11-09',time:'09:00'};
+  const other={id:'reading',date:'2026-11-09',time:'08:00'};
+  const state={tasks:[task,other],calendarEvents:[]};
+  const edit=(record,fields,values)=>{
+    const finish=captureTaskChange(record,fields);
+    Object.assign(record,values);
+    return {undo:finish()};
+  };
+  const first=edit(task,['time'],{time:'10:00'});
+  const second=edit(task,['time'],{time:'11:00'});
+  const third=edit(task,['time'],{time:'12:00'});
+  third.undo=restoreActiveTask(third.undo,task.id,null);
+  const laterDate=edit(task,['date'],{date:'2026-11-10'});
+  const unrelated=edit(other,['time'],{time:'14:00'});
+  const recent=[unrelated,laterDate,third,second,first];
+  assert.equal(blockingScheduleUndo(state,first,recent),third);
+  assert.equal(task.time,'12:00');
+  assert.equal(other.time,'14:00');
+  assert.equal(blockingScheduleUndo(state,first,[unrelated,laterDate,first]),null);
+  third.undo(state);
+  assert.equal(blockingScheduleUndo(state,first,[unrelated,laterDate,second,first]),second);
+  task.time='13:00';
+  assert.equal(blockingScheduleUndo(state,first,[unrelated,laterDate,second,first]),null);
 });

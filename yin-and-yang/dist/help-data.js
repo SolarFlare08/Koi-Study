@@ -588,6 +588,7 @@ export const helpTopics = [
     summary:'Find recent reversible calendar, task, and other changes in Recent undo.',
     steps:['Open `Recent undo` next to Help when you have changes to undo. The list keeps the latest five reversible confirmations from this session, newest first.',
       'Choose Undo beside the action you want to reverse. Undo from the confirmation removes that action from the list too.',
+      'If a newer Calendar or Planner move is blocking an older undo, the message names the newer edit. Choose `Go to newer edit` to focus its Undo button, then work back to the older change.',
       'If a later edit prevents an undo, the list tells you. Recent undo starts fresh when you reload the app.'],
     action:'recent-undo',actionLabel:'Open Recent undo',related:['completion','move-blocks']},
   {

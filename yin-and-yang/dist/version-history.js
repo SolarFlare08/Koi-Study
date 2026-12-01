@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.22',date:'2026-11-30',title:'See which newer edit is blocking Undo',changes:[
+    'Recent undo names a newer scheduling edit when it needs to be undone before an older one.',
+    'Choose Go to newer edit to focus the required Undo action.'
+  ]},
   {version:'6.1.21',date:'2026-11-30',title:'Recover from backup failures in place',changes:[
     'Automatic protection identifies the failed profile or Windows disk copy and shows the last successful backup for each.',
     'Retry the failed copy or download a backup directly beside its error.'

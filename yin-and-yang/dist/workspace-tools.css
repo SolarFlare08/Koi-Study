@@ -22,6 +22,8 @@
 #task-editor-conflict th:first-child { width: 24%; }
 #recent-undo > p { margin-top: 6px; }
 #recent-undo-status:empty { margin: 0; }
+#recent-undo-blocker { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--surface-line); border-radius: 6px; font-size: 12px; }
+#recent-undo-blocker:hover { background: var(--surface-raised); }
 #recent-undo-list { display: grid; gap: 6px; list-style: none; margin: 12px 0 0; padding: 0; }
 #recent-undo-list li {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;

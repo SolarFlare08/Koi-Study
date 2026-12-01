@@ -1,5 +1,6 @@
 const snapshot=(task,fields)=>Object.fromEntries(fields.map(key=>[key,structuredClone(task[key])]));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const scheduleFields=new Set(['date','time','estimate','blocks','occurrenceTimes','occurrenceMinutes','projectId','sectionId']);
 
 export function captureTaskChange(task,fields) {
   const before=snapshot(task,fields);
@@ -15,6 +16,7 @@ export function captureTaskChange(task,fields) {
     };
     const undo=state=>apply(state,after,before);
     undo.redo=state=>apply(state,before,after);
+    if(changed.some(key=>scheduleFields.has(key)))undo.previewSchedule=undo;
     return undo;
   };
 }
@@ -44,9 +46,37 @@ export function restoreDeletedTask(task,index) {
 
 export function restoreActiveTask(undo,before,after) {
   if (!undo||before===after) return undo;
-  return state=>{
+  const restore=state=>{
     if (!undo(state)) return false;
     if (state.activeTask===after) state.activeTask=before;
     return true;
   };
+  restore.previewSchedule=undo.previewSchedule;
+  return restore;
+}
+
+export function blockingScheduleUndo(state,older,recent) {
+  const preview=older.undo.previewSchedule,index=recent.indexOf(older);
+  if(!preview||index<=0)return null;
+  const copy=()=>structuredClone({tasks:state.tasks,calendarEvents:state.calendarEvents});
+  if(preview(copy()))return null;
+  const newer=recent.slice(0,index).filter(entry=>entry.undo.previewSchedule);
+  // Test short chains first. A later edit is a blocker only if undoing it helps restore the older edit.
+  function findChain(start,needed,chain){
+    if(!needed){
+      const draft=copy();
+      if(chain.every(entry=>entry.undo.previewSchedule(draft))&&preview(draft))return chain[0];
+      return null;
+    }
+    for(let index=start;index<=newer.length-needed;index++){
+      const blocker=findChain(index+1,needed-1,[...chain,newer[index]]);
+      if(blocker)return blocker;
+    }
+    return null;
+  }
+  for(let count=1;count<=newer.length;count++){
+    const blocker=findChain(0,count,[]);
+    if(blocker)return blocker;
+  }
+  return null;
 }

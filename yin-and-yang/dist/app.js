@@ -44,7 +44,7 @@ import {dailyRitualMarkup,loadRitualSchedules,ritualComplete,rituals,scheduledRi
 import {createGardenAudio,soundChannels} from './garden-audio.js';
 import {createSpotifyEmbed,spotifyPath} from './spotify-embed.js';
 import {createYouTubeEmbed,youtubeContent,youtubeLinks} from './youtube-embed.js';
-import {captureAddedTask,captureTaskChange,restoreDeletedTask,restoreActiveTask} from './task-undo.js';
+import {blockingScheduleUndo,captureAddedTask,captureTaskChange,restoreDeletedTask,restoreActiveTask} from './task-undo.js';
 import {installCommandPalette,matchCommands} from './command-palette.js';
 import {installCommandPrompt} from './command-prompt.js';
 import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
@@ -160,6 +160,7 @@ const undoToast=$('#undo-toast'),undoButton=$('#undo-action');
 const dismissBrushButton=$('#dismiss-brush-action');
 const showScheduledButton=$('#show-scheduled-block');
 const recentUndoDialog=$('#recent-undo'),recentUndoList=$('#recent-undo-list'),recentUndoButton=$('#open-recent-undo');
+const recentUndoBlocker=$('#recent-undo-blocker');
 const recentUndo=[];
 let nextUndoId=0;
 let pendingUndo,undoTimeout,undoReturn,pendingBrush,scheduledDestination;
@@ -324,6 +325,7 @@ function queueUndoExpiry(){
 function renderRecentUndo(){
   recentUndoButton.hidden=!recentUndo.length;
   if(!recentUndoDialog.open)return;
+  if(!recentUndo.some(entry=>String(entry.id)===recentUndoBlocker.dataset.undoTarget))recentUndoBlocker.hidden=true;
   const focused=document.activeElement.dataset.undoId;
   recentUndoList.innerHTML=recentUndo.map(({id,label})=>`<li><span>${escape(label)}</span>
     <button type="button" class="workspace-primary" data-undo-id="${id}" aria-label="Undo ${escape(label)}">Undo</button></li>`).join('');
@@ -402,6 +404,7 @@ function applyConfirmedUndo(entry){
 }
 function openRecentUndo(){
   $('#recent-undo-status').textContent='';
+  recentUndoBlocker.hidden=true;
   recentUndoDialog.showModal();
   renderRecentUndo();
 }
@@ -410,11 +413,18 @@ $('#close-recent-undo').onclick=()=>recentUndoDialog.close();
 recentUndoDialog.addEventListener('close',()=>{
   if(document.activeElement===document.body)$('#open-help').focus({preventScroll:true});
 });
+recentUndoBlocker.onclick=()=>{
+  recentUndoList.querySelector(`[data-undo-id="${recentUndoBlocker.dataset.undoTarget}"]`)?.focus();
+};
 recentUndoList.addEventListener('click',event=>{
   const id=Number(event.target.closest('[data-undo-id]')?.dataset.undoId);
   const entry=recentUndo.find(item=>item.id===id);
   if(!entry)return;
-  $('#recent-undo-status').textContent=applyConfirmedUndo(entry);
+  const message=applyConfirmedUndo(entry);
+  const blocker=blockingScheduleUndo(state,entry,recentUndo);
+  $('#recent-undo-status').textContent=blocker?`Undo this newer edit first: ${blocker.label}`:message;
+  recentUndoBlocker.hidden=!blocker;
+  recentUndoBlocker.dataset.undoTarget=blocker?.id??'';
   if(activePanel==='day-recap')refreshDayRecap();
 });
 undoToast.addEventListener('pointerenter',()=>clearTimeout(undoTimeout));
@@ -7025,9 +7035,10 @@ function applyTradeoff(index){
     const copy={tasks:structuredClone(latest.tasks.filter(item=>item.id===task.id||item.id===displaced?.id))};
     if(!undoAdd(copy)||undoMove&&!undoMove(copy))return false;
     if(movedEvent&&JSON.stringify(latest.calendarEvents.find(item=>item.id===event.id))!==JSON.stringify(movedEvent))return false;
-    if(movedEvent)latest.calendarEvents=latest.calendarEvents.map(item=>item.id===event.id?event:item);
+    if(movedEvent)latest.calendarEvents=latest.calendarEvents.map(item=>item.id===event.id?structuredClone(event):item);
     undoAdd(latest);undoMove?.(latest);return true;
   };
+  undo.previewSchedule=undo;
   if(!persist()){undo(state);return;}
   closePanel(false);refreshTasks();
   if(workspace==='calendar'){
@@ -7079,6 +7090,7 @@ function applyReplan(form){
     for(const revert of changes)changed=revert(latest)||changed;
     return changed;
   };
+  undo.previewSchedule=latest=>changes.every(revert=>revert.previewSchedule?.(latest));
   if(!persist()){undo(state);return;}
   closePanel(false);refreshTasks();
   if(workspace==='calendar'){
@@ -9201,7 +9213,8 @@ root.addEventListener('submit',e=>{
     }
     const move=finishMove?.();
     const scheduled=task.date&&(!prior||prior.date!==task.date||prior.time!==task.time)?{taskId:task.id,date:task.date}:undefined;
-    if(move)confirmChange('Task moved.',restoreActiveTask(move,before,state.activeTask),`Moved ${task.text}`,scheduled);
+    const when=scheduled?` to ${shortScheduleDate(task.date)}${task.time?` at ${timeLabel(timeMinutes(task.time))}`:''}`:'';
+    if(move)confirmChange('Task moved.',restoreActiveTask(move,before,state.activeTask),`Moved ${task.text}${when}`,scheduled);
     else if(linkedNote)confirmChange('Task created and linked to its note.',undefined,undefined,scheduled);
     else if(scheduled)confirmChange('Task scheduled.',undefined,undefined,scheduled);
     else announce(existing?'Task updated.':'Task added.');
@@ -9221,7 +9234,7 @@ root.addEventListener('submit',e=>{
       const undo=capture();
       if(!persist()){undo?.(state);return;}
       finishCalendarEdit();
-      confirmChange('Task occurrence updated.',undo,undefined,{taskId:task.id,blockId,date});
+      confirmChange('Task occurrence updated.',undo,`Moved ${task.text} to ${shortScheduleDate(date)} at ${timeLabel(timeMinutes(time))}`,{taskId:task.id,blockId,date});
       return;
     }
     const flexibility=readFlexibility(e.target,fields);
@@ -9248,7 +9261,7 @@ root.addEventListener('submit',e=>{
         const restored={...item};delete restored.followUp;return restored;
       });
       return true;
-    }:undo,undefined,{taskId:task.id,blockId:block.id,date});
+    }:undo,`${existing?'Updated':'Scheduled'} ${task.text} for ${shortScheduleDate(date)} at ${timeLabel(timeMinutes(time))}`,{taskId:task.id,blockId:block.id,date});
   }
   if(e.target.id==='soundtrack-form'){saveSoundtrack(e.target);return;}
   if(e.target.id==='media-form'){

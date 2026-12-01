@@ -61,6 +61,11 @@ function stamp(date,minutes){
   return dayKey(result)===day&&minute(result)===minutes%1440?+result:NaN;
 }
 
+function resizeChange(changes,undo){
+  undo.previewSchedule=undo;
+  return {changes,undo};
+}
+
 export function resizedCalendarItem(state,source,{start,end}){
   const minutes=end-start;
   if(!Number.isInteger(minutes)||minutes<1||minutes>1440||start<0||start>=1440||
@@ -77,13 +82,13 @@ export function resizedCalendarItem(state,source,{start,end}){
     }
     const updated=state.calendarEvents.map(event=>event===before?replacement:event);
     if(copy)updated.push(copy);
-    return {changes:{calendarEvents:updated},undo(latest){
+    return resizeChange({calendarEvents:updated},latest=>{
       const current=latest.calendarEvents.find(event=>event.id===before.id);
       if(JSON.stringify(current)!==JSON.stringify(replacement))return false;
       if(copy&&JSON.stringify(latest.calendarEvents.find(event=>event.id===copy.id))!==JSON.stringify(copy))return false;
-      latest.calendarEvents=latest.calendarEvents.filter(event=>event.id!==copy?.id).map(event=>event.id===before.id?before:event);
+      latest.calendarEvents=latest.calendarEvents.filter(event=>event.id!==copy?.id).map(event=>event.id===before.id?structuredClone(before):event);
       return true;
-    }};
+    });
   }
   const before=source.task,task=structuredClone(before);
   if(source.blockId){
@@ -97,12 +102,12 @@ export function resizedCalendarItem(state,source,{start,end}){
     task.time=timeValue(start);task.estimate=minutes;
   }
   const keys=['time','estimate','occurrenceTimes','blocks'].filter(key=>JSON.stringify(before[key])!==JSON.stringify(task[key]));
-  return {changes:{tasks:state.tasks.map(item=>item===before?task:item)},undo(latest){
+  return resizeChange({tasks:state.tasks.map(item=>item===before?task:item)},latest=>{
     const current=latest.tasks.find(item=>item.id===before.id);
     if(!current||keys.some(key=>JSON.stringify(current[key])!==JSON.stringify(task[key])))return false;
-    for(const key of keys)current[key]=before[key];
+    for(const key of keys)current[key]=structuredClone(before[key]);
     return true;
-  }};
+  });
 }
 
 export function installCalendarResize(grid,{canResize,getState,previewExtra,save,notify}){
