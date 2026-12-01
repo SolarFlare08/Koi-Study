@@ -591,7 +591,7 @@ export const helpTopics = [
     id:'calendar', group:'Calendar & planning', title:'Schedule tasks and navigate dates',
     summary:'Use the full calendar, the task shelf, or Garden’s 5-hour view.',
     steps:['Open the Calendar tab. Use Day, 3 days, Week, or Month to choose the view.',
-      'Use the date picker, Today, and previous/next controls to move through dates. Timed views open near the current time. Week views also scroll horizontally.',
+      'Use the date picker, Today, and previous/next controls to move through dates. Timed views open near the current time. Switching between Day, 3 days, and Week keeps the same time in view. Week views also scroll horizontally.',
       'Timed blocks that run overnight show the full range with the ending weekday, for example 11:45 PM–12:15 AM Tue.',
       'When editing a task, block, or event, choose Tomorrow beside the date fields to keep the current start time and duration. Review the draft and save. Planner’s overdue Reschedule dialog and Calendar’s Move blocks also have a Tomorrow shortcut.',
       'Open `Task shelf` to find a task. Drag it onto a time slot, or choose it to set its schedule. A task without an estimate defaults to a one-hour block.',

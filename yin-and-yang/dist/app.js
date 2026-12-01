@@ -5635,15 +5635,20 @@ function calendarStartMinute(date,visibleDays){
 }
 
 function showPlannerCalendar(date,visibleDays,enteringTimeline){
+  const switchingTimedView=workspace==='calendar'&&!enteringTimeline&&calendarLayoutDay&&
+    Number(calendarPanel.dataset.visibleDays)!==visibleDays;
+  // Use minutes so the same time stays under the sticky date header in the new view.
+  const previousHeight=switchingTimedView?calendarGrid.querySelector('.calendar-day')?.offsetHeight:0;
+  const visibleMinute=previousHeight?calendarScroll.scrollTop*1440/previousHeight:undefined;
   calendarGrid.style.setProperty('--planner-visible-days',visibleDays);
   calendarPanel.dataset.visibleDays=visibleDays;
   const period={1:'day',3:'three days',7:'week'}[visibleDays];
   $('[data-calendar-step="previous"]').setAttribute('aria-label',`Previous ${period}`);
   $('[data-calendar-step="next"]').setAttribute('aria-label',`Next ${period}`);
   renderPlannerDays();
-  if(enteringTimeline||calendarLayoutDay!==dayKey(date)){
+  if(enteringTimeline||calendarLayoutDay!==dayKey(date)||visibleMinute!==undefined){
     calendarLayoutDay=dayKey(date);
-    scrollCalendarTo(date,calendarOpenMinute??(workspace==='calendar'&&dayKey(date)===dayKey()?currentCalendarMinute():calendarStartMinute(date,visibleDays)));
+    scrollCalendarTo(date,calendarOpenMinute??visibleMinute??(workspace==='calendar'&&dayKey(date)===dayKey()?currentCalendarMinute():calendarStartMinute(date,visibleDays)));
     calendarOpenMinute=undefined;
   }
   updatePlannerViewport();

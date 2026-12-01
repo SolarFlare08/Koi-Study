@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.1.16',date:'2026-11-30',title:'Keep the same time when switching Calendar views',changes:[
+    'Switch between Day, 3 days, and Week without losing the hour you were viewing, even after scrolling to another date.'
+  ]},
   {version:'6.1.15',date:'2026-11-30',title:'Protect unsaved task edits',changes:[
     'Closing a changed task editor offers Keep editing, Discard, or Save and close.',
     'Save and close uses task validation and keeps the editor open when a field needs attention.'
