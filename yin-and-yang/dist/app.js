@@ -115,8 +115,8 @@ const taskMenu=$('#task-menu');
 const builtinRoutines=[{id:'classic',name:'Classic',focus:25*60000,rest:5*60000},{id:'deep',name:'Deep work',focus:50*60000,rest:10*60000}];
 const desktopTasks=matchMedia('(min-width: 981px)');
 let editingTaskId=null,editingBlockId=null,renderedTaskDay='',agendaMinute=-1,agendaOffset=0,agendaMarkup='';
-const taskEditorUnsaved=$('#task-editor-unsaved');
-let taskEditorBaseline,taskEditorLeave;
+const taskEditorUnsaved=$('#task-editor-unsaved'),taskEditorConflict=$('#task-editor-conflict');
+let taskEditorBaseline,taskEditorLeave,taskEditorOriginal,reviewedTaskEdit,resubmitTaskEdit;
 let editorScroll=null;
 let taskDraft=null,blockDraft=null,calendarLayoutDay='',calendarOpenMinute,eventDraft=null,focusSwitch=null;
 let railDate='',railMonth=null,railMarkup='';
@@ -3543,7 +3543,9 @@ function blockEditor(){
   const task=state.tasks.find(item=>item.id===editingTaskId);
   if(!task)return header('PLANNER','Task unavailable');
   const block=task.blocks?.find(item=>item.id===editingBlockId);
-  return `${header('PLANNER',block?'Edit block':'Add a block')}
+  const occurrence=blockDraft?.scopeDay;
+  return `${header('PLANNER',occurrence?'Edit occurrence':block?'Edit block':'Add a block')}
+    ${occurrence?seriesEditLabel(occurrence,'occurrence'):''}
     <p>${escape(task.text)}</p>
     <form id="block-editor-form">
       <div class="task-editor-grid">
@@ -3555,7 +3557,7 @@ function blockEditor(){
       <input id="block-minutes" name="minutes" type="number" min="1" max="1440" value="${block?.minutes||blockDraft?.minutes||task.estimate||60}" required>
       <div class="estimate-suggestion" data-estimate-suggestion hidden></div>
       ${schedulePreviewRegion()}
-      ${flexibilityFields(block?.flexibility)}
+      ${blockDraft?.originalOccurrence?'':flexibilityFields(block?.flexibility)}
       <div class="panel-actions"><button class="panel-primary" type="submit">Save block</button>${block?'<button type="button" class="text-button" id="delete-block">Remove block</button>':''}</div>
     </form>`;
 }
@@ -4295,6 +4297,7 @@ function taskEditor(){
   const done=canComplete&&taskStatus(task,day)==='done';
   const labels=[...new Set([...state.plannerLabels,...state.tasks.flatMap(item=>item.labels||[])])];
   return `${header(escape(projectName),task?'Edit task':'Add task')}
+    ${taskDraft?.seriesOccurrence?seriesEditLabel(taskDraft.seriesOccurrence,'series'):''}
     <form id="task-editor-form">
       <div class="task-detail-grid">
         <div class="task-detail-main">
@@ -5279,6 +5282,61 @@ function visiblePanel(){return root.querySelector('.panel:not(.music-hidden,.mus
 function taskEditorFields(form){
   return JSON.stringify([...new FormData(form)]);
 }
+function taskEditValues(task,tasks){
+  const project=state.projects.find(item=>item.id===task.projectId);
+  const waiting=task.waitingFor,flex=task.flexibility;
+  return {
+    Title:task.text, Description:task.description||'', 'Next step':task.resumeNote||'',
+    'Resume location':task.resumeLocation||'', 'Resume link':task.resumeResource||'',
+    Project:project?.name||task.projectId||'Inbox',
+    Section:project?.sections?.find(item=>item.id===task.sectionId)?.name||task.sectionId||'',
+    Date:task.date||'', Time:task.time||'', Repeat:task.repeat==='interval'?`Every ${task.repeatEvery} days`:taskFrequencies[task.repeat||'none'],
+    Estimate:task.estimate??'', 'Minimum useful time':task.minimumUsefulMinutes??'', Energy:task.energy||'',
+    Deadline:task.deadline||'', Snooze:task.snoozedUntil||'', Priority:`P${taskPriority(task)}`, Color:task.calendarColor||'',
+    Labels:(task.labels||[]).join(', '), Reminder:task.reminderAt?new Date(task.reminderAt).toLocaleString():'',
+    Prerequisites:(task.prerequisiteIds||[]).map(id=>tasks.find(item=>item.id===id)?.text||id).join(', '),
+    'Waiting for':[waiting?.subject,waiting?.followUp,waiting?.decisionOn,waiting?.fallback].filter(Boolean).join('\n'),
+    'Scheduling flexibility':[flex?.mode,flex?.earliest,flex?.latest,flex?.tomorrow?'Can move to tomorrow':''].filter(Boolean).join(' · '),
+    Subtasks:(task.subtasks||[]).map(item=>`${item.done?'✓':'○'} ${item.text}${item.points==null?'':` (${item.points} pts)`}`).join('\n'),
+    Comments:(task.comments||[]).map(item=>item.text).join('\n')
+  };
+}
+function rememberTaskEditor(form){
+  taskEditorBaseline=taskEditorFields(form);
+  const task=state.tasks.find(item=>item.id===editingTaskId);
+  taskEditorOriginal=task?structuredClone(task):null;
+  reviewedTaskEdit=null;
+}
+function reviewTaskEditorSave(form,submitter){
+  if(!taskEditorOriginal)return true;
+  const latest=loadState(storage),task=latest.tasks.find(item=>item.id===editingTaskId);
+  if(!task){toast('This task was removed in another tab.');return false;}
+  const original=taskEditValues(taskEditorOriginal,latest.tasks);
+  const incoming=taskEditValues(task,latest.tasks),signature=JSON.stringify(incoming);
+  const differences=Object.keys(incoming).filter(key=>incoming[key]!==original[key]);
+  if(differences.length&&signature!==reviewedTaskEdit){
+    taskEditorConflict.querySelector('tbody').innerHTML=differences.map(key=>
+      `<tr><th scope="row">${escape(key)}</th><td>${escape(original[key]||'—')}</td><td>${escape(incoming[key]||'—')}</td></tr>`).join('');
+    resubmitTaskEdit=()=>{
+      reviewedTaskEdit=signature;
+      if(form.isConnected)form.requestSubmit(submitter||undefined);
+    };
+    if(!taskEditorConflict.open)taskEditorConflict.showModal();
+    return false;
+  }
+  const current=state.tasks.find(item=>item.id===editingTaskId);
+  if(current&&JSON.stringify(current)!==JSON.stringify(task))state.tasks[state.tasks.indexOf(current)]=task;
+  return true;
+}
+taskEditorConflict.addEventListener('click',event=>{
+  const action=event.target.closest('button')?.value;
+  if(!action)return;
+  const submit=resubmitTaskEdit;
+  resubmitTaskEdit=null;
+  taskEditorConflict.close();
+  if(action==='save')submit?.();
+});
+taskEditorConflict.addEventListener('cancel',()=>{resubmitTaskEdit=null;});
 function hasUnsavedTaskEdits(){
   const form=activePanel==='task-editor'&&$('#task-editor-form');
   return Boolean(form&&taskEditorFields(form)!==taskEditorBaseline);
@@ -5361,7 +5419,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='capture')captureDraft=bindCaptureDraft(panel.querySelector('#capture-text'),storage);
   const scheduleForm=panel.querySelector('#task-editor-form,#block-editor-form');
   if(scheduleForm)updateScheduleEditor(scheduleForm);
-  if(id==='task-editor')taskEditorBaseline=taskEditorFields(scheduleForm);
+  if(id==='task-editor')rememberTaskEditor(scheduleForm);
   if(id==='music')syncSound();
   positionPanel(panel,anchor);wake();
   if(id==='garden-landmark')landmarkPanelSize.observe(panel);
@@ -5378,7 +5436,7 @@ function closePanel(restore=true,taskEditsResolved=false){
     returnToCaptureInbox=false;openCaptureInbox(false);return;
   }
   const closed=activePanel,wasEvening=closed==='evening-lights';
-  if(closed==='task-editor')taskEditorBaseline=undefined;
+  if(closed==='task-editor'){taskEditorBaseline=undefined;taskEditorOriginal=null;reviewedTaskEdit=null;}
   if(closed==='capture'){captureDraft?.save();captureDraft=null;}
   const restoreScroll=editorScroll,place=recapReturn;
   const returnSlot=closed==='event-editor'&&eventDraft?.keyboardSlot;
@@ -5406,7 +5464,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   wake();
 }
 function refreshPanel(){
-  if(activePanel==='garden-studio'||activePanel==='capture'||hasUnsavedTaskEdits())return;
+  if(activePanel==='garden-studio'||activePanel==='capture'||taskEditorConflict.open||hasUnsavedTaskEdits())return;
   if(!activePanel||activePanel==='music')return;
   const p=visiblePanel();
   if(!p)return;
@@ -5421,7 +5479,7 @@ function refreshPanel(){
   if(activePanel==='routine-editor')updatePhaseButtons();
   const scheduleForm=p.querySelector('#task-editor-form,#block-editor-form');
   if(scheduleForm)updateScheduleEditor(scheduleForm);
-  if(activePanel==='task-editor')taskEditorBaseline=taskEditorFields(scheduleForm);
+  if(activePanel==='task-editor')rememberTaskEditor(scheduleForm);
   if(activePanel==='calendar-block')updateBlockPreview(Date.now());
   if(activePanel==='break-ideas')renderBreakSuggestion();
   if(activePanel==='appearance')renderSeasonPreview();
@@ -6435,21 +6493,41 @@ function onCalendarDrop(event){
   }
   commitCalendarDrop(task,drag,date,minute);
 }
-function commitCalendarDrop(task,drag,date,minute){
-  const finishUndo=captureTaskChange(task,drag.block||!drag.move?['blocks']:['date','time','occurrenceTimes']);
+function rescheduleTaskOccurrence(task,original,date,minute,minutes){
+  moveTimedTaskBlock(task,original,null,date,[{to:minute,minutes}]);
+  if(date===original){
+    task.occurrenceMinutes={...task.occurrenceMinutes,[original]:minutes};
+    return null;
+  }
+  return task.blocks.at(-1).id;
+}
+function commitCalendarDrop(task,drag,date,minute,scope){
+  const recurringSlot=drag.move&&!drag.block&&repeats(task)&&calendarTaskBlock(task,null,drag.occurrence);
+  if(recurringSlot&&!scope){
+    chooseCalendarEditScope(drag.occurrence,choice=>{
+      const current=state.tasks.find(item=>item.id===task.id);
+      if(current)commitCalendarDrop(current,drag,date,minute,choice);
+    });
+    return;
+  }
+  if(scope&&!recurringSlot){toast('This occurrence changed. Reopen it before moving.');return;}
+  const finishUndo=captureTaskChange(task,scope==='occurrence'?['blocks','occurrenceTimes','occurrenceMinutes']:
+    drag.block||!drag.move?['blocks']:['date','time','occurrenceTimes']);
   const before=state.activeTask;
   let blockId=drag.block;
-  if(drag.block){
+  if(scope==='occurrence'){
+    blockId=rescheduleTaskOccurrence(task,drag.occurrence,date,minute,recurringSlot.minutes);
+  }else if(drag.block){
     const block=task.blocks?.find(item=>item.id===drag.block);
     if(!block)return;
     block.date=date;
     block.time=timeValue(minute);
   }else if(drag.move){
-    if(drag.occurrence===date&&task.occurrenceTimes?.[date]){
+    if(scope!=='series'&&drag.occurrence===date&&task.occurrenceTimes?.[date]){
       task.occurrenceTimes={...task.occurrenceTimes,[date]:timeValue(minute)};
     }else{
       scheduleTask(task,date,minute);
-      task.occurrenceTimes={};
+      if(scope!=='series')task.occurrenceTimes={};
     }
   }
   else blockId=addTaskBlock(task,date,timeValue(minute)).id;
@@ -7316,7 +7394,31 @@ function eventBufferFields(event,allDay=false){
 function defaultEventCalendar(){
   return state.calendars.find(item=>!state.hiddenCalendars.includes(item.id))?.id||personalCalendarId;
 }
+const calendarEditScope=$('#calendar-edit-scope');
+let applyCalendarEditScope;
+const repeats=item=>Boolean(item?.repeat&&item.repeat!=='none');
+function chooseCalendarEditScope(day,apply){
+  $('#calendar-edit-scope-date').textContent=`Editing the occurrence on ${shortScheduleDate(day)}. Which dates should change?`;
+  applyCalendarEditScope=apply;
+  calendarEditScope.showModal();
+}
+calendarEditScope.addEventListener('click',event=>{
+  const scope=event.target.closest('[data-scope]')?.dataset.scope;
+  if(!scope)return;
+  const apply=applyCalendarEditScope;
+  applyCalendarEditScope=null;
+  calendarEditScope.close();
+  if(scope!=='cancel')apply?.(scope);
+});
+function seriesEditLabel(day,scope){
+  return `<p class="calendar-series-note">${scope==='occurrence'?'This occurrence':'Entire series'} · ${escape(shortScheduleDate(day))}</p>`;
+}
 function openCalendarEvent(anchor,draft=null){
+  const day=anchor?.dataset.eventDay,series=state.calendarEvents.find(item=>item.id===anchor?.dataset.calendarEvent);
+  if(!draft&&day&&series?.manual&&repeats(series)){
+    chooseCalendarEditScope(day,scope=>openCalendarEvent(anchor,{scope,occurrenceDay:day}));
+    return;
+  }
   eventDraft=draft;
   openPanel('event-editor',anchor);
 }
@@ -7458,11 +7560,14 @@ const eventColorForTask=color=>calendarColor(color)||({lake:'blue',clay:'#d1927b
 const taskColorForEvent=color=>taskCalendarColor(color)||({blue:'lake',slate:'#91acbd'})[color]||'';
 
 function calendarEventEditor(){
-  const event=state.calendarEvents.find(item=>item.manual&&item.id===lastAnchor?.dataset.calendarEvent);
+  const series=state.calendarEvents.find(item=>item.manual&&item.id===lastAnchor?.dataset.calendarEvent);
+  const occurrenceOnly=eventDraft?.scope==='occurrence';
+  const event=occurrenceOnly&&series?calendarEventOccurrences([series],new Date(eventDraft.occurrenceDay+'T12:00:00'))
+    .find(item=>eventOccurrenceDay(item)===eventDraft.occurrenceDay)||series:series;
   const draft=eventDraft||calendarDraft(),source=draft.task;
   const type=source||draft.type==='task'?'task':'event';
   const activeProject=$('#calendar-project').value,projectId=source?.projectId??activeProject;
-  const start=event?.start!==undefined?new Date(event.start):new Date(`${source?.date||draft.date}T${source?.time||draft.time}:00`);
+  const start=event?.start!==undefined?new Date(event.start):new Date(`${event?.day||source?.date||draft.date}T${source?.time||draft.time||'09:00'}:00`);
   const end=event?.end!==undefined?new Date(event.end):new Date(+start+(source?.estimate||60)*60000);
   const title=event?.title??source?.text??'';
   const allDay=event?Boolean(event.day):source?!source.time:Boolean(draft.allDay);
@@ -7475,8 +7580,9 @@ function calendarEventEditor(){
   const timeField=(name,value,label)=>`<label class="event-field" data-event-time ${allDay?'hidden':''}>${label}<input name="${name}" type="time" value="${value}" required ${allDay?'disabled':''}></label>`;
   const heading=`${event||source?'Edit':'New'} ${type}`;
   return `${header('CALENDAR',heading)}
+    ${eventDraft?.scope?seriesEditLabel(eventDraft.occurrenceDay,eventDraft.scope):''}
     <form id="calendar-event-form" data-event-id="${escape(event?.id)}" data-source-task="${escape(source?.id)}">
-      <fieldset class="calendar-entry-type"><legend class="sr-only">Entry type</legend>
+      <fieldset class="calendar-entry-type" ${occurrenceOnly?'hidden':''}><legend class="sr-only">Entry type</legend>
         ${['event','task'].map(kind=>`<label><input class="sr-only" type="radio" name="entryType" value="${kind}" ${type===kind?'checked':''}><span>${kind==='event'?'Event':'Task'}</span></label>`).join('')}
       </fieldset>
       <label class="event-field">Title<input name="title" value="${escape(title)}" maxlength="${Math.max(160,title.length)}" placeholder="Class, study session, or appointment" required></label>
@@ -7488,11 +7594,10 @@ function calendarEventEditor(){
         ${timeField('endTime',time(end),'End time')}
       </div>
       ${tomorrowScheduleButton()}
-      <div class="event-date-grid">
+      <div class="event-date-grid" ${occurrenceOnly?'hidden':''}>
         <label class="event-field">Repeat<select name="repeat">${Object.entries(taskFrequencies).map(([value,label])=>`<option value="${value}" ${value===repeat?'selected':''}>${label}</option>`).join('')}</select></label>
         <label class="event-field" data-event-interval ${repeat==='interval'?'':'hidden'}>Days between<input name="repeatEvery" type="number" min="2" max="365" value="${repeatEvery}" ${repeat==='interval'?'':'disabled'}></label>
       </div>
-      <p class="calendar-series-note" data-series-note ${!event||event.repeat==='none'||!event.repeat?'hidden':''}>Changes apply to the entire series.</p>
       <label class="event-field" data-event-calendar ${type==='task'?'hidden':''}>Calendar<select name="calendarId">${state.calendars.map(item=>`<option value="${escape(item.id)}" ${item.id===selectedCalendar?'selected':''}>${escape(item.name)}${state.hiddenCalendars.includes(item.id)?' (hidden)':''}</option>`).join('')}</select></label>
       <div class="event-date-grid" data-entry-task ${type==='task'?'':'hidden'}>
         <label class="event-field">Project<select name="projectId"><option value="">Inbox</option>${state.projects.filter(project=>!project.archived||project.id===projectId).map(project=>`<option value="${escape(project.id)}" ${project.id===projectId?'selected':''}>${escape(project.name)}</option>`).join('')}</select></label>
@@ -7503,7 +7608,7 @@ function calendarEventEditor(){
       <label class="event-field">Notes <textarea name="description" rows="2" maxlength="3000" placeholder="Optional">${escape(event?.description??source?.description)}</textarea></label>
       <details class="event-advanced" data-event-planning ${type==='task'?'hidden':''}><summary>Planning options</summary>${eventBufferFields(event,allDay)}${flexibilityFields(event?.flexibility)}</details>
       <p class="event-error" role="alert" hidden></p>
-      <div class="panel-actions">${event?`<button type="button" class="text-button event-delete" id="delete-calendar-event">${event.repeat&&event.repeat!=='none'?'Delete series':'Delete event'}</button>`:''}<button class="panel-primary" data-save-calendar-entry>Save ${type}</button></div>
+      <div class="panel-actions">${event&&!occurrenceOnly?`<button type="button" class="text-button event-delete" id="delete-calendar-event">${repeats(event)?'Delete series':'Delete event'}</button>`:''}<button class="panel-primary" data-save-calendar-entry>Save ${type}</button></div>
     </form>`;
 }
 function syncCalendarEntry(form){
@@ -7548,6 +7653,11 @@ function saveCalendarEntry(form){
   const taskMode=fields.entryType==='task',allDay=Object.hasOwn(fields,'allDay');
   const error=form.querySelector('.event-error');
   const reject=message=>{error.textContent=message;error.hidden=false;};
+  const occurrenceDay=eventDraft?.scope==='occurrence'?eventDraft.occurrenceDay:null;
+  if(occurrenceDay&&(!repeats(existingEvent)||!calendarEventOccurrences([existingEvent],new Date(occurrenceDay+'T12:00:00'))
+    .some(item=>eventOccurrenceDay(item)===occurrenceDay))){
+    reject('This occurrence changed. Reopen the event to edit it.');return;
+  }
   if(!checkedCustomColor(form,fields.color))return;
   if(!taskMode&&existingTask&&!canConvertCalendarTask(existingTask)){
     reject('This task has task details, links, or focus history. Keep the task to preserve them.');return;
@@ -7558,7 +7668,7 @@ function saveCalendarEntry(form){
       ...(taskMode?{bufferBefore:0,bufferAfter:0}:{})},eventId||`manual:${crypto.randomUUID()}`);
   }catch(err){reject(err.message.replace('the event',taskMode?'the task':'the event'));return;}
   const color=pickedCalendarColor(form);
-  let task;
+  let task,revisedSeries;
   if(taskMode){
     const nextDay=new Date(fields.endDay+'T00:00:00'),startDay=new Date(fields.startDay+'T00:00:00');
     const startMinute=allDay?0:timeMinutes(fields.startTime),endMinute=allDay?0:timeMinutes(fields.endTime);
@@ -7586,8 +7696,15 @@ function saveCalendarEntry(form){
     if(flexibility)event.flexibility=flexibility;
     if(color)event.color=color;
     event.calendarId=state.calendars.some(item=>item.id===fields.calendarId)?fields.calendarId:personalCalendarId;
-    if(existingEvent?.excludedDays&&event.repeat)event.excludedDays=existingEvent.excludedDays;
-    state.calendarEvents=existingEvent?previousEvents.map(item=>item===existingEvent?event:item):[...previousEvents,event];
+    if(occurrenceDay){
+      delete event.repeat;delete event.repeatEvery;
+      event.id='manual:'+crypto.randomUUID();
+      revisedSeries={...existingEvent,excludedDays:[...(existingEvent.excludedDays||[]),occurrenceDay]};
+      state.calendarEvents=[...previousEvents.map(item=>item===existingEvent?revisedSeries:item),event];
+    }else{
+      if(existingEvent?.excludedDays&&event.repeat)event.excludedDays=existingEvent.excludedDays;
+      state.calendarEvents=existingEvent?previousEvents.map(item=>item===existingEvent?event:item):[...previousEvents,event];
+    }
     if(existingTask)state.tasks=previousTasks.filter(item=>item!==existingTask);
   }
   if(state.activeTask===existingTask?.id&&(!task||taskStatus(task)!=='todo'))state.activeTask=null;
@@ -7597,7 +7714,12 @@ function saveCalendarEntry(form){
   }
   const converted=taskMode?existingEvent:existingTask;
   const savedEntry=converted&&JSON.stringify(taskMode?task:event);
-  const undo=converted?latest=>{
+  const undo=revisedSeries?latest=>{
+    const matches=item=>JSON.stringify(latest.calendarEvents.find(current=>current.id===item.id))===JSON.stringify(item);
+    if(!matches(revisedSeries)||!matches(event))return false;
+    latest.calendarEvents=latest.calendarEvents.filter(item=>item.id!==event.id).map(item=>item.id===existingEvent.id?existingEvent:item);
+    return true;
+  }:converted?latest=>{
     if(taskMode){
       if(!latest.tasks.includes(task)||JSON.stringify(task)!==savedEntry||latest.calendarEvents.some(item=>item.id===existingEvent.id)||
         latest.activeTask===task.id&&latest.timer.status!=='idle')return false;
@@ -7614,7 +7736,7 @@ function saveCalendarEntry(form){
   }:undefined;
   finishCalendarEdit();
   const hidden=state.hiddenCalendars.includes(taskMode?'tasks':event.calendarId);
-  const kind=taskMode?'Task':'Event',message=converted?`Converted to ${kind.toLowerCase()}.`:`${kind} ${eventId||sourceTask?'updated':'added'}.`;
+  const kind=taskMode?'Task':'Event',message=revisedSeries?'Event occurrence updated.':converted?`Converted to ${kind.toLowerCase()}.`:`${kind} ${eventId||sourceTask?'updated':'added'}.`;
   confirmChange(hidden?`${message} Its calendar is hidden.`:message,undo,undefined,
     taskMode?{taskId:task.id,date:task.date}:{eventId:event.id});
 }
@@ -8256,9 +8378,18 @@ root.addEventListener('click',e=>{
     return;
   }
   if(btn.id==='edit-calendar-block'){
-    const {task,block}=lastAnchor.dataset;
-    if(block)openBlockEditor(task,lastAnchor,block);
-    else openTaskEditor(task,lastAnchor);
+    const anchor=lastAnchor,{task:id,block,occurrence,taskDay}=anchor.dataset;
+    const task=state.tasks.find(item=>item.id===id);
+    const slot=task&&calendarTaskBlock(task,block,occurrence);
+    if(slot&&repeats(task)&&(!block||taskDay)){
+      chooseCalendarEditScope(occurrence,scope=>{
+        if(scope==='series')openTaskEditor(id,anchor,{seriesOccurrence:occurrence});
+        else openBlockEditor(id,anchor,block||null,{
+          scopeDay:occurrence,...(!block?{originalOccurrence:occurrence,date:occurrence,time:scheduledTaskTime(task,occurrence),minutes:slot.minutes}:{})
+        });
+      });
+    }else if(block)openBlockEditor(id,anchor,block);
+    else openTaskEditor(id,anchor);
   }
   if(btn.id==='start-block-focus'){
     checkCompletion();
@@ -8937,6 +9068,7 @@ root.addEventListener('submit',e=>{
     persist();render();toast('Your rhythm is saved.');closePanel();
   }
   if(e.target.id==='task-editor-form'){
+    if(!reviewTaskEditorSave(e.target,e.submitter))return;
     const handoff=readHandoff(e.target);
     if(!handoff)return;
     const fields=new FormData(e.target);
@@ -9013,7 +9145,8 @@ root.addEventListener('submit',e=>{
       subtasks,comments,done:repeat==='none'&&existing?.done===true,
       completedOn:sameRepeatType?existing.completedOn||'':'',completions:sameRepeatType?existing.completions||[]:[]
     };
-    if(existing&&['date','time','repeat','repeatEvery'].some(key=>task[key]!==existing[key]))task.occurrenceTimes={};
+    if(existing&&(taskDraft?.seriesOccurrence?['date','repeat','repeatEvery']:['date','time','repeat','repeatEvery'])
+      .some(key=>task[key]!==existing[key]))task.occurrenceTimes={};
     const captureKey=!existing&&taskDraft?.captureKey;
     const noteId=!existing&&taskDraft?.noteId;
     const noteSelection=taskDraft?.noteSelection;
@@ -9074,6 +9207,19 @@ root.addEventListener('submit',e=>{
     if(!task)return;
     const fields=new FormData(e.target);
     const date=fields.get('date'),time=fields.get('time'),minutes=Number(fields.get('minutes'));
+    const original=blockDraft?.originalOccurrence;
+    if(original){
+      if(!repeats(task)||!calendarTaskBlock(task,null,original)){
+        toast('This occurrence changed. Reopen the block to edit it.');return;
+      }
+      const capture=captureTaskChange(task,['occurrenceTimes','occurrenceMinutes','blocks']);
+      const blockId=rescheduleTaskOccurrence(task,original,date,timeMinutes(time),minutes);
+      const undo=capture();
+      if(!persist()){undo?.(state);return;}
+      finishCalendarEdit();
+      confirmChange('Task occurrence updated.',undo,undefined,{taskId:task.id,blockId,date});
+      return;
+    }
     const flexibility=readFlexibility(e.target,fields);
     if(flexibility===undefined)return;
     const existing=task.blocks?.find(item=>item.id===editingBlockId);

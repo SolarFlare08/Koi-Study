@@ -1,4 +1,12 @@
 export const releases = [
+  {version:'6.1.19',date:'2026-11-30',title:'Review task changes from another window',changes:[
+    'Before saving over a task changed elsewhere, compare the affected fields with the values you opened.',
+    'Keep your draft open or confirm Save my edits. Newer changes are checked again before saving.'
+  ]},
+  {version:'6.1.18',date:'2026-11-30',title:'Choose the scope of repeating Calendar edits',changes:[
+    'See the occurrence date and choose This occurrence or Entire series for a repeating event or timed task block.',
+    'Move or resize an individual task occurrence through its editor while retaining the series schedule.'
+  ]},
   {version:'6.1.17',date:'2026-11-30',title:'Jump to what you just scheduled',changes:[
     'Choose Show on Calendar in a scheduling confirmation to jump directly to the saved task block or event.',
     'Calendar focuses the new entry so you can check its placement.'

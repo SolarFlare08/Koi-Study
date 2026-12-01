@@ -426,6 +426,7 @@ export const helpTopics = [
       'Expand `Task templates` and choose `Save as template` to reuse a task’s subtasks, labels, and estimate. In a new task, select a saved template and choose `Use template`. Review the draft and save it as a task.',
       'Save the task. Click its title to edit it again. Closing the editor returns you to the same scroll position in the task list or calendar.',
       'If you try to close the task editor with unsaved edits, choose `Keep editing`, `Discard`, or `Save and close`. Pressing Escape in this prompt keeps your edits. If a field needs attention, Save and close leaves the editor open so you can fix it.',
+      'If another window saves changes to the same task, the editor compares what you opened with what was saved elsewhere. Choose `Keep editing` to revise your draft, or `Save my edits` to apply it after reviewing the changes.',
       'Right-click a task or open its menu. Choose Copy task title to paste the name into a search, or use the menu to edit, prioritize, finish, reopen, or delete the task.'],
     tip:'Task reminders are shown while the app is open. A task’s estimate is also useful for scheduling and estimate-accuracy reports.',
     action:'planner', actionLabel:'Open Planner', related:['repeat','quick-add','completion','waiting-for']
@@ -593,6 +594,7 @@ export const helpTopics = [
     steps:['Open the Calendar tab. Use Day, 3 days, Week, or Month to choose the view.',
       'Use the date picker, Today, and previous/next controls to move through dates. Timed views open near the current time. Switching between Day, 3 days, and Week keeps the same time in view. Week views also scroll horizontally.',
       'Timed blocks that run overnight show the full range with the ending weekday, for example 11:45 PM–12:15 AM Tue.',
+      'When editing a timed repeating task block or a repeating event, check the date and choose `This occurrence` or `Entire series`. For one task occurrence, edit its date, start time, or duration. Choose Entire series to open the shared task details and repeat settings.',
       'When editing a task, block, or event, choose Tomorrow beside the date fields to keep the current start time and duration. Review the draft and save. Planner’s overdue Reschedule dialog and Calendar’s Move blocks also have a Tomorrow shortcut.',
       'Open `Task shelf` to find a task. Drag it onto a time slot, or choose it to set its schedule. A task without an estimate defaults to a one-hour block.',
       'After scheduling a block or saving a Calendar event, choose `Show on Calendar` in the confirmation to jump to its date and focus the entry in the Planned timeline.',

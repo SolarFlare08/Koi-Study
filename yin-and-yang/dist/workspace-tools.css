@@ -15,6 +15,11 @@
 .task-editor-leave-actions button { padding: 8px 10px; border: 1px solid var(--surface-line); border-radius: 8px; font-size: 13px; }
 .task-editor-leave-actions button[value="discard"] { color: var(--surface-danger); }
 .task-editor-leave-actions button:not(.workspace-primary):hover { background: var(--surface-raised); }
+#calendar-edit-scope p, #task-editor-conflict p { margin-top: 8px; }
+#task-editor-conflict { width: min(650px,calc(100% - 26px)); }
+#task-editor-conflict table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 12px; text-align: left; font-size: 12px; }
+#task-editor-conflict :is(th,td) { padding: 6px; border-bottom: 1px solid var(--surface-line); vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+#task-editor-conflict th:first-child { width: 24%; }
 #recent-undo > p { margin-top: 6px; }
 #recent-undo-status:empty { margin: 0; }
 #recent-undo-list { display: grid; gap: 6px; list-style: none; margin: 12px 0 0; padding: 0; }

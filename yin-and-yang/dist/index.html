@@ -301,6 +301,14 @@
       <p id="recent-undo-empty" hidden>No recent changes to undo.</p>
     </dialog>
     <dialog id="help-guide" aria-labelledby="help-title"></dialog>
+    <dialog id="calendar-edit-scope" class="workspace-dialog" aria-labelledby="calendar-edit-scope-title" aria-describedby="calendar-edit-scope-date">
+      <header><h2 id="calendar-edit-scope-title">Edit repeating block</h2><button type="button" data-scope="cancel" aria-label="Cancel edit" autofocus>×</button></header>
+      <p id="calendar-edit-scope-date"></p>
+      <div class="task-editor-leave-actions">
+        <button type="button" data-scope="occurrence" class="workspace-primary">This occurrence</button>
+        <button type="button" data-scope="series">Entire series</button>
+      </div>
+    </dialog>
     <dialog id="task-editor-unsaved" class="workspace-dialog" aria-labelledby="task-editor-unsaved-title" aria-describedby="task-editor-unsaved-message">
       <h2 id="task-editor-unsaved-title">Unsaved task changes</h2>
       <p id="task-editor-unsaved-message">Save your changes before closing this task?</p>
@@ -308,6 +316,15 @@
         <button type="button" value="keep" autofocus>Keep editing</button>
         <button type="button" value="discard">Discard</button>
         <button type="button" value="save" class="workspace-primary">Save and close</button>
+      </div>
+    </dialog>
+    <dialog id="task-editor-conflict" class="workspace-dialog" aria-labelledby="task-editor-conflict-title">
+      <h2 id="task-editor-conflict-title">This task changed in another window</h2>
+      <p>Review the saved changes before applying your edits.</p>
+      <table><thead><tr><th scope="col">Field</th><th scope="col">When you opened it</th><th scope="col">Saved elsewhere</th></tr></thead><tbody></tbody></table>
+      <div class="task-editor-leave-actions">
+        <button type="button" value="keep" autofocus>Keep editing</button>
+        <button type="button" value="save" class="workspace-primary">Save my edits</button>
       </div>
     </dialog>
     <dialog id="version-history" class="workspace-dialog" aria-labelledby="version-title"></dialog>
