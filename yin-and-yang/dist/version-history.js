@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.17',date:'2026-11-30',title:'Jump to what you just scheduled',changes:[
+    'Choose Show on Calendar in a scheduling confirmation to jump directly to the saved task block or event.',
+    'Calendar focuses the new entry so you can check its placement.'
+  ]},
   {version:'6.1.16',date:'2026-11-30',title:'Keep the same time when switching Calendar views',changes:[
     'Switch between Day, 3 days, and Week without losing the hour you were viewing, even after scrolling to another date.'
   ]},

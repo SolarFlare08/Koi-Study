@@ -157,10 +157,11 @@ const spotifyEmbed=createSpotifyEmbed(updateMediaPlayback);
 const youtubeEmbed=createYouTubeEmbed(updateMediaPlayback,setMediaStatus);
 const undoToast=$('#undo-toast'),undoButton=$('#undo-action');
 const dismissBrushButton=$('#dismiss-brush-action');
+const showScheduledButton=$('#show-scheduled-block');
 const recentUndoDialog=$('#recent-undo'),recentUndoList=$('#recent-undo-list'),recentUndoButton=$('#open-recent-undo');
 const recentUndo=[];
 let nextUndoId=0;
-let pendingUndo,undoTimeout,undoReturn,pendingBrush;
+let pendingUndo,undoTimeout,undoReturn,pendingBrush,scheduledDestination;
 const promptUndo=[],promptRedo=[];
 let commitmentPreview;
 let lastTimerCheckAt=null;
@@ -313,11 +314,11 @@ function syncSound(unlock=false){
     mediaPlayback==='unknown'?'App sounds paused while player status is unconfirmed.':mediaPlayback==='playing'?'App sounds paused while the player is active.':'Set any slider to zero to turn that sound off.';
 }
 function dismissUndo(){
-  pendingUndo=null;pendingBrush=null;clearTimeout(undoTimeout);undoToast.hidden=true;
+  pendingUndo=null;pendingBrush=null;scheduledDestination=null;clearTimeout(undoTimeout);undoToast.hidden=true;
 }
 function queueUndoExpiry(){
   clearTimeout(undoTimeout);
-  if(pendingUndo&&!pendingBrush&&!undoToast.matches(':hover, :focus-within'))undoTimeout=setTimeout(dismissUndo,12000);
+  if((pendingUndo||scheduledDestination)&&!pendingBrush&&!undoToast.matches(':hover, :focus-within'))undoTimeout=setTimeout(dismissUndo,12000);
 }
 function renderRecentUndo(){
   recentUndoButton.hidden=!recentUndo.length;
@@ -340,24 +341,25 @@ function forgetUndo(undo){
   if(index>=0){recentUndo.splice(index,1);renderRecentUndo();}
   if(pendingUndo?.undo===undo)dismissUndo();
 }
-function confirmChange(message,undo,label=message){
-  if(!undo){toast(message);announce(message);return;}
+function confirmChange(message,undo,label=message,destination){
+  if(!undo&&!destination){toast(message);announce(message);return;}
   undoReturn=document.activeElement;
-  pendingBrush=null;undoButton.textContent='Undo';
+  pendingBrush=null;undoButton.textContent='Undo';undoButton.hidden=!undo;
+  scheduledDestination=destination||null;showScheduledButton.hidden=!destination;
   dismissBrushButton.hidden=true;
-  pendingUndo=rememberUndo(label,undo);
+  pendingUndo=undo?rememberUndo(label,undo):null;
   undoToast.hidden=false;
   $('#undo-message').textContent=message;
-  announce(`${message} Undo available.`);
+  announce([message,destination?'Show on Calendar available.':'',undo?'Undo available.':''].filter(Boolean).join(' '));
   queueUndoExpiry();
 }
-function rememberPromptEdit(message,description,undo){
+function rememberPromptEdit(message,description,undo,destination){
   if(undo?.redo){
     promptUndo.push({description,undo});
     if(promptUndo.length>50)promptUndo.shift();
     promptRedo.length=0;
   }
-  confirmChange(message,undo,description);
+  confirmChange(message,undo,description,destination);
 }
 function applyPromptEdit(direction,chosen){
   const undoing=direction==='undo';
@@ -418,6 +420,9 @@ undoToast.addEventListener('pointerenter',()=>clearTimeout(undoTimeout));
 undoToast.addEventListener('pointerleave',queueUndoExpiry);
 undoToast.addEventListener('focusin',()=>clearTimeout(undoTimeout));
 undoToast.addEventListener('focusout',()=>setTimeout(queueUndoExpiry,0));
+showScheduledButton.onclick=()=>{
+  if(scheduledDestination&&showScheduledBlock(scheduledDestination))dismissUndo();
+};
 dismissBrushButton.onclick=()=>{
   dismissUndo();
   (inSchedule()?$('#planner-heading'):currentTaskButton).focus({preventScroll:true});
@@ -1969,7 +1974,7 @@ function previewPromptSchedule(id,placement,reviewed){
     confirm:()=>previewPromptSchedule(id,placement,signature)
   };
   const finishUndo=captureTaskChange(task,['blocks']);
-  addTaskBlock(task,date,timeValue(start),minutes);
+  const block=addTaskBlock(task,date,timeValue(start),minutes);
   const undo=finishUndo();
   if(!persist()){
     undo?.(state);
@@ -1977,7 +1982,7 @@ function previewPromptSchedule(id,placement,reviewed){
   }
   refreshTasks();
   const message=`Scheduled ${task.text} · ${time}.`;
-  rememberPromptEdit(message,`scheduling ${task.text} at ${timeLabel(start)} on ${shortScheduleDate(date)}`,undo);
+  rememberPromptEdit(message,`scheduling ${task.text} at ${timeLabel(start)} on ${shortScheduleDate(date)}`,undo,{taskId:task.id,blockId:block.id,date});
   return {text:message};
 }
 function promptMoveChoices(){
@@ -5598,6 +5603,7 @@ installCalendarResize(calendarGrid,{canResize:()=>workspace==='calendar'&&!actua
 function showBrushAction(stroke,redo,message){
   clearTimeout(undoTimeout);
   pendingUndo=null;
+  scheduledDestination=null;showScheduledButton.hidden=true;undoButton.hidden=false;
   pendingBrush={stroke,redo};
   undoButton.textContent=redo?'Redo':'Undo';
   dismissBrushButton.hidden=false;
@@ -5870,6 +5876,35 @@ function scrollCalendarTo(date=new Date(),minute){
   }
 }
 
+function showScheduledBlock({eventId,taskId,blockId,date}){
+  const event=eventId&&state.calendarEvents.find(item=>item.id===eventId);
+  const task=taskId&&state.tasks.find(item=>item.id===taskId);
+  const block=blockId&&task?.blocks?.find(item=>item.id===blockId);
+  const day=event?eventOccurrenceDay(event):block?.date||(!blockId&&task?(task.repeat==='none'?task.date:date):'');
+  if(!day||!event&&!block&&!taskOccursOn(task,new Date(day+'T12:00:00'))){
+    toast('That calendar block is no longer scheduled.');announce('That calendar block is no longer scheduled.');
+    return true;
+  }
+  const eventStart=event&&!event.day?new Date(event.start):null;
+  const minute=eventStart?eventStart.getHours()*60+eventStart.getMinutes():
+    event?0:timeMinutes(block?.time||scheduledTaskTime(task,day)||'00:00');
+  if(!openSchedule('calendar',calendarToggle,new Date(day+'T12:00:00'),Math.max(0,minute-30)))return false;
+  const selector=event
+    ?`button[data-calendar-event="${CSS.escape(eventId)}"][data-event-day="${day}"]`
+    :`button[data-task="${CSS.escape(taskId)}"][data-occurrence="${day}"]`;
+  const target=[...calendarGrid.querySelectorAll(`[data-date="${day}"] ${selector}`)]
+    .find(item=>event||(item.dataset.block||'')===(blockId||''));
+  if(target){
+    target.classList.add('calendar-placed-target');
+    target.addEventListener('blur',()=>target.classList.remove('calendar-placed-target'),{once:true});
+    target.focus({preventScroll:true});
+  }else{
+    const message='This block is hidden in the current Calendar view.';
+    toast(message);announce(message);
+  }
+  return true;
+}
+
 const calendarSlotPreview=document.createElement('span');
 calendarSlotPreview.className='calendar-slot-preview';
 calendarSlotPreview.setAttribute('aria-hidden','true');
@@ -5971,7 +6006,7 @@ calendarScroll.addEventListener('keydown',event=>{
 new ResizeObserver(updatePlannerViewport).observe(calendarScroll);
 
 function openSchedule(destination,anchor,date=new Date(),minute){
-  if(closePanel(false)===false)return;
+  if(closePanel(false)===false)return false;
   closeTaskMenu(false);
   if(!inSchedule()){
     reopenTasksAfterCalendar=workspace==='focus'?!taskSidebar.hidden:desktopTasks.matches;
@@ -5993,6 +6028,7 @@ function openSchedule(destination,anchor,date=new Date(),minute){
   planner.open(destination,date,minute!==undefined);
   $('#planner-heading').focus({preventScroll:true});
   wake();
+  return true;
 }
 
 function closeCalendar(){
@@ -6402,6 +6438,7 @@ function onCalendarDrop(event){
 function commitCalendarDrop(task,drag,date,minute){
   const finishUndo=captureTaskChange(task,drag.block||!drag.move?['blocks']:['date','time','occurrenceTimes']);
   const before=state.activeTask;
+  let blockId=drag.block;
   if(drag.block){
     const block=task.blocks?.find(item=>item.id===drag.block);
     if(!block)return;
@@ -6415,13 +6452,14 @@ function commitCalendarDrop(task,drag,date,minute){
       task.occurrenceTimes={};
     }
   }
-  else addTaskBlock(task,date,timeValue(minute));
+  else blockId=addTaskBlock(task,date,timeValue(minute)).id;
   if(state.activeTask===task.id&&taskStatus(task)!=='todo')state.activeTask=null;
   const undo=restoreActiveTask(finishUndo(),before,state.activeTask);
   if(!persist()){undo?.(state);return;}
   if(activePanel==='schedule-drop')closePanel();
   refreshTasks();
-  confirmChange(`Task scheduled for ${timeLabel(minute)}.`,undo,`${drag.move||drag.block?'Moved':'Scheduled'} ${task.text} for ${shortScheduleDate(date)} at ${timeLabel(minute)}`);
+  confirmChange(`Task scheduled for ${timeLabel(minute)}.`,undo,
+    `${drag.move||drag.block?'Moved':'Scheduled'} ${task.text} for ${shortScheduleDate(date)} at ${timeLabel(minute)}`,{taskId:task.id,blockId,date});
 }
 for(const calendar of [calendarPanel,miniCalendar]){
   calendar.addEventListener('dragover',onCalendarDragOver);
@@ -7577,7 +7615,8 @@ function saveCalendarEntry(form){
   finishCalendarEdit();
   const hidden=state.hiddenCalendars.includes(taskMode?'tasks':event.calendarId);
   const kind=taskMode?'Task':'Event',message=converted?`Converted to ${kind.toLowerCase()}.`:`${kind} ${eventId||sourceTask?'updated':'added'}.`;
-  confirmChange(hidden?`${message} Its calendar is hidden.`:message,undo);
+  confirmChange(hidden?`${message} Its calendar is hidden.`:message,undo,undefined,
+    taskMode?{taskId:task.id,date:task.date}:{eventId:event.id});
 }
 function focusCalendarEditOrigin(anchor){
   if(workspace!=='calendar'){
@@ -9024,8 +9063,10 @@ root.addEventListener('submit',e=>{
       else if(!linkedNote)taskSidebar.querySelector(`[data-task="${CSS.escape(task.id)}"] .task-open`)?.focus({preventScroll:true});
     }
     const move=finishMove?.();
-    if(move)confirmChange('Task moved.',restoreActiveTask(move,before,state.activeTask),`Moved ${task.text}`);
-    else if(linkedNote)confirmChange('Task created and linked to its note.');
+    const scheduled=task.date&&(!prior||prior.date!==task.date||prior.time!==task.time)?{taskId:task.id,date:task.date}:undefined;
+    if(move)confirmChange('Task moved.',restoreActiveTask(move,before,state.activeTask),`Moved ${task.text}`,scheduled);
+    else if(linkedNote)confirmChange('Task created and linked to its note.',undefined,undefined,scheduled);
+    else if(scheduled)confirmChange('Task scheduled.',undefined,undefined,scheduled);
     else announce(existing?'Task updated.':'Task added.');
   }
   if(e.target.id==='block-editor-form'){
@@ -9057,7 +9098,7 @@ root.addEventListener('submit',e=>{
         const restored={...item};delete restored.followUp;return restored;
       });
       return true;
-    }:undo);
+    }:undo,undefined,{taskId:task.id,blockId:block.id,date});
   }
   if(e.target.id==='soundtrack-form'){saveSoundtrack(e.target);return;}
   if(e.target.id==='media-form'){
@@ -9140,9 +9181,12 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Tab'&&p){
     const controls=[...p.querySelectorAll('button,input,textarea,select,a[href],iframe,summary,[tabindex="0"]')].filter(el=>!el.disabled&&el.offsetParent!==null&&(el.type!=='radio'||el.checked));
     const focused=document.activeElement, first=controls[0], last=controls.at(-1);
-    if(pendingUndo&&(focused===undoButton||!e.shiftKey&&focused===last||e.shiftKey&&focused===first)){
+    const actions=(pendingUndo||scheduledDestination)?[showScheduledButton,undoButton].filter(button=>!button.hidden):[];
+    const actionIndex=actions.indexOf(focused);
+    if(actions.length&&(actionIndex>=0||!e.shiftKey&&focused===last||e.shiftKey&&focused===first)){
       e.preventDefault();
-      (focused===undoButton?(e.shiftKey?last:first):undoButton)?.focus();
+      (actionIndex<0?(e.shiftKey?actions.at(-1):actions[0]):
+        (actions[actionIndex+(e.shiftKey?-1:1)]||(e.shiftKey?last:first)))?.focus();
       return;
     }
     if(e.shiftKey&&(focused===first||focused.id==='panel-title')){e.preventDefault();last?.focus();}
