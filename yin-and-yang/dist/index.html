@@ -302,6 +302,16 @@
       <p id="recent-undo-empty" hidden>No recent changes to undo.</p>
     </dialog>
     <dialog id="help-guide" aria-labelledby="help-title"></dialog>
+    <dialog id="calendar-reveal" class="workspace-dialog" aria-labelledby="calendar-reveal-title" aria-describedby="calendar-reveal-reasons">
+      <h2 id="calendar-reveal-title">Calendar block is hidden</h2>
+      <p id="calendar-reveal-name"></p>
+      <ul id="calendar-reveal-reasons"></ul>
+      <p id="calendar-reveal-error" role="alert" hidden></p>
+      <div class="task-editor-leave-actions">
+        <button type="button" id="calendar-reveal-cancel" autofocus>Cancel</button>
+        <button type="button" id="calendar-reveal-confirm" class="workspace-primary">Reveal block</button>
+      </div>
+    </dialog>
     <dialog id="calendar-edit-scope" class="workspace-dialog" aria-labelledby="calendar-edit-scope-title" aria-describedby="calendar-edit-scope-date">
       <header><h2 id="calendar-edit-scope-title">Edit repeating block</h2><button type="button" data-scope="cancel" aria-label="Cancel edit" autofocus>×</button></header>
       <p id="calendar-edit-scope-date"></p>

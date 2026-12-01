@@ -5947,12 +5947,60 @@ function scrollCalendarTo(date=new Date(),minute){
   }
 }
 
-function showScheduledBlock({eventId,taskId,blockId,date}){
+const calendarReveal=$('#calendar-reveal');
+let hiddenBlockDestination;
+$('#calendar-reveal-cancel').onclick=()=>calendarReveal.close();
+$('#calendar-reveal-confirm').onclick=()=>{
+  const destination=hiddenBlockDestination;
+  calendarReveal.close();
+  if(destination)showScheduledBlock(destination,true);
+};
+
+function setCalendarVisibility(id,visible){
+  const previous=state.hiddenCalendars;
+  state.hiddenCalendars=visible?previous.filter(item=>item!==id):[...new Set([...previous,id])];
+  if(persist())return true;
+  state.hiddenCalendars=previous;
+  return false;
+}
+function calendarBlockFilters(event,task,project,day,block){
+  const reasons=[];
+  const calendarId=event?eventCalendarId(event,state.calendars):'tasks';
+  const hiddenCalendar=state.hiddenCalendars.includes(calendarId);
+  if(hiddenCalendar){
+    const calendarName=event?calendarCatalog(state.calendars,state.calendarEvents).find(item=>item.id===calendarId)?.name:'Tasks & rituals';
+    reasons.push(`Calendar “${calendarName||'Personal'}” is turned off. Turn it on.`);
+  }
+  const select=$('#calendar-project'),projectId=project?.id||'inbox';
+  const switchProject=Boolean(task&&select.value!=='all'&&select.value!==projectId);
+  if(switchProject)reasons.push(`The project filter is set to “${select.selectedOptions[0].textContent}”. Switch it to “${project?.name||'Inbox'}”.`);
+  const completedControl=$('#planner-completed');
+  const showCompleted=Boolean(task&&!completedControl.checked&&(
+    block?!openFocusBlock({task,occurrence:day,taskDay:block.taskDay}):taskStatus(task,new Date(day+'T12:00:00'))==='done'
+  ));
+  if(showCompleted)reasons.push('Show completed is off. Turn it on to see this completed block.');
+  return {reasons,calendarId,hiddenCalendar,switchProject,projectId,showCompleted};
+}
+function explainHiddenCalendarBlock(destination,name,filters,error=''){
+  hiddenBlockDestination=destination;
+  $('#calendar-reveal-name').textContent=name;
+  $('#calendar-reveal-reasons').replaceChildren(...filters.reasons.map(reason=>{
+    const item=document.createElement('li');
+    item.textContent=reason;
+    return item;
+  }));
+  const status=$('#calendar-reveal-error');
+  status.textContent=error;status.hidden=!error;
+  calendarReveal.showModal();
+}
+
+function showScheduledBlock(destination,reveal=false){
+  const {eventId,taskId,blockId,date}=destination;
   const event=eventId&&state.calendarEvents.find(item=>item.id===eventId);
   const task=taskId&&state.tasks.find(item=>item.id===taskId);
   const block=blockId&&task?.blocks?.find(item=>item.id===blockId);
   const day=event?eventOccurrenceDay(event):block?.date||(!blockId&&task?(task.repeat==='none'?task.date:date):'');
-  if(!day||!event&&!block&&!taskOccursOn(task,new Date(day+'T12:00:00'))){
+  if(!day||!event&&!block&&(!taskOccursOn(task,new Date(day+'T12:00:00'))||task.time&&!scheduledTaskTime(task,day))){
     toast('That calendar block is no longer scheduled.');announce('That calendar block is no longer scheduled.');
     return true;
   }
@@ -5963,8 +6011,31 @@ function showScheduledBlock({eventId,taskId,blockId,date}){
   const selector=event
     ?`button[data-calendar-event="${CSS.escape(eventId)}"][data-event-day="${day}"]`
     :`button[data-task="${CSS.escape(taskId)}"][data-occurrence="${day}"]`;
-  const target=[...calendarGrid.querySelectorAll(`[data-date="${day}"] ${selector}`)]
+  const findTarget=()=>[...calendarGrid.querySelectorAll(`[data-date="${day}"] ${selector}`)]
     .find(item=>event||(item.dataset.block||'')===(blockId||''));
+  let target=findTarget();
+  if(!target){
+    const project=task&&state.projects.find(item=>item.id===task.projectId);
+    if(project?.archived){
+      const message=`“${project.name}” is archived. Restore the project in Planner to see its blocks in Calendar.`;
+      toast(message);announce(message);
+      return true;
+    }
+    const filters=calendarBlockFilters(event,task,project,day,block);
+    if(filters.reasons.length){
+      const name=event?.title||task?.text||'Calendar block';
+      if(!reveal){explainHiddenCalendarBlock(destination,name,filters);return true;}
+      if(filters.hiddenCalendar&&!setCalendarVisibility(filters.calendarId,true)){
+        explainHiddenCalendarBlock(destination,name,filters,'Could not save the calendar visibility setting. Try again.');
+        return false;
+      }
+      if(filters.showCompleted)$('#planner-completed').checked=true;
+      if(filters.switchProject)planner.setCalendarProject(filters.projectId);
+      else renderCalendar();
+      scrollCalendarTo(new Date(day+'T12:00:00'),Math.max(0,minute-30));
+      target=findTarget();
+    }
+  }
   if(target){
     target.classList.add('calendar-placed-target');
     target.addEventListener('blur',()=>target.classList.remove('calendar-placed-target'),{once:true});
@@ -6146,6 +6217,7 @@ function openTaskMenu(id,anchor,x,y){
   if(anchor.classList.contains('calendar-block'))actions.unshift(['block-focus','Start focus…']);
   if(anchor.dataset.block)actions.push(['edit-block','Edit block'],['remove-block','Remove block']);
   if(recurringTaskDate(task,anchor))actions.push(['skip-date','Skip this date']);
+  if(taskCalendarDestination(task,anchor))actions.push(['show-calendar','Show on Calendar']);
   if(taskStatus(task)==='todo'&&!task.waitingFor&&!waitingOn(task).length&&!(task.snoozedUntil>dayKey()))actions.push(['focus',state.activeTask===id?'Clear focus':'Focus on this']);
   if(!task.waitingFor&&canPlanDeadline(task))actions.push(['plan-deadline','Plan to deadline…']);
   if(status!=='upcoming'||!task.repeat||task.repeat==='none')actions.unshift(['complete',status==='done'?'Reopen task':'Finish task']);
@@ -6158,6 +6230,22 @@ function recurringTaskDate(task,anchor){
   if(!task?.repeat||task.repeat==='none')return '';
   const day=anchor.dataset.block?anchor.dataset.taskDay:anchor.dataset.occurrence;
   return day&&taskOccursOn(task,new Date(day+'T12:00:00'))?day:'';
+}
+
+function taskCalendarDestination(task,anchor){
+  const data=anchor?.closest('[data-occurrence]')?.dataset;
+  const destination=(date,blockId=null)=>({taskId:task.id,blockId,date});
+  if(data?.block)return destination(data.occurrence,data.block);
+  const anchored=data?.occurrence;
+  if(anchored&&taskOccursOn(task,new Date(anchored+'T12:00:00'))&&(!task.time||scheduledTaskTime(task,anchored)))return destination(anchored);
+  const today=dayKey();
+  const blocks=(task.blocks||[]).filter(item=>!item.taskDay||!task.excludedDays?.includes(item.taskDay))
+    .map(item=>({date:item.date,time:item.time,blockId:item.id}));
+  const date=task.date&&nextTaskDate(task,new Date(),true);
+  if(date&&(!task.time||scheduledTaskTime(task,date)))blocks.push({date,time:scheduledTaskTime(task,date)});
+  blocks.sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time));
+  const block=blocks.find(item=>item.date>=today)||blocks.at(-1);
+  return block?destination(block.date,block.blockId):null;
 }
 
 function showTaskMenu(actions,anchor,x,y){
@@ -6336,6 +6424,11 @@ taskMenu.addEventListener('click',async event=>{
   const blockSurface=anchor.closest('#mini-calendar')||calendarPanel;
   closeTaskMenu(false);
   if(action==='block-focus'){openCalendarBlock(anchor);return;}
+  if(action==='show-calendar'){
+    const destination=taskCalendarDestination(task,anchor);
+    if(destination)showScheduledBlock(destination);
+    return;
+  }
   if(action==='edit'){openTaskEditor(task.id,anchor);return;}
   if(action==='color'){taskColorMenuId=task.id;openPanel('task-color',anchor);return;}
   if(action==='plan-deadline'){openDeadlinePlanner(task.id,anchor);return;}
@@ -7819,9 +7912,7 @@ $('#calendar-jump-date').addEventListener('change',event=>{
 calendarPanel.addEventListener('change',event=>{
   const id=event.target.dataset.calendarVisibility;
   if(!id)return;
-  const previous=state.hiddenCalendars;
-  state.hiddenCalendars=event.target.checked?previous.filter(item=>item!==id):[...new Set([...previous,id])];
-  if(!persist()){state.hiddenCalendars=previous;event.target.checked=!event.target.checked;return;}
+  if(!setCalendarVisibility(id,event.target.checked)){event.target.checked=!event.target.checked;return;}
   renderCalendar();
 });
 calendarPanel.addEventListener('click',event=>{

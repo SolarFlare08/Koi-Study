@@ -1291,7 +1291,7 @@ export function installPlanner({root,getState,commit,editTask,openBlock,taskMenu
       renderContent(); $(`#${input.id}`)?.focus({preventScroll:true}); return;
     }
     if (input===completed||input===sort) return render();
-    if (input.id==='calendar-project') { calendarProject=input.value; return render(); }
+    if (input.id==='calendar-project') return setCalendarProject(input.value);
     if (input.id==='planner-jump-date'&&input.value) { date=parseDay(input.value); quick=null; content.scrollLeft=0; return render(); }
     if (!input.dataset.plannerSubtask) return;
     const card=input.closest('.planner-task');
@@ -1382,6 +1382,10 @@ export function installPlanner({root,getState,commit,editTask,openBlock,taskMenu
     return true;
   }
 
-  return {open,render,calendarTasks,checkReminders,setCalendarLayout,jumpMonth,openProject:id=>setView('project',id),calendarAnchor:()=>date,
+  function setCalendarProject(value){
+    calendarProject=value;
+    render();
+  }
+  return {open,render,calendarTasks,checkReminders,setCalendarLayout,setCalendarProject,jumpMonth,openProject:id=>setView('project',id),calendarAnchor:()=>date,
     refreshReporting:()=>{if (!root.hidden&&view==='reporting') renderContent();},calendarVisible:()=>!$('#planner-calendar-view').hidden};
 }

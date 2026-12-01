@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.24',date:'2026-11-30',title:'Find blocks hidden by Calendar filters',changes:[
+    'Show on Calendar names the calendar and project filters hiding a block and offers Reveal block.',
+    'Find an existing block using Show on Calendar from its task menu in Planner or Garden.'
+  ]},
   {version:'6.1.23',date:'2026-11-30',title:'Keep your place in search results',changes:[
     'Return to the same query, scroll position, and selected result after opening a task, note, or book.',
     'Close a task or book to return to search, or choose Back to search from Notes.'

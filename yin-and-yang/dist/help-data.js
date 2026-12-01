@@ -601,6 +601,7 @@ export const helpTopics = [
       'When editing a task, block, or event, choose Tomorrow beside the date fields to keep the current start time and duration. Review the draft and save. Planner’s overdue Reschedule dialog and Calendar’s Move blocks also have a Tomorrow shortcut.',
       'Open `Task shelf` to find a task. Drag it onto a time slot, or choose it to set its schedule. A task without an estimate defaults to a one-hour block.',
       'After scheduling a block or saving a Calendar event, choose `Show on Calendar` in the confirmation to jump to its date and focus the entry in the Planned timeline.',
+      'To find an existing block, choose `Show on Calendar` from its task’s menu in Planner or Garden. If filters hide it, Calendar names them and shows what `Reveal block` will change. Cancel keeps your filters.',
       'Garden’s 5-hour calendar sits below your tasks. Collapse the Tasks list to make more room. Use the arrows to browse, Now to return, or Open calendar for the full view. Select a short block or colored marker to see its full details.'],
     tip:'Overlapping blocks are supported. Planner and Calendar share your tasks and bookings.',
     action:'calendar', actionLabel:'Open Calendar', related:['multiple-blocks','events','block-focus','focus-replay']

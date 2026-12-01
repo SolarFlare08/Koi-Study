@@ -15,6 +15,10 @@
 .task-editor-leave-actions button { padding: 8px 10px; border: 1px solid var(--surface-line); border-radius: 8px; font-size: 13px; }
 .task-editor-leave-actions button[value="discard"] { color: var(--surface-danger); }
 .task-editor-leave-actions button:not(.workspace-primary):hover { background: var(--surface-raised); }
+#calendar-reveal-name { margin-top: 8px; }
+#calendar-reveal-reasons { padding-inline-start: 20px; font-size: 13px; overflow-wrap: anywhere; }
+#calendar-reveal-reasons li + li { margin-top: 6px; }
+#calendar-reveal-error { color: var(--surface-danger); }
 #calendar-edit-scope p, #task-editor-conflict p { margin-top: 8px; }
 #task-editor-conflict { width: min(650px,calc(100% - 26px)); }
 #task-editor-conflict table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 12px; text-align: left; font-size: 12px; }
