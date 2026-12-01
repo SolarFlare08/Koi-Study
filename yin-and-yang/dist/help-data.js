@@ -1081,6 +1081,7 @@ export const helpTopics = [
       'Type words from a task, note, book, or journal entry. Note and journal text are searchable, not just titles.',
       'Check Include archived to search captured thoughts in the Note inbox Archive. Choose a result to open it in the archive.',
       'Use up/down arrows and `Enter` to open a result, or click it. The app opens the matching workspace and item.',
+      'Close a task or book opened from the palette to return to your query, scroll position, and selected result. In Notes, choose `Back to search`. You can also reopen the palette with `Ctrl+K` to pick up your last search in this session.',
       'Search for actions such as `Start timer`, `Replan today`, `Plan tomorrow`, `Add task`, or `Help`. Press Escape to close the palette.'],
     tip:'Planner’s own Search tasks view is focused on tasks. Use Ctrl+K for a search across workspaces. Close a modal editor before opening the palette.',
     action:'search', actionLabel:'Open command palette', related:['shortcuts','filters']

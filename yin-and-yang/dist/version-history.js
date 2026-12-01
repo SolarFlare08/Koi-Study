@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.23',date:'2026-11-30',title:'Keep your place in search results',changes:[
+    'Return to the same query, scroll position, and selected result after opening a task, note, or book.',
+    'Close a task or book to return to search, or choose Back to search from Notes.'
+  ]},
   {version:'6.1.22',date:'2026-11-30',title:'See which newer edit is blocking Undo',changes:[
     'Recent undo names a newer scheduling edit when it needs to be undone before an older one.',
     'Choose Go to newer edit to focus the required Undo action.'

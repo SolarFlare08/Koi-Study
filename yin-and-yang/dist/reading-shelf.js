@@ -517,6 +517,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
   const addBook=root.querySelector('#reading-add-book'),addShelf=root.querySelector('#reading-add-shelf');
   const addBookend=root.querySelector('#reading-add-bookend'),bookendEditor=root.querySelector('#reading-bookend-editor');
   let selected='',review=false,editingNote='',editingBook=false,filter='all',editingLibraryId='',detailAnchor=null;
+  let detailSearchReturn;
   let collectionId='',editingReread=null,visibleBooks=[],draggedBook='';
   const collections=root.querySelector('#reading-collections');
   const collectionToggle=root.querySelector('#reading-collections-toggle');
@@ -1210,11 +1211,14 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     if(event.target===details||event.target.closest('[data-reading-close]'))details.close();
   });
   details.addEventListener('close',()=>{
+    const returnToSearch=detailSearchReturn;
+    detailSearchReturn=null;
     if(root.hidden)return;
+    if(returnToSearch){returnToSearch();return;}
     const bookButton=[...list.querySelectorAll('[data-reading-book]')].find(button=>button.dataset.readingBook===selected);
     const anchor=detailAnchor?.isConnected?detailAnchor:bookButton||addBook;
     anchor.focus({preventScroll:true});
   });
-  return {render,openBook(id){filter='all';search.value='';showDetail(id);},
-    close(){filter='all';search.value='';for(const dialog of root.querySelectorAll('dialog[open]'))dialog.close();}};
+  return {render,openBook(id,returnToSearch){detailSearchReturn=returnToSearch;filter='all';search.value='';showDetail(id);},
+    close(){detailSearchReturn=null;filter='all';search.value='';for(const dialog of root.querySelectorAll('dialog[open]'))dialog.close();}};
 }

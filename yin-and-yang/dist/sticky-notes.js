@@ -162,7 +162,8 @@ const control=(action,label)=>`<button type="button" data-note-action="${action}
 export function installStickyNotes({root,getNotes,getTasks,getRelated=()=>[],saveNotes,createTask,notify}){
   root.innerHTML=`<header class="sticky-heading">
     <div><span class="sticky-kicker">GARDEN DESK</span><h2 id="notes-heading">Notes</h2><p>Drag to arrange, resize, or stack your notes.</p></div>
-    <div class="note-workspace-actions"><button type="button" id="open-capture-inbox" aria-haspopup="dialog">Note inbox</button>
+    <div class="note-workspace-actions"><button type="button" id="notes-back-to-search" hidden>Back to search</button>
+    <button type="button" id="open-capture-inbox" aria-haspopup="dialog">Note inbox</button>
     <button type="button" id="sticky-add"><span aria-hidden="true">+</span> New note</button></div>
   </header><div class="sticky-viewport" role="region" aria-label="Sticky note board" tabindex="0"><div class="sticky-board"></div></div>
   <dialog id="sticky-link-dialog" class="workspace-dialog" aria-labelledby="sticky-link-title">
@@ -175,6 +176,12 @@ export function installStickyNotes({root,getNotes,getTasks,getRelated=()=>[],sav
   const board=root.querySelector('.sticky-board');
   const viewport=root.querySelector('.sticky-viewport');
   const add=root.querySelector('#sticky-add');
+  const backToSearch=root.querySelector('#notes-back-to-search');
+  let stackSearchReturn;
+  function offerSearchReturn(callback){
+    backToSearch.hidden=!callback;
+    backToSearch.onclick=callback?()=>callback():null;
+  }
   const linkDialog=root.querySelector('#sticky-link-dialog');
   const linkChoices=root.querySelector('#sticky-link-tasks');
   let linkingId='';
@@ -185,6 +192,11 @@ export function installStickyNotes({root,getNotes,getTasks,getRelated=()=>[],sav
   stackEditor.setAttribute('aria-label','Stack notes');
   stackDialog.innerHTML='<header><h2>Note stacks</h2><button type="button" aria-label="Close">×</button></header><div class="sticky-stack-pages"></div>';
   stackDialog.querySelector('header button').onclick=()=>stackDialog.close();
+  stackDialog.addEventListener('close',()=>{
+    const callback=stackSearchReturn;
+    stackSearchReturn=null;
+    if(!root.hidden)callback?.();
+  });
   root.append(stackDialog,stackEditor);
   const pager=stackPager(stackDialog.querySelector('.sticky-stack-pages'),{getNotes,saveNotes,onEdit:render,onSpread:id=>{
     const group=noteStacks(getNotes()).find(group=>group.id===id);
@@ -460,10 +472,12 @@ ${escape(note.body)}</textarea>
       field.scrollLeft=scrollLeft;
     }
     return field;
-  },focusNote(id){
+  },offerSearchReturn,focusNote(id,returnToSearch){
+    offerSearchReturn(returnToSearch);
     const note=getNotes().find(n=>n.id===id);
     if(note?.stackId){
       const group=noteStacks(getNotes()).find(g=>g.id===note.stackId);
+      stackSearchReturn=returnToSearch;
       pager.open(group.id,group.notes.findIndex(n=>n.id===id));stackDialog.showModal();return;
     }
     const card=cardFor(id);

@@ -20,17 +20,17 @@ export function installCommandPalette({dialog,getEntries}){
     <footer><kbd>↑</kbd> <kbd>↓</kbd> to move <span>·</span> <kbd>Enter</kbd> to open <span>·</span> <kbd>Esc</kbd> to close</footer>`;
   const input=dialog.querySelector('#command-query'),list=dialog.querySelector('#command-results'),status=dialog.querySelector('#command-status');
   const includeArchived=dialog.querySelector('#command-include-archived');
-  let all=[],results=[],selected=0;
-  function select(index){
+  let all=[],results=[],selected=0,savedSearch=null;
+  function select(index,reveal=true){
     selected=index;
     const options=list.querySelectorAll('[role="option"]');
     options.forEach((option,i)=>option.setAttribute('aria-selected',String(i===selected)));
     if(options[selected]){
       input.setAttribute('aria-activedescendant',options[selected].id);
-      options[selected].scrollIntoView({block:'nearest'});
+      if(reveal)options[selected].scrollIntoView({block:'nearest'});
     }else input.removeAttribute('aria-activedescendant');
   }
-  function render(){
+  function render(restore){
     const matches=matchCommands(all,input.value);
     results=matches.slice(0,20);
     list.replaceChildren(...results.map((entry,index)=>{
@@ -48,15 +48,35 @@ export function installCommandPalette({dialog,getEntries}){
     }));
     status.textContent=matches.length===0?'No results.':matches.length>results.length?`Showing the first ${results.length} of ${matches.length} matches.`:'';
     input.setAttribute('aria-expanded',String(Boolean(results.length)));
-    list.scrollTop=0;select(0);
+    const match=restore?.key===undefined?-1:results.findIndex(entry=>entry.searchKey===restore.key);
+    const index=match>=0?match:Math.min(restore?.index??0,Math.max(0,results.length-1));
+    select(index,false);
+    list.scrollTop=restore?.top??0;
+    if(restore?.key!==undefined&&match!==restore.index){
+      list.children[index]?.scrollIntoView({block:'nearest'});
+    }
+  }
+  function remember(index=selected){
+    savedSearch={query:input.value,archived:includeArchived.checked,top:list.scrollTop,index,key:results[index]?.searchKey};
+    return savedSearch;
+  }
+  function reopen(restore=savedSearch){
+    savedSearch=restore;
+    includeArchived.checked=restore?.archived??false;
+    all=getEntries(includeArchived.checked);
+    input.value=restore?.query??'';
+    if(!dialog.open)dialog.showModal();
+    render(restore);
+    input.focus({preventScroll:true});
   }
   function run(index){
     const entry=results[index];
     if(!entry)return;
+    const origin=remember(index);
     dialog.close();
-    entry.run();
+    entry.run(entry.searchKey===undefined?undefined:()=>reopen(origin));
   }
-  input.addEventListener('input',render);
+  input.addEventListener('input',()=>render());
   includeArchived.addEventListener('change',()=>{all=getEntries(includeArchived.checked);render();});
   input.addEventListener('keydown',event=>{
     if(event.isComposing||!results.length)return;
@@ -71,12 +91,13 @@ export function installCommandPalette({dialog,getEntries}){
     const row=event.target.closest('[data-result]');
     if(row)run(Number(row.dataset.result));
   });
-  dialog.querySelector('header button').onclick=()=>dialog.close();
+  function close(){remember();dialog.close();}
+  dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+  dialog.querySelector('header button').onclick=close;
   return {
     open(){
-      if(dialog.open){dialog.close();return;}
-      includeArchived.checked=false;all=getEntries(false);input.value='';
-      dialog.showModal();render();input.focus();
+      if(dialog.open)close();
+      else reopen();
     }
   };
 }
