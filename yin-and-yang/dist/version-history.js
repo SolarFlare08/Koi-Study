@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.21',date:'2026-11-30',title:'Recover from backup failures in place',changes:[
+    'Automatic protection identifies the failed profile or Windows disk copy and shows the last successful backup for each.',
+    'Retry the failed copy or download a backup directly beside its error.'
+  ]},
   {version:'6.1.20',date:'2026-11-30',title:'Keep your place when checking off tasks',changes:[
     'When a finished task leaves its list, keyboard focus moves to the next task in Planner or Garden.',
     'If the task is still visible in the same list, its completion control keeps focus.'

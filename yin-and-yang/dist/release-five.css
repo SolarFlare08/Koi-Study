@@ -265,7 +265,16 @@
 .automatic-backup-card { padding:16px; border:1px solid var(--surface-line,#879c9c); border-radius:12px; margin:18px 0; }
 .automatic-backup-card p { line-height:1.6; }
 .automatic-backup-card button { padding:9px 12px; border:1px solid var(--surface-line,#879c9c); border-radius:8px; }
-#automatic-backup-status { font-size:12px; }
+#automatic-backup-status { display:grid; gap:8px; margin:12px 0; }
+.backup-copy-card { padding:10px 12px; border:1px solid var(--surface-line); border-radius:8px; background:var(--surface-raised); }
+.backup-copy-card h4 { margin:0 0 4px; font-size:13px; }
+.backup-copy-card .backup-location { overflow-wrap:anywhere; user-select:text; }
+.backup-copy-card[data-copy-error] { border-inline-start:3px solid var(--surface-danger); }
+.backup-copy-card[data-copy-error] [data-copy-status] { color:var(--surface-ink); font-weight:600; }
+.backup-copy-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:8px; }
+.backup-copy-actions button { background:var(--surface-paper); }
+.backup-copy-actions button[aria-disabled="true"] { opacity:.6; cursor:default; }
+.backup-copy-actions [data-copy-download-result]:empty { display:none; }
 #penguin-next { width:62px; }
 #penguin-next svg { width:100%; height:auto; filter:none; }
 #penguin-thought { padding:11px 14px; border-radius:14px 14px 14px 4px; line-height:1.5; box-shadow:0 4px 18px #152f3912; }

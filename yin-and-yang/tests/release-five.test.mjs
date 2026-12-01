@@ -68,6 +68,24 @@ test('Windows disk retries independently of local snapshots and ignores an old a
   assert.equal(backup.diskPoint()?.path,'current.json');
   t.mock.timers.tick(5*60000);
   assert.equal(requests().length,2);
+  await backup.retry('disk');
+  const third=requests()[2];
+  assert.ok(third);
+  assert.equal(backup.status().diskPending,true);
+  assert.equal(points.length,1);
+  reply({requestId:third.requestId,error:'Drive unavailable',at,path:'current.json'});
+  assert.equal(backup.status().diskError,'Drive unavailable');
+  assert.equal(backup.diskPoint()?.path,'current.json');
+  backup.refresh();
+  reply({at,path:'current.json'});
+  assert.equal(backup.status().diskError,'Drive unavailable');
+  await backup.retry('local');
+  assert.equal(points.length,2);
+  assert.equal(requests().length,3);
+  assert.equal(backup.status().diskError,'Drive unavailable');
+  await backup.retry('disk');
+  reply({requestId:requests()[3].requestId,at,path:'updated.json'});
+  assert.equal(backup.status().diskError,'');
 });
 test('focus ring follows timestamps and pauses, resets without retaining old progress',()=>{
   const state=freshState(),now=Date.now();startPause(state,now);

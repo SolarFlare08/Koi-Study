@@ -213,10 +213,12 @@ internal sealed class Desktop : Form
     private void webBackupResult(string error, string requestId = null)
     {
         FileInfo latest = null;
-        if (error == null) {
+        try {
             var directory = new DirectoryInfo(Path.Combine(profile, "Backups"));
             if (directory.Exists) latest = directory.GetFiles("garden-*.json").Concat(directory.GetFiles("daily-*.json"))
                 .OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault();
+        } catch (Exception readError) {
+            if (error == null) error = readError.Message;
         }
         view.CoreWebView2.PostWebMessageAsJson(serializer.Serialize(new {
             type = "backup-result", error = error, requestId = requestId, profilePath = profile,

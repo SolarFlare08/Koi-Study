@@ -34,8 +34,10 @@ async function writePoint(snapshot){
 export function installAutomaticBackup({storage,getState,getCaptures}){
   const desktop=location.hostname==='yin-and-yang.local' ? window.chrome?.webview : undefined;
   let lastAttempt=0,lastData='',lastDiskData='',pendingDisk,writing=false,points=[],diskPoint;
+  let localError='',diskWriteError='',diskStatusError='';
   let status={local:'Waiting for first automatic backup',disk:desktop?'Waiting for disk backup':'Disk backups are available in the Windows app'};
-  function publish(){window.dispatchEvent(new CustomEvent('garden-backup-status',{detail:{...status}}));}
+  const backupStatus=()=>({...status,localError,diskError:diskWriteError||diskStatusError,localPending:writing,diskPending:Boolean(pendingDisk)});
+  function publish(){window.dispatchEvent(new CustomEvent('garden-backup-status',{detail:backupStatus()}));}
   const backupTime=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
   const snapshot=native=>createBackup(getState(),storage,getCaptures(native));
   function refreshLocalPoints(initial=false){
@@ -50,7 +52,7 @@ export function installAutomaticBackup({storage,getState,getCaptures}){
       publish();
     }).catch(()=>{
       if(writing||points!==previous)return;
-      status.local='Local backup storage unavailable. Download a backup or use Windows disk backups.';
+      localError||='Could not read the profile’s automatic backups.';
       publish();
     });
   }
@@ -67,20 +69,24 @@ export function installAutomaticBackup({storage,getState,getCaptures}){
       if(!result.error&&Number.isFinite(Date.parse(result.at)))lastDiskData=pendingDisk.data;
       pendingDisk=undefined;
     }else if(pendingDisk)return;
-    if(result.error)status.disk='Disk backup status unavailable: '+result.error;
-    else if(Number.isFinite(Date.parse(result.at))){
+    const saved=Number.isFinite(Date.parse(result.at));
+    const problem=result.error||(!saved&&result.requestId?'The Windows app did not report a saved backup.':'');
+    if(result.requestId)diskWriteError=problem;
+    diskStatusError=!result.requestId?problem:'';
+    if(saved){
       diskPoint={at:result.at,path:result.path};
       status.disk='Disk backup · '+backupTime(result.at);
-    }else{
+    }else if(!problem){
       diskPoint=undefined;
       status.disk='No disk backup saved yet';
     }
+    if(problem)status.disk=problem;
     publish();
   });
   function refreshDiskStatus(){
     if(!desktop||pendingDisk)return;
     try{desktop.postMessage({type:'backup-status'});}
-    catch{status.disk='Disk backup status unavailable';publish();}
+    catch{diskStatusError='Could not check the Windows backup folder.';publish();}
   }
   refreshDiskStatus();
   function saveDisk(snapshot,data){
@@ -88,35 +94,42 @@ export function installAutomaticBackup({storage,getState,getCaptures}){
     const timeout=setTimeout(()=>{
       if(pendingDisk?.id!==id)return;
       pendingDisk=undefined;
-      status.disk='Disk backup has not confirmed. Try Back up now.';publish();
+      diskWriteError='The Windows app did not confirm the backup.';publish();
     },20000);
     pendingDisk={id,data,timeout};
     try{desktop.postMessage({type:'backup',requestId:id,snapshot});}
     catch{
       clearTimeout(timeout);pendingDisk=undefined;
-      status.disk='Could not send the disk backup. Try Back up now.';
+      diskWriteError='Could not send the backup to the Windows app.';
     }
   }
-  async function run(force=false){
-    if(writing)return;
-    if(!force&&Date.now()-lastAttempt<BACKUP_INTERVAL)return;
-    lastAttempt=Date.now();
-    writing=true;
+  async function run(force=false,copy){
+    const local=copy!=='disk'&&!writing,disk=copy!=='local'&&desktop&&!pendingDisk;
+    if(!local&&!disk||!force&&Date.now()-lastAttempt<BACKUP_INTERVAL)return;
+    if(!copy)lastAttempt=Date.now();
     try {
       const value=structuredClone(snapshot()),data=JSON.stringify(value.data);
       // Native disk protection is independent of the browser backup quota.
-      if(desktop&&!pendingDisk&&(force||data!==lastDiskData))saveDisk(value,data);
-      if(force||data!==lastData){
-        try{points=await writePoint(value);lastData=data;status.local='Local backup · '+backupTime(value.exportedAt);}
-        catch{status.local='Local backup could not fit. Download a backup or use the Windows disk backup.';}
+      if(disk&&(force||diskWriteError||data!==lastDiskData))saveDisk(value,data);
+      if(local&&(force||localError||data!==lastData)){
+        writing=true;publish();
+        try{
+          points=await writePoint(value);lastData=data;localError='';
+          status.local='Local backup · '+backupTime(value.exportedAt);
+        }catch(error){
+          localError=error?.name==='QuotaExceededError'?'The profile’s backup storage is full.':'Could not write the automatic backup in this profile.';
+        }finally{writing=false;}
       }
-    } catch {status.local='Automatic backup failed. Download a backup while this window is open.';}
-    finally{writing=false;publish();}
+    }catch{
+      if(local)localError='Could not prepare the profile backup.';
+      if(disk)diskWriteError='Could not prepare the Windows disk backup.';
+    }finally{publish();}
   }
   setTimeout(()=>run(),10000);
   setInterval(()=>run(),60000);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)run();});
   return {points:()=>points,latestLocalPoint:()=>readPoints().then(([latest])=>latest).catch(()=>undefined),
     refresh:()=>{refreshLocalPoints();refreshDiskStatus();},
-    diskPoint:()=>diskPoint,run:()=>run(true),status:()=>({...status}),openFolder:()=>desktop?.postMessage({type:'open-backups'}),desktop:Boolean(desktop)};
+    diskPoint:()=>diskPoint,run:()=>run(true),retry:copy=>run(true,copy),status:backupStatus,
+    openFolder:()=>desktop?.postMessage({type:'open-backups'}),desktop:Boolean(desktop)};
 }

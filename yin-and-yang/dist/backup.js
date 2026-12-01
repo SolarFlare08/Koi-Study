@@ -379,6 +379,17 @@ function previewMarkup(rows,selected){
 }
 
 export function installBackup({dialog,storage,getState,getCaptures,notify,automaticBackup,sandbox=false}){
+  const copyStatus=(copy,title)=>`<section class="backup-copy-card" data-backup-copy="${copy}" aria-labelledby="backup-${copy}-title">
+    <h4 id="backup-${copy}-title">${title}</h4>
+    <p data-copy-status role="status"></p>
+    <p data-copy-success></p>
+    <p class="backup-location" data-copy-path hidden></p>
+    <div class="backup-copy-actions" hidden>
+      <button type="button" data-copy-retry>Retry</button>
+      <button type="button" data-copy-download>Download backup</button>
+      <p data-copy-download-result role="status"></p>
+    </div>
+  </section>`;
   dialog.innerHTML=`<form id="backup-form">
     <header><h2 id="backup-title">Backup and restore</h2><button type="button" data-backup-close aria-label="Close backup and restore">×</button></header>
     <p>Download your tasks, calendar, journal, notes, reading history, crochet projects, and settings in one file.</p>
@@ -404,7 +415,11 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
       </div>
       <p id="backup-rollback-status" role="status" hidden></p>
     </section>
-    <section class="automatic-backup-card"><h3>Automatic protection</h3><p>Every five minutes while open, changed data gets a snapshot. Keep the last three automatic snapshots separately from your five manual restore points.</p><p id="automatic-backup-status" role="status"></p><button type="button" id="automatic-backup-now">Back up now</button> <button type="button" id="automatic-backup-folder" hidden>Open backup folder</button></section><button type="button" id="download-backup">Download backup</button>
+    <section class="automatic-backup-card"><h3>Automatic protection</h3>
+      <p>Every five minutes while open, changed data gets a snapshot. Keep the last three automatic snapshots separately from your five manual restore points.</p>
+      <div id="automatic-backup-status">${copyStatus('local','Profile backup')}${automaticBackup?.desktop?copyStatus('disk','Windows disk backup'):''}</div>
+      <button type="button" id="automatic-backup-now">Back up now</button> <button type="button" id="automatic-backup-folder" hidden>Open backup folder</button>
+    </section><button type="button" id="download-backup">Download backup</button>
     <section class="backup-restore" aria-labelledby="restore-points-heading"><h3 id="restore-points-heading">Local restore points</h3>
       <p>Keep up to five snapshots in this profile. Saving another drops the oldest.</p>
       <button type="button" id="save-restore-point" class="workspace-primary">Save restore point</button>
@@ -418,6 +433,9 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
       <button type="submit" id="apply-backup" hidden disabled>Restore selected sections</button>
     </div></form>`;
   const autoStatus=dialog.querySelector('#automatic-backup-status');
+  const backupNow=dialog.querySelector('#automatic-backup-now');
+  const setText=(element,text)=>{if(element.textContent!==text)element.textContent=text;};
+  const formatBackupTime=at=>new Date(at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
   const profileKind=dialog.querySelector('#backup-profile-kind'),profileLocation=dialog.querySelector('#backup-profile-location');
   const copySummary=dialog.querySelector('#backup-copy-summary'),copyLocation=dialog.querySelector('#backup-copy-location');
   const desktop=Boolean(automaticBackup?.desktop||location.hostname==='yin-and-yang.local'&&window.chrome?.webview);
@@ -425,11 +443,37 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
   if(sandbox)dialog.querySelector('.automatic-backup-card').hidden=true;
   function updateAutomaticStatus(){
     const value=automaticBackup?.status();
-    autoStatus.textContent=value?(desktop?[value.local,value.disk].join(' · '):value.local):'Automatic backups are unavailable.';
+    const latestLocal=automaticBackup?.points()[0]?.snapshot.exportedAt;
+    const disk=automaticBackup?.diskPoint();
+    for(const row of autoStatus.children){
+      const copy=row.dataset.backupCopy,error=value?.[copy+'Error'];
+      const pending=value?.[copy+'Pending'],actions=row.querySelector('.backup-copy-actions');
+      const retry=row.querySelector('[data-copy-retry]'),last=copy==='local'?latestLocal:disk?.at;
+      row.toggleAttribute('data-copy-error',Boolean(error));
+      setText(row.querySelector('[data-copy-status]'),pending?'Saving backup…':error||(last?'Backup saved.':value?.[copy]||'Automatic backup unavailable.'));
+      setText(row.querySelector('[data-copy-success]'),last?`Last successful backup · ${formatBackupTime(last)}`:'No successful backup found yet.');
+      const path=row.querySelector('[data-copy-path]');
+      setText(path,copy==='disk'?(disk?.path||''):'');
+      path.hidden=!path.textContent;
+      if(!error&&actions.contains(document.activeElement))backupNow.focus({preventScroll:true});
+      actions.hidden=!error;
+      retry.setAttribute('aria-disabled',String(Boolean(pending)));
+      setText(retry,pending?'Retrying…':'Retry');
+      if(!error)setText(row.querySelector('[data-copy-download-result]'),'');
+    }
     renderPoints();
   }
   window.addEventListener('garden-backup-status',updateAutomaticStatus);
-  dialog.querySelector('#automatic-backup-now').onclick=()=>automaticBackup?.run();
+  backupNow.onclick=()=>automaticBackup?.run();
+  autoStatus.addEventListener('click',event=>{
+    const button=event.target.closest('button'),row=button?.closest('[data-backup-copy]');
+    if(!row)return;
+    if(button.hasAttribute('data-copy-retry')&&button.getAttribute('aria-disabled')!=='true')automaticBackup?.retry(row.dataset.backupCopy);
+    if(button.hasAttribute('data-copy-download')){
+      const message=downloadBackup()?'Backup download started.':'Could not prepare the backup download.';
+      setText(row.querySelector('[data-copy-download-result]'),message);
+    }
+  });
   const folder=dialog.querySelector('#automatic-backup-folder');folder.hidden=!automaticBackup?.desktop;
   folder.onclick=()=>automaticBackup.openFolder();
   const file=dialog.querySelector('#backup-file');
@@ -507,7 +551,7 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
       {at:automatic[0]?.snapshot.exportedAt,label:'Automatic restore point',where:'IndexedDB in '+localProfile},
       {at:manual[0]?.snapshot.exportedAt,label:'Manual restore point',where:'Local storage in '+localProfile}
     ].filter(copy=>Number.isFinite(Date.parse(copy.at))).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0];
-    const summary=latest?`${latest.label} · ${new Date(latest.at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})}`:'No recovery copy found yet.';
+    const summary=latest?`${latest.label} · ${formatBackupTime(latest.at)}`:'No recovery copy found yet.';
     if(copySummary.textContent!==summary)copySummary.textContent=summary;
     if(copyLocation.textContent!==(latest?.where||''))copyLocation.textContent=latest?.where||'';
     copyLocation.hidden=!latest;
@@ -553,18 +597,23 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
     }catch(error){if(request===revision)report(error.message);}
   });
   sectionList.addEventListener('change',()=>{apply.disabled=!selected().size;});
+  function downloadBackup(){
+    try{
+      const backup=createBackup(getState(),storage,getCaptures());
+      const file=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(file);
+      const link=document.createElement('a');
+      link.href=url;
+      link.download=`yin-and-yang-${sandbox?'sandbox-':''}backup-${backup.exportedAt.slice(0,10)}.json`;
+      dialog.append(link);
+      link.click();
+      link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      return true;
+    }catch{return false;}
+  }
   dialog.querySelector('#download-backup').addEventListener('click',()=>{
-    const backup=createBackup(getState(),storage,getCaptures());
-    const file=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
-    const url=URL.createObjectURL(file);
-    const link=document.createElement('a');
-    link.href=url;
-    link.download=`yin-and-yang-${sandbox?'sandbox-':''}backup-${backup.exportedAt.slice(0,10)}.json`;
-    dialog.append(link);
-    link.click();
-    link.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
-    notify('Backup downloaded.');
+    notify(downloadBackup()?'Backup download started.':'Could not prepare the backup download.');
   });
   dialog.querySelector('[data-backup-close]').addEventListener('click',()=>{if(!busy)dialog.close();});
   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
