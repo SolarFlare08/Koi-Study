@@ -14,6 +14,7 @@ import {bundleProgress,installBundleEditor} from './task-bundles.js';
 import {CAPTURE_PREFIX, bindCaptureDraft, cleanCaptureContext, readCaptures, saveCapture, storeCapture} from './capture.js';
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskBlock,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from './day-recap.js';
 import {installPlanner} from './planner.js';
+import {preserveTaskCheckFocus} from './task-list-focus.js';
 import {gardenPalettes,lightingOptions,seasonOptions,sceneryMotionOptions,weatherBySeason,gardenWeather,loadAppearance,loadGardenLooks,loadGardenSchedule,scheduledAppearance} from './garden-appearance.js';
 import {createGardenStudio} from './garden-studio.js';
 import {gardenViewport,gardenActivityLayout,loadGardenActivityLayouts} from './garden-layout.js';
@@ -3476,8 +3477,8 @@ function renderTasks(date=new Date()){
   }
   const list=group=>group.length?`<ul>${group.join('')}</ul>`:'';
   taskBoard.innerHTML=`<div class="task-columns">
-    <section class="task-column"><h3>To do <span>${groups.todo.length}</span></h3>${list(groups.todo)||'<p class="task-empty">Nothing due.</p>'}</section>
-    <section class="task-column"><div class="task-done-heading"><h3 id="garden-done-heading" tabindex="-1">Done <span>${groups.done.length}</span></h3>${visibleDone.length?'<button type="button" id="garden-clear-done">Clear done</button>':''}</div>
+    <section class="task-column" data-task-column="todo"><h3>To do <span>${groups.todo.length}</span></h3>${list(groups.todo)||'<p class="task-empty">Nothing due.</p>'}</section>
+    <section class="task-column" data-task-column="done"><div class="task-done-heading"><h3 id="garden-done-heading" tabindex="-1">Done <span>${groups.done.length}</span></h3>${visibleDone.length?'<button type="button" id="garden-clear-done">Clear done</button>':''}</div>
       ${list(groups.done)||`<p class="task-empty">${hasClearedDone?'Cleared tasks are in Planner.':'No completed tasks.'}</p>`}</section>
   </div>${groups.upcoming.length?`<details class="task-upcoming" ${upcomingOpen?'open':''}><summary>Upcoming <span>${groups.upcoming.length}</span></summary>${list(groups.upcoming)}</details>`:''}`;
   $('#task-board-count').textContent=`${groups.todo.length} to do`;
@@ -7948,11 +7949,14 @@ taskSidebar.addEventListener('change',event=>{
   if(!checkbox.classList.contains('task-check'))return;
   const task=state.tasks.find(item=>item.id===checkbox.closest('[data-task]').dataset.task);
   if(!task || taskStatus(task)==='upcoming')return;
+  const column=checkbox.closest('[data-task-column]').dataset.taskColumn;
+  const restoreFocus=preserveTaskCheckFocus(checkbox,
+    ()=>taskBoard.querySelectorAll(`[data-task-column="${column}"] .task-check`),()=>$('#sidebar-add-task'));
   const undo=markTask(task,checkbox.checked,undefined,checkbox);
   const saved=persist();
   if(!saved)undo?.(state);
   refreshTasks();
-  taskSidebar.querySelector(`[data-task="${CSS.escape(task.id)}"] .task-check`)?.focus();
+  restoreFocus();
   if(saved)confirmChange(checkbox.checked?'Task completed.':'Task reopened.',undo,`${checkbox.checked?'Completed':'Reopened'} ${task.text}`);
 });
 function setMediaStatus(message){

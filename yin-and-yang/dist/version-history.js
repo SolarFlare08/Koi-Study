@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.1.20',date:'2026-11-30',title:'Keep your place when checking off tasks',changes:[
+    'When a finished task leaves its list, keyboard focus moves to the next task in Planner or Garden.',
+    'If the task is still visible in the same list, its completion control keeps focus.'
+  ]},
   {version:'6.1.19',date:'2026-11-30',title:'Review task changes from another window',changes:[
     'Before saving over a task changed elsewhere, compare the affected fields with the values you opened.',
     'Keep your draft open or confirm Save my edits. Newer changes are checked again before saving.'

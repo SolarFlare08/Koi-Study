@@ -5,6 +5,7 @@ import {dayKey,taskPriority,taskColorAttributes,taskStatus,unfinishedPrerequisit
 import {projectSessionTimeline} from './focus-replay.js';
 import {handoffLink} from './session-handoff.js';
 import {captureTaskChange} from './task-undo.js';
+import {preserveTaskCheckFocus} from './task-list-focus.js';
 import {importTodoistProject,matchesPlannerQuery,nextTaskDate,overdueTaskDate as overdueDate,quickTask} from './planner-data.js';
 import {activityLabels,estimateAccuracy,estimateCsv,estimateReportDays,estimateSummary,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics,suggestTaskEstimate} from './planner-report.js';
 import {milestoneProgress,projectDecision,projectMilestone,remainingProjectWork} from './project-planning.js';
@@ -1231,12 +1232,12 @@ export function installPlanner({root,getState,commit,editTask,openBlock,taskMenu
     if ('editTask' in data) return editTask(task.id,button);
     if ('taskMenu' in data) return taskMenu(task.id,button);
     if ('completeTask' in data) {
+      const restoreFocus=preserveTaskCheckFocus(button,()=>content.querySelectorAll('.planner-task [data-complete-task]'),()=>$('#planner-heading'));
       const day=parseDay(card.dataset.occurrence), done=taskStatus(task,day)!=='done';
       const undo=completeTask(task,done,day,button);
       const saved=commit();
       if(!saved){undo?.(state());render();}
-      const next=content.querySelector(`[data-task="${CSS.escape(task.id)}"] [data-complete-task]`);
-      (next||$('#planner-heading')).focus({preventScroll:true});
+      restoreFocus();
       if(saved)notify(done?'Task completed.':'Task reopened.',undo,`${done?'Completed':'Reopened'} ${task.text}`);
     }
   });

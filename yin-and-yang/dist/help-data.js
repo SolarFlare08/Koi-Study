@@ -576,6 +576,7 @@ export const helpTopics = [
     id:'completion', group:'Tasks & projects', title:'Complete tasks, clear Done, and undo',
     summary:'Keep completed work recorded without filling your Garden task list.',
     steps:['Check a task’s completion circle to finish it. A small animation marks the completion.',
+      'Use Space on a focused completion control to check tasks off by keyboard. If the checked task leaves the list, focus moves to the next task or the previous one at the end of the list.',
       'Use `Clear done` above the Garden’s Done column to hide finished items from that column.',
       'To see completed tasks in Planner, open Display options and enable `Show completed`. Reporting also keeps completion history.',
       'After a supported deletion, move, or completion, choose `Undo` in the confirmation. After it disappears, open `Recent undo` next to Help.'],
