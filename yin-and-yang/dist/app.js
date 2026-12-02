@@ -37,7 +37,7 @@ import {installReferenceEditor} from './focus-reference.js';
 import {installCalendarResize} from './calendar-resize.js';
 import {installBatchMove} from './calendar-batch.js';
 import {installBrush} from './calendar-brush.js';
-import {installOfficeHours,meetingItems,officeHoursQuestion} from './office-hours.js';
+import {installOfficeHours,meetingItems,officeHoursQuestion,officeRetryOutcome,recordOfficeRetry} from './office-hours.js';
 import {openSemesterReplay} from './semester-replay.js';
 import {installPostcardViewpoints} from './postcard-viewpoints.js';
 import {dailyRitualMarkup,loadRitualSchedules,ritualComplete,rituals,scheduledRituals} from './daily-rituals.js';
@@ -651,9 +651,10 @@ const openPostcardViewpoints=installPostcardViewpoints({
   paint:(container,view,through)=>mountGardenPreview(container,view.appearance,{design:view.design,through,history:state.gardenGrowth,courses:gardenCourses(state.gardenGrowth,state.projects)}),
   download:savePostcard,dayKey
 });
-$('#stuck-now').onclick=$('#focus-stuck').onclick=installOfficeHours({getState:()=>state,focusedTask,notify:toast,switchTask:()=>currentTaskButton.click(),
+const officeHours=installOfficeHours({getState:()=>state,focusedTask,notify:toast,switchTask:()=>currentTaskButton.click(),
   startRetry:startOfficeRetry,
   save:saveOfficeQuestions});
+$('#stuck-now').onclick=$('#focus-stuck').onclick=officeHours.captureFocused;
 const pickupButton=$('#pick-up-here'),pickupPanel=$('#focus-pick-up');
 const renderReference=installReferenceEditor({button:$('#pin-focus-reference'),card:$('#focus-reference'),
   getTask:()=>state.tasks.find(task=>task.id===pickupPanel.dataset.taskId),
@@ -3773,6 +3774,7 @@ function pendingMistakeRetry(){
 }
 let officeRetryId='',officeRetryResult=null;
 function startOfficeRetry(id){
+  if(closePanel(false)===false)return;
   officeRetryId=id;officeRetryResult=null;
   visitWorkspace('focus');
   openPanel('office-retry',currentTaskButton);
@@ -3783,11 +3785,13 @@ function officeRetryMarkup(){
   return `${header('OFFICE HOURS','Try it myself')}
     <p class="session-context-text">${escape(question.question)}</p>
     ${question.ref?`<p class="panel-subtle">${escape(question.ref)}</p>`:''}
-    ${officeRetryResult===null?`<form id="office-retry-form"><div class="panel-actions">
+    ${officeRetryResult===null?`<form id="office-retry-form"><label class="field-label" for="office-retry-note">What could you solve on your own? (optional)</label>
+      <textarea id="office-retry-note" name="retryNote" rows="4" maxlength="2000" placeholder="What worked, or where did you stall?"></textarea><div class="panel-actions">
       <button type="submit" value="stuck" class="text-button">Still stuck</button>
       <button type="submit" value="solved" class="panel-primary">Solved independently</button></div></form>`:
-      `<p role="status">${officeRetryResult?'Saved as solved independently.':'Saved as still stuck.'}</p>
-      <details class="session-context"><summary>Reveal office-hours answer</summary><p class="session-context-text">${escape(question.answer)}</p></details>`}`;
+      `<p role="status">Retry saved · ${officeRetryOutcome(officeRetryResult)}</p>
+      <details class="session-context"><summary>Reveal office-hours answer</summary><p class="session-context-text">${escape(question.answer)}</p></details>
+      <div class="panel-actions"><button type="button" class="panel-primary" data-office-question="${escape(question.id)}">View resolution</button></div>`}`;
 }
 function startMistakeFocus(id){
   checkCompletion();
@@ -4599,6 +4603,13 @@ function gardenTaskReadiness(task,archivedProject,now=new Date()){
     ${reasons.length?`<ul>${reasons.map(reason=>`<li>${escape(reason)}</li>`).join('')}</ul>`:'<p>Available in today’s queue.</p>'}
   </section>`;
 }
+function taskOfficeQuestions(id){
+  const questions=state.studyQuestions.filter(item=>item.taskId===id);
+  if(!questions.length)return '';
+  return `<details class="task-detail-section office-recent"><summary>Office-hours questions (${questions.length})</summary>
+    ${questions.slice().reverse().map(q=>`<button type="button" class="text-button" data-office-question="${escape(q.id)}">${escape(q.question)}</button>`).join('')}
+  </details>`;
+}
 function taskEditor(){
   const task=state.tasks.find(item=>item.id===editingTaskId);
   const values=task||taskDraft||{};
@@ -4658,6 +4669,7 @@ function taskEditor(){
             <label class="sr-only" for="task-comment">Add a comment</label>
             <textarea id="task-comment" name="comment" rows="2" maxlength="2000" placeholder="Leave a comment…"></textarea>
           </section>
+          ${task?taskOfficeQuestions(task.id):''}
         </div>
         <div class="task-detail-properties" aria-label="Task properties">
           <div class="task-detail-property task-editor-grid">
@@ -8899,6 +8911,11 @@ function changeSound(key,value){
 }
 
 root.addEventListener('click',e=>{
+  const officeQuestion=e.target.closest('[data-office-question]');
+  if(officeQuestion){
+    if(activePanel==='office-retry')closePanel();
+    officeHours.openQuestion(officeQuestion.dataset.officeQuestion);return;
+  }
   const tomorrow=e.target.closest('[data-schedule-tomorrow]');
   if(tomorrow){setScheduleTomorrow(tomorrow.form);return;}
   const setup=e.target.closest('[data-start-focus-setup]');
@@ -9676,10 +9693,8 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='office-retry-form'){
     const question=state.studyQuestions.find(item=>item.id===officeRetryId);
     if(!question||officeRetryResult!==null||!['stuck','solved'].includes(e.submitter?.value))return;
-    const previous=state.studyQuestions,solved=e.submitter.value==='solved';
-    state.studyQuestions=previous.map(item=>item===question?
-      {...item,retries:[...(item.retries||[]),{at:Date.now(),solved}].slice(-50)}:item);
-    if(!persist()){state.studyQuestions=previous;return;}
+    const solved=e.submitter.value==='solved',attempt=recordOfficeRetry(question,solved,e.target.elements.retryNote.value);
+    if(!saveOfficeQuestions(state.studyQuestions.map(item=>item===question?attempt:item)))return;
     officeRetryResult=solved;refreshPanel();
     visiblePanel()?.querySelector('summary')?.focus({preventScroll:true});return;
   }

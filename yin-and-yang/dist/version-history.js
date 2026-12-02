@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.13',date:'2026-12-02',title:'Connect stuck questions to their resolutions',changes:[
+    'Follow a question from Garden or its task to a single view with the original problem, office-hours answer, and retry history.',
+    'Retry with the answer hidden and record what you solved independently or where you got stuck.'
+  ]},
   {version:'6.2.12',date:'2026-12-02',title:'Catch duplicate work at capture time',changes:[
     'Review likely matches from the same project before creating a task.',
     'Put a captured thought on the existing task as a next step or comment, or confirm that it should be separate.'

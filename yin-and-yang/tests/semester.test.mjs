@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {freshState,loadState,STORAGE_KEY} from '../dist/state.js';
 import {brushStroke,paintedCopies} from '../dist/calendar-brush.js';
 import {chapterReviewQueue,loadLibraryBooks,withinCutoff} from '../dist/reading-shelf.js';
-import {meetingItems} from '../dist/office-hours.js';
+import {loadQuestions,meetingItems,recordOfficeRetry} from '../dist/office-hours.js';
 import {semesterFrames} from '../dist/semester-replay.js';
 
 test('painting a recurring event preserves the source and creates independent single events',()=>{
@@ -66,6 +66,20 @@ test('a course sheet keeps meeting answers separate from mistake retry progress 
   state=loadState({getItem:k=>k===STORAGE_KEY?JSON.stringify(state):null});
   assert.equal(meetingItems(state,'course').length,1);assert.equal(state.studyQuestions[0].answered,true);
   assert.equal(state.mistakes[0].retries.length,0);
+});
+test('office-hours resolutions retain the original reference, answer and independent attempts through reload',()=>{
+  const state=freshState(),original={id:'question',question:'Why is the term zero?',projectId:'math',taskId:'practice',ref:'Page 42',createdAt:10,answerAt:20,answered:true,answer:'Use the boundary condition.',retries:[{at:25,solved:false}]};
+  const question=recordOfficeRetry(original,true,'  Derived both boundary terms.  ',30);
+  state.studyQuestions=[question];
+  const restored=loadState({getItem:k=>k===STORAGE_KEY?JSON.stringify(state):null}).studyQuestions[0];
+  assert.equal(restored.ref,'Page 42');
+  assert.equal(restored.answer,original.answer);
+  assert.equal(restored.taskId,'practice');
+  assert.equal(restored.createdAt,10);
+  assert.equal(restored.answerAt,20);
+  assert.deepEqual(restored.retries,[{at:25,solved:false},{at:30,solved:true,note:'Derived both boundary terms.'}]);
+  assert.equal(original.retries.length,1);
+  assert.deepEqual(loadQuestions([{...original,retries:[{at:Infinity,solved:true},{at:21,solved:false,note:42}]}])[0].retries,[{at:21,solved:false}]);
 });
 test('a semester replay keeps separate frames for rewards earned on the same day',()=>{
   const days=['2026-10-10','2026-09-01','2026-10-10','2026-10-01'];
