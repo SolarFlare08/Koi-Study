@@ -4,7 +4,7 @@ import {importTodoistProject,likelyTaskMatches,matchesPlannerQuery,nextTaskDate,
 import {calendarBlocks} from '../dist/calendar.js';
 import {completeTask,freshState,loadState,recordTaskCompletion,settle,skipPhase,startPause,taskStatus} from '../dist/state.js';
 import {deadlinePace,estimateAccuracy,estimateReportDays,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics} from '../dist/planner-report.js';
-import {blockingScheduleUndo,captureTaskChange,restoreActiveTask,restoreDeletedTask} from '../dist/task-undo.js';
+import {blockingScheduleUndo,captureCalendarChange,captureTaskChange,restoreActiveTask,restoreDeletedTask,undoEventTime,undoSlot} from '../dist/task-undo.js';
 import {markWaitingTaskReady,waitingForRecord} from '../dist/task-readiness.js';
 
 test('task capture matches titles and small typos inside one project while keeping numbered work distinct',()=>{
@@ -231,4 +231,35 @@ test('recent undo finds the first required newer move without changing live task
   assert.equal(blockingScheduleUndo(state,first,[unrelated,laterDate,second,first]),second);
   task.time='13:00';
   assert.equal(blockingScheduleUndo(state,first,[unrelated,laterDate,second,first]),null);
+});
+
+test('undo snapshots keep the former placement and each deleted task block',()=>{
+  const task={id:'lab',text:'Lab report',date:'2026-12-02',time:'09:00',estimate:45,
+    blocks:[{id:'extra',date:'2026-12-03',time:'23:45',minutes:30}]};
+  const finish=captureTaskChange(task,['date','time']);
+  task.date='2026-12-04';task.time='11:00';
+  const move=finish();
+  assert.equal(move.details[0].before.text,undoSlot('2026-12-02',540,45));
+  assert.equal(move.details[0].after.text,undoSlot('2026-12-04',660,45));
+  const deletion=restoreDeletedTask(task,0);
+  assert.equal(deletion.details[0].after,'Task deleted');
+  assert.equal(deletion.details[1].before,undoSlot('2026-12-03',1425,30));
+  assert.match(deletion.details[1].before,/12:15 AM.*Fri/);
+  assert.equal(undoEventTime({day:'2026-12-02',endDay:'2026-12-03'}).endsWith('All day'),true);
+});
+
+test('grouped calendar undo previews every item and applies atomically if a record changed',()=>{
+  const before={tasks:[{id:'a',text:'Study',date:'2026-12-02',time:'09:00'},{id:'b',text:'Independent',date:'2026-12-02'}],
+    calendarEvents:[{id:'event',title:'Lab',start:1000000,end:2000000}]};
+  const after={tasks:[{...before.tasks[0],time:'10:00'},before.tasks[1]],calendarEvents:[{...before.calendarEvents[0],start:3000000,end:4000000}]};
+  const undo=captureCalendarChange(before,after);
+  assert.deepEqual(undo.details.map(item=>item.title),['Study','Lab']);
+  const draft=structuredClone(after),independent=draft.tasks[1];
+  draft.calendarEvents[0].title='Changed since move';
+  assert.equal(undo(draft),false);
+  assert.equal(draft.tasks[0].time,'10:00');
+  draft.calendarEvents[0].title='Lab';
+  assert.equal(undo(draft),true);
+  assert.equal(draft.tasks[1],independent);
+  assert.deepEqual(JSON.parse(JSON.stringify(draft)),before);
 });

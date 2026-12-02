@@ -619,11 +619,11 @@ export const helpTopics = [
     tip:'Clear done hides items in Garden; it does not delete the tasks. Resetting or skipping a timer does not mark its task complete.',
     action:'planner', actionLabel:'Open Planner', related:['reporting','focus-queue']
   },
-  {id:'recent-undo',group:'Tasks & projects',title:'Undo a recent change after the message disappears',
-    summary:'Find recent reversible calendar, task, and other changes in Recent undo.',
+  {id:'recent-undo',group:'Tasks & projects',title:'Preview and undo a recent change',
+    summary:'Compare the before and after for moves, deletions, and grouped Calendar edits.',
     steps:['Open `Recent undo` next to Help when you have changes to undo. The list keeps the latest five reversible confirmations from this session, newest first.',
-      'Choose Undo beside the action you want to reverse. Undo from the confirmation removes that action from the list too.',
-      'If a newer Calendar or Planner move is blocking an older undo, the message names the newer edit. Choose `Go to newer edit` to focus its Undo button, then work back to the older change.',
+      'Choose Preview beside an action. Before edit shows what undo will restore. After edit shows what the change produced. A batch lists each affected block. Choose Undo this change when ready. Undo from the original confirmation also removes the action from the list.',
+      'If a newer Calendar or Planner move blocks an older undo, the message names the newer edit. Choose Go to newer edit to open its preview, then work back to the older change.',
       'If a later edit prevents an undo, the list tells you. Recent undo starts fresh when you reload the app.'],
     action:'recent-undo',actionLabel:'Open Recent undo',related:['completion','move-blocks']},
   {

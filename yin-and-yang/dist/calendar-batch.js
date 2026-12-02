@@ -1,5 +1,6 @@
 import {calendarBlocks,calendarTaskBlock,applyCalendarReplan,timeLabel,timeValue,openFocusBlock,allDayEvents,shiftDay} from './calendar.js';
 import {dayKey} from './state.js';
+import {captureCalendarChange,undoSlot,withUndoDetails} from './task-undo.js';
 
 const dateOf=day=>new Date(day+'T00:00:00');
 function identify(block){
@@ -117,8 +118,11 @@ export function installBatchMove({button,getState,visibleTasks,visibleEvents,sta
     const result=calculate();
     if(JSON.stringify(result)!==approved||result.error){render();notify('Review the updated preview.');return;}
     const state=getState();
-    if(save(applyBatch(state.tasks,state.calendarEvents,source.value,target.value,result.moves))){
-      dialog.close();notify('Moved '+result.moves.length+' calendar blocks.');
+    const changes=applyBatch(state.tasks,state.calendarEvents,source.value,target.value,result.moves);
+    const undo=withUndoDetails(captureCalendarChange(state,changes),result.moves.map(move=>({title:move.title,
+      before:undoSlot(source.value,move.start,move.minutes),after:undoSlot(target.value,move.to,move.minutes)})));
+    if(undo&&save(changes)){
+      dialog.close();notify(`Moved ${result.moves.length} calendar ${result.moves.length===1?'block':'blocks'}.`,undo);
     }
   };
 }

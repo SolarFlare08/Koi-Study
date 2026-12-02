@@ -48,6 +48,8 @@ test('brush undo and redo use the identities of exactly the placed copies',()=>{
     read().push(unrelated);
     read()[1].extra='edited after placement';
     const placed=read().slice(1,9);
+    assert.equal(stroke.preview(state).length,8);
+    assert.equal(stroke.preview(state)[0].before,'No block');
     const undo=stroke.update(state,false);
     Object.assign(state,undo.changes);undo.applied();
     assert.deepEqual(read().map(item=>item.id),[type==='task'?'original':'source','unrelated']);

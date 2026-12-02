@@ -6,7 +6,7 @@ import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskScheduleOn,
 import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
 import {handoffLink} from './session-handoff.js';
-import {captureTaskChange} from './task-undo.js';
+import {captureTaskChange,groupScheduleUndos,undoEventTime,withUndoDetails} from './task-undo.js';
 import {preserveTaskCheckFocus} from './task-list-focus.js';
 import {importTodoistProject,matchesPlannerQuery,nextTaskDate,overdueTaskDate as overdueDate,quickTask} from './planner-data.js';
 import {activityLabels,estimateAccuracy,estimateCsv,estimateReportDays,estimateSummary,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics,suggestTaskEstimate} from './planner-report.js';
@@ -1271,9 +1271,13 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
       }
     }
     dialog.close();
-    commit();
+    const saved=commit();
     $('#planner-heading').focus({preventScroll:true});
-    if (rescheduleUndos.length) notify('Overdue tasks rescheduled.',latest=>rescheduleUndos.map(undo=>undo(latest)).some(Boolean));
+    if(rescheduleUndos.length){
+      const undo=groupScheduleUndos(rescheduleUndos);
+      if(saved)notify('Overdue tasks rescheduled.',undo);
+      else{undo(state());render();}
+    }
   }
 
   root.addEventListener('click',event=>{
@@ -1344,14 +1348,15 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
       current.calendarImports=previous.calendarImports.filter(item=>item!==record);
       if(!commit()){Object.assign(current,previous);render();return;}
       dialog.close();$('#planner-heading').focus({preventScroll:true});
-      return notify('Imported calendar removed.',latest=>{
+      const details=removed.map(event=>({title:event.title,before:undoEventTime(event),after:'Event removed'}));
+      return notify('Imported calendar removed.',withUndoDetails(latest=>{
         if(latest.calendarImports.some(item=>item.id===source)||sourceEvents(latest.calendarEvents,source).length)return false;
         const ids=new Set(latest.calendarEvents.map(event=>event.id));
-        const restored=removed.filter(event=>!ids.has(event.id));
-        latest.calendarEvents.push(...restored);
+        if(removed.some(event=>ids.has(event.id)))return false;
+        latest.calendarEvents.push(...removed);
         if(record)latest.calendarImports.push(record);
-        return Boolean(restored.length||record);
-      });
+        return Boolean(removed.length||record);
+      },details.length?details:[{title:source,before:'Calendar imported',after:'Import removed'}]));
     }
     if(data.reviewStep){
       reviewWeek=data.reviewStep==='0'?new Date():shiftDay(reviewWeek,Number(data.reviewStep));

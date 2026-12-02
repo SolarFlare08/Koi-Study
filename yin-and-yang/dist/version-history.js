@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.17',date:'2026-12-02',title:'Preview what Recent undo will restore',changes:[
+    'Compare dates, times, locations, and deleted items before confirming an undo.',
+    'Review each affected calendar block in batch moves, Replan, weekly approvals, and paint strokes.'
+  ]},
   {version:'6.2.16',date:'2026-12-02',title:'Predict when Stitchbook will run out of yarn',changes:[
     'Log grams against rows or a named counter and check the remaining yarn, possible runout point, and confidence on the project.',
     'Shopping list uses measured forecasts by colorway, and Stitchbook backups retain measured intervals and counter goals.'

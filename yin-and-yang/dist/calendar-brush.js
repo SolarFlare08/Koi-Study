@@ -1,4 +1,5 @@
-import {addTaskBlock,timeLabel,timeValue} from './calendar.js';
+import {addTaskBlock,timeLabel,timeMinutes,timeValue} from './calendar.js';
+import {undoEventTime,undoSlot} from './task-undo.js';
 
 export function paintedCopies(state,source,slots,minutes){
   if(!Number.isInteger(minutes)||minutes<1||minutes>1440||!slots.length)return null;
@@ -42,7 +43,13 @@ export function brushStroke(state, source, slots, minutes){
     const update=task?{tasks:latest.tasks.map(item=>item===task?{...task,blocks:next}:item)}:{calendarEvents:next};
     return {changes:update, applied(){if(!redo)removed=present;}};
   }
-  return {changes,count:copies.length,update};
+  function preview(latest){
+    const task=taskId&&latest.tasks.find(item=>item.id===taskId);
+    const items=taskId?task?.blocks||[]:latest.calendarEvents;
+    return items.filter(item=>ids.has(item.id)).map(item=>({title:task?task.text:item.title,
+      before:'No block',after:task?undoSlot(item.date,timeMinutes(item.time),item.minutes):undoEventTime(item)}));
+  }
+  return {changes,count:copies.length,update,preview};
 }
 
 export function installBrush({button,grid,scroller,sources,canPaint,getState,placeStroke,minuteAt,notify,initialDay}){

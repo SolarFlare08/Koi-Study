@@ -29,12 +29,23 @@
 #recent-undo-blocker { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--surface-line); border-radius: 6px; font-size: 12px; }
 #recent-undo-blocker:hover { background: var(--surface-raised); }
 #recent-undo-list { display: grid; gap: 6px; list-style: none; margin: 12px 0 0; padding: 0; }
-#recent-undo-list li {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+#recent-undo { width: min(580px,calc(100% - 26px)); }
+#recent-undo-list > li {
   padding: 8px 10px; border: 1px solid var(--surface-line); border-radius: 8px;
   background: var(--surface-raised); font-size: 13px; overflow-wrap: anywhere;
 }
-#recent-undo-list button { flex: none; }
+.recent-undo-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#recent-undo-list button { flex: none; align-self: start; }
+.recent-undo-summary button { padding: 4px 7px; border: 1px solid var(--surface-line); border-radius: 6px; }
+.recent-undo-summary button:hover { background: var(--surface-field); }
+.recent-undo-preview { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--surface-line); }
+.recent-undo-preview h3 { margin: 0; font-size: 14px; }
+.recent-undo-details { display: grid; gap: 7px; list-style: none; padding: 0; margin: 10px 0; }
+.recent-undo-details > li { padding: 7px 8px; border: 1px solid var(--surface-line); border-radius: 7px; background: var(--surface-field); }
+.recent-undo-details dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 6px 0 0; }
+.recent-undo-details dt { color: var(--surface-muted); font-size: 11px; }
+.recent-undo-details dd { margin: 2px 0 0; white-space: pre-line; }
+@media(max-width:350px) { .recent-undo-details dl { grid-template-columns: 1fr; } }
 .workspace-dialog select,.workspace-dialog input[type="file"],#reading-search {
   min-width: 0; width: 100%; padding: 8px; border: 1px solid var(--surface-line); border-radius: 8px;
   background: var(--surface-field); color: var(--surface-ink); font: inherit;

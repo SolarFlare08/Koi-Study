@@ -457,11 +457,13 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       error.textContent='Storage is unavailable. Keep this editor open to copy your entry.';error.hidden=false;return;
     }
     dialog.close();render();
-    notify(deleting?(previous?.draft?'Journal draft discarded.':'Journal entry deleted.'):'Journal entry completed.',deleting&&previous?()=>{
+    const restore=deleting&&previous?()=>{
       const latest=loadJournal(storage);
       if(latest.some(item=>item.id===id)||!save([...latest,previous]))return false;
       render();return true;
-    }:null);
+    }:null;
+    if(restore)restore.details=[{title:previous.title||'Untitled journal entry',before:`${journalDate(previous.date)} · ${previous.draft?'Draft':'Completed entry'}`,after:previous.draft?'Draft discarded':'Entry deleted'}];
+    notify(deleting?(previous?.draft?'Journal draft discarded.':'Journal entry deleted.'):'Journal entry completed.',restore);
   });
   dialog.addEventListener('close',()=>{
     flushDraftCursor?.();

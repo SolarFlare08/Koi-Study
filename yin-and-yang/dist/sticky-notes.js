@@ -391,12 +391,14 @@ ${escape(note.body)}</textarea>
     render();
     if(action!=='delete'){cardFor(note.id).querySelector(`[data-note-action="${action}"]`).focus({preventScroll:true});return;}
     add.focus({preventScroll:true});
-    notify('Sticky note deleted.',latest=>{
+    const restore=latest=>{
       if(latest.stickyNotes.some(item=>item.id===note.id))return false;
       latest.stickyNotes.splice(index,0,note);
       if(note.id===scratchNoteId)latest.notes=note.body;
       return true;
-    });
+    };
+    restore.details=[{title:note.title||'Untitled sticky note',before:note.body.trim().slice(0,160)||'Empty sticky note',after:'Sticky note deleted'}];
+    notify('Sticky note deleted.',restore);
   });
   linkDialog.querySelector('[data-link-close]').addEventListener('click',()=>linkDialog.close());
   linkDialog.addEventListener('submit',event=>{

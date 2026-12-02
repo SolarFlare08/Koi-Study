@@ -1,5 +1,6 @@
 import {addTaskBlock,calendarBlocks,calendarTaskBlock,calendarEventOccurrences,calendarClockLabel,eventOccurrenceDay,shiftDay,timeLabel,timeValue} from './calendar.js';
 import {dayKey,taskOccursOn} from './state.js';
+import {undoSlot,withUndoDetails} from './task-undo.js';
 
 const midnight=day=>new Date(day+'T00:00:00');
 const minute=date=>date.getHours()*60+date.getMinutes();
@@ -61,9 +62,10 @@ function stamp(date,minutes){
   return dayKey(result)===day&&minute(result)===minutes%1440?+result:NaN;
 }
 
-function resizeChange(changes,undo){
+function resizeChange(changes,undo,source,start,minutes){
   undo.previewSchedule=undo;
-  return {changes,undo};
+  return {changes,undo:withUndoDetails(undo,[{title:source.event?.title||source.task.text,
+    before:undoSlot(source.date,source.start,source.end-source.start),after:undoSlot(source.date,start,minutes)}])};
 }
 
 export function resizedCalendarItem(state,source,{start,end}){
@@ -88,7 +90,7 @@ export function resizedCalendarItem(state,source,{start,end}){
       if(copy&&JSON.stringify(latest.calendarEvents.find(event=>event.id===copy.id))!==JSON.stringify(copy))return false;
       latest.calendarEvents=latest.calendarEvents.filter(event=>event.id!==copy?.id).map(event=>event.id===before.id?structuredClone(before):event);
       return true;
-    });
+    },source,start,minutes);
   }
   const before=source.task,task=structuredClone(before);
   if(source.blockId){
@@ -107,7 +109,7 @@ export function resizedCalendarItem(state,source,{start,end}){
     if(!current||keys.some(key=>JSON.stringify(current[key])!==JSON.stringify(task[key])))return false;
     for(const key of keys)current[key]=structuredClone(before[key]);
     return true;
-  });
+  },source,start,minutes);
 }
 
 export function installCalendarResize(grid,{canResize,getState,previewExtra,save,notify}){
