@@ -1,7 +1,7 @@
 export const releases = [
   {version:'6.2.20',date:'2026-12-02',title:'Read related releases together',changes:[
     'Version History groups patches by release series and shows their notes together, newest first.',
-    'Open a major release such as 6.x.x to read all of its series in one view.'
+    'Open a major release such as 6.x.x to read all of its series in one view. Collapse or expand its series in the index, which opens the current major by default.'
   ]},
   {version:'6.2.19',date:'2026-12-02',title:'A faster everyday workflow',changes:[
     'Calendar renders the blocks near the visible dates. Notes reuses existing cards and batches writes while you type.',
@@ -862,6 +862,7 @@ const releaseCount=count=>`${count} ${count===1?'release':'releases'}`;
 export function installVersionHistory(dialog){
   const [latest]=releases;
   const currentSeries=releaseSeries(latest.version);
+  const currentMajor=majorVersion(latest.version);
   const majors=[...new Set(releases.map(release=>majorVersion(release.version)))];
   const formatDate=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'UTC'});
   const date=value=>value?`<time datetime="${value}">${formatDate.format(new Date(value))}</time>`:'';
@@ -880,6 +881,7 @@ export function installVersionHistory(dialog){
   const search=dialog.querySelector('input'),filter=dialog.querySelector('select'),list=dialog.querySelector('nav');
   const notes=dialog.querySelector('.version-notes'),count=dialog.querySelector('.version-count');
   let selected=currentSeries,groups=new Map(),majorGroups=new Map();
+  const expandedMajors=new Set([currentMajor]);
 
   function patchList(entries,level=4){
     return `<ol class="version-release-list">${entries.map(release=>`<li class="version-release" data-release="${release.version}">
@@ -890,14 +892,25 @@ export function installVersionHistory(dialog){
     </li>`).join('')}</ol>`;
   }
   const buttonGroup=button=>button.dataset.series??button.dataset.major;
-  function show(group){
-    selected=group;
-    for(const button of list.querySelectorAll('button')){
-      const current=buttonGroup(button)===group;
-      button.tabIndex=current?0:-1;
+  const browseButtons=()=>[...list.querySelectorAll('[data-series],[data-major]')];
+  function syncIndex(){
+    for(const toggle of list.querySelectorAll('[data-major-toggle]')){
+      const id=toggle.dataset.majorToggle,expanded=expandedMajors.has(id);
+      toggle.setAttribute('aria-expanded',String(expanded));
+      toggle.setAttribute('aria-label',`${expanded?'Collapse':'Expand'} ${id}.x.x series`);
+      toggle.closest('.version-major-group').querySelector('.version-series-links').hidden=!expanded;
+    }
+    const active=expandedMajors.has(majorVersion(selected||''))?selected:majorVersion(selected||'');
+    for(const button of browseButtons()){
+      const value=buttonGroup(button),current=value===selected;
+      button.tabIndex=value===active?0:-1;
       if(current)button.setAttribute('aria-current','true');
       else button.removeAttribute('aria-current');
     }
+  }
+  function show(group){
+    selected=group;
+    syncIndex();
     const entries=groups.get(group),major=majorGroups.get(group);
     const heading=(label,total)=>`<h3 class="version-series-heading">${label} <small>${releaseCount(total)}</small></h3>`;
     notes.innerHTML=entries?heading(`${group}.x`,entries.length)+patchList(entries):major?
@@ -933,11 +946,14 @@ export function installVersionHistory(dialog){
     const navButton=(kind,id,label,total)=>`<button type="button" data-${kind}="${id}" aria-label="${label}, ${releaseCount(total)}">
       <span class="version-number">${label}</span><span class="version-series-count">${total}</span></button>`;
     list.innerHTML=[...majorGroups].map(([id,{series,total}])=>`<div class="version-major-group" role="group" aria-label="Version ${id}.x.x">
-      ${navButton('major',id,`${id}.x.x`,total)}<div class="version-series-links">${series.map(value=>navButton('series',value,`${value}.x`,groups.get(value).length)).join('')}</div></div>`).join('');
+      <div class="version-major-controls">${navButton('major',id,`${id}.x.x`,total)}<button type="button" data-major-toggle="${id}" aria-controls="version-series-${id}"><span aria-hidden="true">›</span></button></div>
+      <div class="version-series-links" id="version-series-${id}">${series.map(value=>navButton('series',value,`${value}.x`,groups.get(value).length)).join('')}</div></div>`).join('');
     list.scrollTop=0;list.scrollLeft=0;
     const requested=exactMajor||exactVersion&&releaseSeries(exactVersion)||selected;
-    show(groups.has(requested)||majorGroups.has(requested)?requested:groups.keys().next().value);
-    list.querySelector('[aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    const next=groups.has(requested)||majorGroups.has(requested)?requested:groups.keys().next().value;
+    if(next&&(query||filter.value))expandedMajors.add(majorVersion(next));
+    show(next);
+    list.querySelector('button[tabindex="0"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   const copyStatus=dialog.querySelector('.version-copy-status'),buildNumber=dialog.querySelector('.version-build-number');
   let copyStatusTimer;
@@ -957,16 +973,23 @@ export function installVersionHistory(dialog){
   };
   dialog.querySelector('.version-close').onclick=()=>dialog.close();
   dialog.querySelector('.version-latest').onclick=()=>{
+    expandedMajors.add(currentMajor);
     selected=currentSeries;search.value='';filter.value='';update();list.querySelector('[aria-current]')?.focus();
   };
   list.onclick=event=>{
+    const toggle=event.target.closest('[data-major-toggle]');
+    if(toggle){
+      const id=toggle.dataset.majorToggle;
+      if(!expandedMajors.delete(id))expandedMajors.add(id);
+      syncIndex();return;
+    }
     const button=event.target.closest('[data-series],[data-major]');
     if(button)show(buttonGroup(button));
   };
   list.addEventListener('keydown',event=>{
     const directions={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1};
     if(!(event.key in directions)&&!['Home','End'].includes(event.key))return;
-    const buttons=[...list.querySelectorAll('button')],index=buttons.indexOf(event.target);
+    const buttons=browseButtons().filter(button=>!button.closest('[hidden]')),index=buttons.indexOf(event.target);
     if(index<0)return;
     event.preventDefault();
     const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,index+directions[event.key]));
@@ -979,5 +1002,8 @@ export function installVersionHistory(dialog){
   search.addEventListener('input',update);
   filter.addEventListener('change',()=>{if(filter.value)selected=filter.value;update();});
   update();
-  return ()=>{if(!dialog.open)dialog.showModal();};
+  return ()=>{
+    if(dialog.open)return;
+    expandedMajors.add(currentMajor);syncIndex();dialog.showModal();
+  };
 }

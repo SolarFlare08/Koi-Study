@@ -154,6 +154,7 @@ export const helpTopics = [
       'Choose `Copy version number` next to the heading to copy the current app version, even while browsing an older release.',
       'If clipboard access is blocked, Version History selects the number for you. Press Ctrl+C (Command+C on Mac) to copy it.',
       'Select a major release such as `6.x.x` to see all of its series together. Select a series such as `6.2.x` to read just its patches, newest first. Use arrow keys in the version list to switch groups. Search by feature or exact version number, or narrow the list with the version filter.',
+      'Use the arrow beside a major release to collapse or expand its series in the index. The current major opens automatically when you open Version History.',
       'Choose `Latest release` to clear the filters and return to the current series. Version 1.0.0 keeps its notes grouped by date.'],
     tip:'Patch versions cover fixes and documentation, minor versions add compatible features, and major versions mark intentionally incompatible changes.',
     action:'versions', actionLabel:'Open version history', related:['workspaces','backup']
