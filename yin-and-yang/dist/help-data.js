@@ -7,10 +7,11 @@ export const helpTopics = [
       'When a session ends while you’re away, a note below the timer in Garden shows its finish time and the current phase. Select the note to open the recorded session or use Dismiss timer update to remove it. Delayed completions appear quietly when you return.'],
     related:['timer','block-focus','windows-app']},
   {id:'garden-home',group:'Start here',title:'Find your place in Garden',summary:'See your timer, current task, and what’s next on the calendar.',steps:[
-    'Use the countdown and timer controls at the center. Use Current task just below them to choose what you’re working on.',
-    'Up next shows the next timed Calendar commitment when one is scheduled. For commitments within an hour, it shows how many minutes you have.',
+    'The Garden brief below the timer shows Current task, Up next, and Fits before next. Choose Current task to change what you’re working on, or use its Start, Pause, or Resume button.',
+    'Up next shows the next timed Calendar commitment. Choose Open to jump to its block. Within an hour, the brief counts down the minutes to its start.',
+    'Fits before next suggests a ready task whose full estimate fits before today’s next commitment, with prep time and any required timer break allowed for. Use Start to begin it, or Find by time to choose your own window when no task fits.',
     'Choose Pick up here below the current task to see the last handoff and pinned reference together. Close it with Escape or its close button.'
-  ],related:['timer','resume','focus-reference']},
+  ],related:['timer','resume','focus-reference','before-class']},
   {id:'calendar-timeline',group:'Calendar',title:'Read short blocks, overlaps, and buffers',summary:'Use the timeline labels and the legend below the grid.',steps:[
     'In Calendar’s Day, 3 days, or Week view, short blocks show the title on one line. The shortest blocks appear as narrow time marks. Hover or Tab to either one to see its full title and time.',
     'In Planned view, a corner mark means the block shares time with another visible block. Stripes along the day’s right edge indicate travel, setup, or recovery time saved under Planning buffers.',

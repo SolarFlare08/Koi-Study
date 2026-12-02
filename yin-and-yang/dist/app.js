@@ -2163,9 +2163,11 @@ function renderNextCommitment(clock){
   const minute=Math.floor(+clock/60000),block=state.timer.block;
   if(commitmentPreview?.state!==state||commitmentPreview.minute!==minute||
     commitmentPreview.block!==block||commitmentPreview.next?.start<=clock){
-    commitmentPreview={state,minute,block,next:nextGardenCommitment(clock)};
+    const next=nextGardenCommitment(clock,gardenTasks());
+    commitmentPreview={state,minute,block,next,window:briefFocusWindow(next,clock)};
   }
-  const {next}=commitmentPreview;
+  const {next,window}=commitmentPreview;
+  renderBriefFit(window,clock);
   label.hidden=!next;
   if(!next)return;
   const start=new Date(next.start),minutes=Math.ceil((start-clock)/60000);
@@ -2175,6 +2177,56 @@ function renderNextCommitment(clock){
   if(title.textContent!==next.title){title.textContent=next.title;title.title=next.title;}
   if(time.textContent!==relative)time.textContent=relative;
   time.title=when;
+  $('#brief-open-calendar').setAttribute('aria-label',`Open ${next.title} on Calendar`);
+}
+function briefFocusWindow(next,now){
+  const events=visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars);
+  const eventWindow=calendarFocusWindow(events,0,now);
+  if(eventWindow?.ongoing)return {ongoing:true};
+  if(!next||dayKey(new Date(next.start))!==dayKey(now))return {until:null};
+  const buffer=Math.max(state.settings.classBuffer??5,next.event?.bufferBefore||0);
+  return {until:next.start,buffer,nextTaskId:next.taskId};
+}
+function briefAvailableMinutes(window,now){
+  return window.until?Math.max(0,Math.floor((window.until-now)/60000)-window.buffer):null;
+}
+function briefBestFit(window,now){
+  const minutes=briefAvailableMinutes(window,now);
+  if(!minutes)return null;
+  const queue=gardenFocusQueue(now).filter(task=>{
+    const fit=taskTimeFit(task,minutes,true);
+    return task.id!==window.nextTaskId&&fit&&!fit.partial;
+  });
+  const task=focusWindowTasks(queue,minutes)[0];
+  return task?{task,...taskTimeFit(task,minutes,true)}:null;
+}
+function renderBriefFit(window,clock){
+  const fit=briefBestFit(window,clock);
+  const minutes=briefAvailableMinutes(window,clock);
+  const button=$('#brief-start-fit');
+  const title=fit?.task.text||(window.ongoing?'Calendar event in progress':minutes===null?'No timed commitment later today':
+    minutes===0?'Preparation time has started':'No estimated task fits');
+  const detail=minutes>0?`${fit?`${minutesLabel(fit.minutes)} of work · `:''}${minutesLabel(minutes)} available`:'';
+  const copy=$('.brief-fit-copy');
+  const values=[['[data-brief-fit-title]',title],['[data-brief-fit-detail]',detail]];
+  for(const [selector,text] of values){
+    const element=copy.querySelector(selector);
+    if(element.textContent!==text)element.textContent=text;
+    element.hidden=!text;
+  }
+  if(button.dataset.task!==String(fit?.task.id||''))button.dataset.task=fit?.task.id||'';
+  const action=fit?'Start':'Find by time';
+  if(button.textContent!==action)button.textContent=action;
+  button.disabled=Boolean(fit&&classFitLocked());
+  button.title=button.disabled?'Finish or reset the current timer to start another task':fit?`Start focus on ${fit.task.text}`:'Choose your own focus window';
+  button.setAttribute('aria-label',fit?`Start focus on ${fit.task.text}`:'Find a task by time');
+}
+function renderBriefCurrentAction(task){
+  const button=$('#brief-current-action'),t=state.timer;
+  button.hidden=!task||Boolean(t.mistakeId)||t.status==='overtime'||t.mode==='break'&&Boolean(t.id||t.block||t.sequence);
+  const label=t.status==='running'?'Pause':t.status==='paused'?'Resume':'Start';
+  if(button.textContent!==label)button.textContent=label;
+  if(task)button.setAttribute('aria-label',`${label} focus on ${task.text}`);
 }
 function pickupTask(task=focusedTask()){
   if(task)return task;
@@ -2306,6 +2358,7 @@ function render(){
   currentTaskButton.title=task?task.text:'Choose a task';
   finishTaskButton.hidden=!task||t.mode!=='focus'||Boolean(t.mistakeId);
   currentTaskButton.disabled=Boolean(t.mistakeId);
+  renderBriefCurrentAction(task);
   renderSessionExtras(t);
   $('#focus-stuck').hidden=t.mode!=='focus';
   $('#stuck-now').hidden=t.mode!=='focus'||!t.id;
@@ -2618,6 +2671,31 @@ $('#break-ideas').onclick=()=>{
 $('#review-focus').onclick=()=>openPanel('focus-review',$('#review-focus'));
 $('#fit-task').onclick=()=>openPanel('fit-task',$('#fit-task'));
 $('#fit-before-class').onclick=()=>openPanel('fit-before-class',$('#fit-before-class'));
+$('#brief-current-action').onclick=()=>{
+  checkCompletion();
+  const clock=new Date(),task=focusedTask(clock);
+  if(!task||state.timer.mistakeId||state.timer.status==='overtime')return;
+  if(state.timer.mode==='focus')timerButton.click();
+  else if(!classFitLocked())startFittedFocus(task,taskFocusMinutes(task,+clock),clock);
+};
+$('#brief-open-calendar').onclick=()=>{
+  const next=commitmentPreview?.next;
+  if(!next)return;
+  showScheduledBlock(next.event?{eventId:next.event.id,date:eventOccurrenceDay(next.event)}:
+    {taskId:next.taskId,blockId:next.blockId,date:next.occurrence});
+};
+$('#brief-start-fit').onclick=()=>{
+  const button=$('#brief-start-fit'),id=button.dataset.task;
+  if(!id){openPanel('fit-task',button);return;}
+  checkCompletion();
+  if(classFitLocked())return;
+  const clock=new Date(),next=nextGardenCommitment(clock,gardenTasks());
+  const fit=briefBestFit(briefFocusWindow(next,clock),clock);
+  if(fit?.task.id!==id){
+    commitmentPreview=null;render();toast('The available time changed. Review the Garden brief again.');return;
+  }
+  startFittedFocus(fit.task,fit.minutes,clock);
+};
 let editingPause;
 $('#focus-pause-note').onclick=()=>{
   editingPause=currentFocusPause(state.timer);
@@ -3973,10 +4051,13 @@ function startClassFitTask(id,buffer){
   const slot=calendarFocusWindow(state.calendarEvents,buffer,now);
   const task=slot&&!slot.ongoing&&focusWindowTasks(gardenFocusQueue(now),slot.minutes).find(item=>item.id===id);
   if(!task){updateClassFitResults();toast('The available time changed. Pick a task that still fits.');return;}
+  startFittedFocus(task,taskTimeFit(task,slot.minutes,true).minutes,now,buffer);
+}
+function startFittedFocus(task,minutes,now,buffer){
   const {activeTask,activeTaskDay,activeBundle,timer}=state,oldBuffer=state.settings.classBuffer;
   state.activeTask=task.id;state.activeTaskDay=dayKey(now);pauseBundleForTask(task.id);
-  state.settings.classBuffer=buffer;
-  startTaskTiming(state,task.id,taskTimeFit(task,slot.minutes,true).minutes);
+  if(buffer!==undefined)state.settings.classBuffer=buffer;
+  if(!startTaskTiming(state,task.id,minutes))reset(state,'focus');
   toggleFocusTimer(task,+now);
   if(!persist()){
     Object.assign(state,{activeTask,activeTaskDay,activeBundle,timer});state.settings.classBuffer=oldBuffer;return;
@@ -5996,7 +6077,9 @@ function explainHiddenCalendarBlock(destination,name,filters,error=''){
 
 function showScheduledBlock(destination,reveal=false){
   const {eventId,taskId,blockId,date}=destination;
-  const event=eventId&&state.calendarEvents.find(item=>item.id===eventId);
+  const record=eventId&&state.calendarEvents.find(item=>item.id===eventId);
+  const event=record&&date&&eventOccurrenceDay(record)!==date?
+    calendarEventOccurrences([record],new Date(date+'T12:00:00')).find(item=>eventOccurrenceDay(item)===date):record;
   const task=taskId&&state.tasks.find(item=>item.id===taskId);
   const block=blockId&&task?.blocks?.find(item=>item.id===blockId);
   const day=event?eventOccurrenceDay(event):block?.date||(!blockId&&task?(task.repeat==='none'?task.date:date):'');

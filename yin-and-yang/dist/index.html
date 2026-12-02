@@ -57,13 +57,14 @@
       <div class="mode-tabs" aria-label="Timer mode"><button data-mode="focus" aria-pressed="true">Focus</button><button data-mode="break" aria-pressed="false">Rest</button></div>
       <div class="timer-actions"><button id="reset-timer" class="icon-button" title="Reset timer" aria-label="Reset timer"><span data-icon="reset"></span></button><button id="toggle-timer" class="start-button" aria-keyshortcuts="Space" aria-describedby="focus-wrap-preview" title="Start or pause (Space)"><span data-icon="play"></span><span>Begin focus</span></button><button id="skip-timer" class="icon-button" title="Skip session" aria-label="Skip session"><span data-icon="skip"></span></button></div>
       <p id="focus-wrap-preview" hidden></p>
-      <div class="garden-session-overview">
+      <section class="garden-session-overview" aria-label="Garden brief">
         <div class="sky-task">
           <button id="current-task" type="button" aria-haspopup="dialog" aria-expanded="false">
             <span data-icon="target" class="current-task-icon"></span>
             <span class="current-task-copy"><span class="current-task-label">Current task</span><span id="current-task-name">Choose a task</span></span>
             <span data-icon="down" class="current-task-chevron"></span>
           </button>
+          <button id="brief-current-action" class="brief-action" type="button" hidden>Start</button>
           <button id="finish-current-task" type="button" aria-label="Finish current task early" aria-haspopup="dialog" aria-expanded="false" title="Finish current task early" hidden>Finish</button>
           <button id="stuck-now" type="button" aria-haspopup="dialog" hidden>I’m stuck</button>
         </div>
@@ -75,6 +76,16 @@
           <span class="next-commitment-label">Up next</span>
           <strong data-commitment-title></strong>
           <span data-commitment-time></span>
+          <button id="brief-open-calendar" class="brief-action" type="button">Open</button>
+        </div>
+        <div class="brief-fit">
+          <span data-icon="spark" aria-hidden="true"></span>
+          <div class="brief-fit-copy">
+            <span data-brief-fit-label>Fits before next</span>
+            <strong data-brief-fit-title></strong>
+            <small data-brief-fit-detail></small>
+          </div>
+          <button id="brief-start-fit" class="brief-action" type="button">Find a task</button>
         </div>
         <div id="timer-recovery" hidden>
           <button id="open-recovered-session" type="button" aria-haspopup="dialog" title="View recorded session">
@@ -83,7 +94,7 @@
           </button>
           <button id="dismiss-timer-recovery" type="button" aria-label="Dismiss timer update"><span data-icon="close" aria-hidden="true"></span></button>
         </div>
-      </div>
+      </section>
       <p id="routine-phase" class="routine-phase-caption" aria-live="polite" hidden></p>
       <p id="routine-next-phase" class="routine-phase-caption" hidden></p>
       <button id="extend-running-block" class="resume-task" type="button" aria-haspopup="dialog" hidden>Extend block</button>

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.0',date:'2026-12-01',title:'A Garden brief for right now',changes:[
+    'See the current task, next Calendar commitment, and a task you can finish before it in one compact panel.',
+    'Start or resume focus, open the upcoming block, or start the suggested task directly from the brief.'
+  ]},
   {version:'6.1.24',date:'2026-11-30',title:'Find blocks hidden by Calendar filters',changes:[
     'Show on Calendar names the calendar and project filters hiding a block and offers Reveal block.',
     'Find an existing block using Show on Calendar from its task menu in Planner or Garden.'

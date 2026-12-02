@@ -24,6 +24,16 @@
 .garden-session-overview .current-task-copy { flex:1; }
 .garden-session-overview #current-task-name { font-weight:700; font-size:13px; }
 .garden-session-overview #finish-current-task, .garden-session-overview #stuck-now { flex:none; padding-inline:6px; }
+.garden-session-overview .brief-action {
+  flex:none; padding:4px 7px; border:1px solid var(--scene-line,var(--surface-line)); border-radius:6px;
+  color:var(--scene-ink); font-size:11px; font-weight:700; line-height:1.5;
+}
+.brief-action:hover:not(:disabled) { background:color-mix(in srgb,currentColor 10%,transparent); }
+.brief-fit { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:7px; padding:5px 9px; }
+.brief-fit>span svg { width:13px; height:13px; }
+.brief-fit-copy { min-width:0; display:grid; gap:2px; }
+.brief-fit-copy strong { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.brief-fit-copy :is(span,small) { font-size:10px; color:var(--scene-muted,var(--scene-ink)); }
 #focus-wrap-preview { order:3; }
 #pick-up-here {
   display:flex; align-items:center; gap:8px; justify-self:start; padding:5px 9px; min-height:28px;
@@ -32,7 +42,7 @@
 #pick-up-here:hover, #pick-up-here[aria-expanded=true] { background:color-mix(in srgb,currentColor 10%,transparent); }
 #pick-up-here svg, #next-calendar-commitment svg { width:13px; height:13px; }
 #next-calendar-commitment {
-  display:grid; grid-template-columns:auto auto minmax(0,1fr) auto; align-items:center; gap:7px;
+  display:grid; grid-template-columns:auto auto minmax(0,1fr) auto auto; align-items:center; gap:6px;
   padding:7px 9px 4px; margin-top:3px; border-top:1px solid var(--scene-line,var(--surface-line));
   color:var(--scene-muted,var(--scene-ink)); font-size:11px; font-variant-numeric:tabular-nums;
 }
