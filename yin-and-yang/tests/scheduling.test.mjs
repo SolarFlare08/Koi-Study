@@ -1,12 +1,33 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {applyCalendarReplan,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime} from '../dist/calendar.js';
-import {agendaConflicts,agendaGaps,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {agendaConflicts,agendaGaps,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('released time offers ready work and a useful part of tomorrow without moving pins or overlapping buffers',()=>{
+  const state=freshState(),tomorrow='2026-11-14',today='2026-11-13',now=date(13,13);
+  state.planningCooldown=5;
+  state.tasks=[
+    {id:'waiting',text:'Waiting',estimate:25,waitingFor:{subject:'Feedback'}},
+    {id:'ready',text:'Read chapter',estimate:20},
+    {id:'pinned',text:'Pinned quiz',date:tomorrow,time:'09:00',estimate:25,pinnedOccurrences:[tomorrow]},
+    {id:'booked',text:'Study',date:tomorrow,time:'10:00',estimate:60}
+  ];
+  state.calendarEvents=[event('Class',date(13,13,40),date(13,14))];
+  const opening={start:+date(13,13,10),end:+date(13,14)};
+  const {ready,tomorrow:move}=openingChoices(state,state.tasks,opening,now);
+  assert.deepEqual([ready.taskId,ready.date,ready.start,ready.minutes],['ready',today,790,20]);
+  assert.deepEqual([move.taskId,move.source.occurrence,move.start,move.minutes],['booked',tomorrow,790,25]);
+  state.tasks[3].pinnedOccurrences=[tomorrow];
+  assert.equal(openingChoices(state,state.tasks,opening,now).tomorrow,null);
+  state.dayCapacity={day:today,mode:'light'};
+  state.studyCapacity=30;
+  assert.equal(openingChoices(state,state.tasks,opening,now).ready,null);
+});
 
 test('cautious estimates use only free time around automatic and edited weekly blocks',()=>{
   const task={id:'report',text:'Report',estimate:30,cautiousEstimate:70,deadline:'2026-11-13'};

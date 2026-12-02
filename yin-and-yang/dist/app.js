@@ -50,7 +50,7 @@ import {installCommandPrompt} from './command-prompt.js';
 import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
-import {agendaConflicts,agendaGaps,canPlanDeadline,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,planDeadline,remainingDeadlineEstimate,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
+import {agendaConflicts,agendaGaps,canPlanDeadline,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
@@ -2340,6 +2340,7 @@ function render(){
 
   $('#wall-clock').dateTime=clock.toISOString();
   renderNextCommitment(clock);
+  renderOpeningReview(clock);
   if(!$('#duration-form').hidden)renderDurationFinish(clock);
   if(planner.checkReminders(clock))persist();
   const task=focusedTask(clock);
@@ -2945,11 +2946,20 @@ function stageTaskHandoff(task,handoff,sessionId){
 }
 function saveTaskHandoff(task,handoff,sessionId,end=false){
   const historyLength=state.history.length,restore=stageTaskHandoff(task,handoff,sessionId);
-  if(end){record(state,'completed',Date.now(),{early:true});reset(state,'break');}
+  const previousOpenings=state.calendarOpenings;
+  let release;
+  if(end){
+    const now=Date.now();
+    release=shortenEarlyStudyBlock(task,state.timer,now);
+    if(release)noteCalendarOpening(task.text,release.start,release.end,task.id);
+    record(state,'completed',now,{early:true});reset(state,'break');
+  }
   if(persist()){
     if(end)resumeTaskId=task.id;
     return true;
   }
+  Object.assign(task,release?.before);
+  state.calendarOpenings=previousOpenings;
   state.history.length=historyLength;restore();
   return false;
 }
@@ -5306,11 +5316,13 @@ function panelContent(id){
         ${stoppingPointField(task)}<p class="event-error" role="alert" hidden></p>
         <div class="panel-actions"><button type="submit" class="text-button" value="break">Take a break</button><button type="submit" class="panel-primary" value="focus">${inBundle&&(!nextStep||!nextStep.ready)?'Finish task':'Keep going'}</button></div>
         ${sessionId?`<button type="submit" class="text-button end-session-only" value="end">End session only</button>`:''}
+        ${sessionId&&shortenEarlyStudyBlock(task,state.timer,+date,false)?'<p class="panel-subtle">Ending this session releases the remaining time in its Calendar block.</p>':''}
       </form>`;
   }
   if(id==='event-editor')return calendarEventEditor();
   if(id==='calendar-list-editor')return calendarListEditor();
   if(id==='replan-today')return replanMarkup();
+  if(id==='schedule-opening')return scheduleOpeningMarkup();
   if(id==='plan-tomorrow')return planTomorrowMarkup();
   if(id==='plan-deadline')return deadlinePlannerMarkup();
   if(id==='build-week')return buildWeekMarkup();
@@ -5320,6 +5332,7 @@ function panelContent(id){
   if(id==='imported-event'){
     const event=state.calendarEvents.find(item=>item.id===lastAnchor?.dataset.calendarEvent);
     return event?`${header('IMPORTED CALENDAR',escape(event.title))}<p>${event.day?`All day · ${escape(event.day)}`:escape(new Date(event.start).toLocaleString())}${event.source?` · ${escape(event.source)}`:''}</p><p class="imported-description">${escape(event.description)}</p>
+      <button type="button" class="text-button" data-cancel-calendar-date>Skip this date</button>
       ${event.day?'':`<form id="event-buffer-form" data-event-id="${escape(event.id)}">${eventBufferFields(event)}
         <p class="event-error" role="alert" hidden></p><button class="panel-primary">Save buffers</button></form>`}`:header('CALENDAR','Event unavailable');
   }
@@ -5620,6 +5633,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
+  if(id==='schedule-opening')panel.classList.add('task-editor','event-editor');
   if(id==='progress')panel.classList.add('focus-today-panel');
   if(id==='day-recap')panel.classList.add('day-recap-panel');
   if(id==='garden-tools'){panel.classList.add('garden-tools-panel');filterGardenTools(panel);}
@@ -6474,21 +6488,158 @@ function skipCalendarDate(task,anchor){
   const day=event?anchor.dataset.eventDay:recurringTaskDate(task,anchor);
   if(!day)return;
   if(event&&!calendarEventOccurrences([event],new Date(day+'T00:00:00')).some(item=>eventOccurrenceDay(item)===day))return;
+  const previousOpenings=state.calendarOpenings;
   const undo=saveCalendarSkip(event||task,event?'calendarEvents':'tasks',day);
   if(!undo)return;
-  confirmChange(`Skipped ${shortScheduleDate(day)}.`,undo);
+  const message=event?.manual&&!repeats(event)?'Event canceled.':`Skipped ${shortScheduleDate(day)}.`;
+  if(activePanel==='imported-event'||activePanel==='event-editor')finishCalendarEdit();
+  confirmChange(message+(previousOpenings!==state.calendarOpenings?' Review opening is available.':''),undo);
   $('#planner-heading').focus({preventScroll:true});
 }
 
+function upcomingCalendarOpenings(now=Date.now()){
+  return state.calendarOpenings.filter(item=>item.end>+now).sort((a,b)=>a.start-b.start);
+}
+function noteCalendarOpening(title,start,end,taskId){
+  const now=Date.now();
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<=Math.max(start,now))return null;
+  const opening={id:crypto.randomUUID(),title,start:Math.max(start,now),end,...(taskId?{taskId}:{})};
+  state.calendarOpenings=[...upcomingCalendarOpenings(now),opening];
+  return opening;
+}
+function canceledEventOpening(record,day){
+  const occurrence=day&&calendarEventOccurrences([record],new Date(day+'T12:00:00'))
+    .find(item=>eventOccurrenceDay(item)===day);
+  return occurrence&&!occurrence.day?noteCalendarOpening(occurrence.title,occurrence.start,occurrence.end):null;
+}
+function openingUndo(undo,opening){
+  if(!undo||!opening)return undo;
+  const wrapped=latest=>{
+    if(!undo(latest))return false;
+    latest.calendarOpenings=latest.calendarOpenings.filter(item=>item.id!==opening.id);
+    return true;
+  };
+  if(undo.redo)wrapped.redo=latest=>{
+    if(!undo.redo(latest))return false;
+    if(opening.end>Date.now())latest.calendarOpenings=[...latest.calendarOpenings,opening];
+    return true;
+  };
+  if(undo.previewSchedule)wrapped.previewSchedule=wrapped;
+  return wrapped;
+}
+function earlyStudySlot(task,timer,now){
+  const block=timer.block||timer.calendarBlock;
+  const taskId=block?.taskId||timer.taskSnapshot?.id;
+  if(!timer.id||timer.mode!=='focus'||!block||taskId!==task.id)return null;
+  const slot=calendarTaskBlock(task,block.blockId,block.occurrence);
+  return slot&&+slot.end>now?{...slot,block}:null;
+}
+function shortenEarlyStudyBlock(task,timer,now,apply=true){
+  const slot=earlyStudySlot(task,timer,now);
+  if(!slot||slot.pinned||now<=+slot.start)return null;
+  const {block}=slot;
+  const minutes=Math.ceil((now-slot.start)/60000);
+  if(minutes>=slot.minutes)return null;
+  const changes=calendarBlockDurationChange(task,block.blockId,block.occurrence,minutes);
+  const adjusted=calendarTaskBlock({...task,...changes},block.blockId,block.occurrence);
+  if(!adjusted||+adjusted.end<now||+adjusted.end>=+slot.end)return null;
+  const before=Object.fromEntries(Object.keys(changes).map(key=>[key,task[key]]));
+  if(apply)Object.assign(task,changes);
+  return {before,start:+adjusted.end,end:+slot.end};
+}
+
+let selectedOpening='',openingReview;
+function renderOpeningReview(clock){
+  const openings=upcomingCalendarOpenings(clock),count=openings.length;
+  const label=count>1?`Review openings (${count})`:'Review opening';
+  for(const selector of ['#garden-opening-review','#calendar-opening-review']){
+    const button=$(selector);
+    button.hidden=!count;
+    if(button.textContent!==label)button.textContent=label;
+  }
+}
+function scheduleOpeningMarkup(){
+  const openings=upcomingCalendarOpenings();
+  const opening=openings.find(item=>item.id===selectedOpening)||openings[0];
+  selectedOpening=opening?.id||'';
+  if(!opening)return header('CALENDAR','No current openings')+'<p>The released time has passed.</p>';
+  openingReview=openingChoices(state,gardenTasks(),opening);
+  const range=`${extensionTime(opening.start)} to ${extensionTime(opening.end)}`;
+  const choice=(kind,title,missing)=>{
+    const plan=openingReview[kind];
+    if(!plan)return `<section><h3>${title}</h3><p>${missing}</p></section>`;
+    const from=plan.source&&new Date(plan.source.start);
+    const detail=from?`Tomorrow at ${timeLabel(from.getHours()*60+from.getMinutes())} · ${minutesLabel(plan.source.minutes)} booked`:
+      plan.partial?'A useful first session':'Fits the remaining estimate';
+    return `<section><h3>${title}</h3><p><strong>${escape(plan.title)}</strong> · ${escape(detail)}</p>
+      <p>${shortScheduleDate(plan.date)} · ${timeLabel(plan.start)}–${timeLabel(plan.start+plan.minutes)}${plan.source?` · ${minutesLabel(plan.minutes)} less tomorrow`:''}</p>
+      <button class="panel-primary" type="button" data-opening-choice="${kind}">${kind==='ready'?'Schedule this task':'Pull this work forward'}</button></section>`;
+  };
+  return `${header('CALENDAR','Use an opening')}
+    ${openings.length>1?`<label class="field-label" for="opening-picker">Released time</label><select id="opening-picker">
+      ${openings.map(item=>`<option value="${escape(item.id)}" ${item===opening?'selected':''}>${escape(item.title)} · ${escape(extensionTime(item.start))}</option>`).join('')}</select>`:''}
+    <p><strong>${escape(opening.title)}</strong> · ${escape(range)}</p>
+    <div class="opening-options">${choice('ready','Pull a ready task forward','No unbooked ready task fits the available time.')}
+      ${choice('tomorrow','Lighten tomorrow','No movable study block from tomorrow fits this opening.')}</div>
+    <div class="panel-actions"><button type="button" class="text-button" data-opening-choice="free">Keep time free</button></div>`;
+}
+function applyOpeningChoice(choice){
+  const opening=upcomingCalendarOpenings().find(item=>item.id===selectedOpening);
+  if(!opening){refreshPanel();return;}
+  const previousOpenings=state.calendarOpenings;
+  const withoutOpening=previousOpenings.filter(item=>item.id!==opening.id);
+  if(choice==='free'){
+    state.calendarOpenings=withoutOpening;
+    if(!persist()){state.calendarOpenings=previousOpenings;return;}
+    finishCalendarEdit();confirmChange('Time kept free.');return;
+  }
+  const plan=openingChoices(state,gardenTasks(),opening)[choice];
+  if(!plan||JSON.stringify(plan)!==JSON.stringify(openingReview?.[choice])){
+    refreshPanel();announce('The calendar changed. Review the updated opening.');return;
+  }
+  const task=state.tasks.find(item=>item.id===plan.taskId);
+  if(!task)return;
+  const {source,date,start,minutes}=plan;
+  const capture=captureTaskChange(task,['date','time','blocks','occurrenceTimes','occurrenceMinutes']);
+  let blockId;
+  if(source&&minutes===source.minutes){
+    moveTimedTaskBlock(task,source.occurrence,source.blockId,date,[{to:start,minutes}]);
+    blockId=source.blockId||(repeats(task)?task.blocks.at(-1).id:null);
+  }else{
+    if(source)Object.assign(task,calendarBlockDurationChange(task,source.blockId,source.occurrence,source.minutes-minutes));
+    const block=addTaskBlock(task,date,timeValue(start),minutes);
+    if(repeats(task))block.taskDay=source?.taskDay||plan.taskDay;
+    blockId=block.id;
+  }
+  const undo=capture();
+  state.calendarOpenings=withoutOpening;
+  if(!persist()){undo?.(state);state.calendarOpenings=previousOpenings;return;}
+  finishCalendarEdit();
+  const restore=latest=>{
+    if(!undo?.(latest))return false;
+    if(opening.end>Date.now()&&!latest.calendarOpenings.some(item=>item.id===opening.id))latest.calendarOpenings.push(opening);
+    return true;
+  };
+  restore.previewSchedule=restore;
+  confirmChange(source?`Moved ${minutesLabel(minutes)} of ${task.text} from tomorrow.`:`Scheduled ${task.text} in the opening.`,
+    restore,`Used opening for ${task.text}`,{taskId:task.id,blockId,date});
+}
+for(const selector of ['#garden-opening-review','#calendar-opening-review']){
+  const button=$(selector);
+  button.onclick=()=>openPanel('schedule-opening',button);
+}
+
 function saveCalendarSkip(record,collection,day){
-  const imported=collection==='calendarEvents'&&!record.manual;
-  const field=imported?'skippedOccurrence':'excludedDays',previous=record[field];
+  const event=collection==='calendarEvents';
+  const singleEvent=event&&(!record.manual||!repeats(record));
+  const field=singleEvent?'skippedOccurrence':'excludedDays',previous=record[field],previousOpenings=state.calendarOpenings;
+  const opening=event?canceledEventOpening(record,day):null;
   const mark=(latest,skip)=>{
     const current=latest[collection].find(item=>item.id===record.id);
     if(!current)return false;
-    const excluded=imported?current.skippedOccurrence===true:Boolean(current.excludedDays?.includes(day));
+    const excluded=singleEvent?current.skippedOccurrence===true:Boolean(current.excludedDays?.includes(day));
     if(excluded===skip)return false;
-    if(imported){
+    if(singleEvent){
       if(skip)current.skippedOccurrence=true;
       else delete current.skippedOccurrence;
     }else current.excludedDays=skip?[...(current.excludedDays||[]),day]:current.excludedDays.filter(date=>date!==day);
@@ -6496,14 +6647,15 @@ function saveCalendarSkip(record,collection,day){
   };
   const undo=latest=>mark(latest,false);
   undo.redo=latest=>mark(latest,true);
-  if(!undo.redo(state))return null;
+  if(!undo.redo(state)){state.calendarOpenings=previousOpenings;return null;}
   if(!persist()){
     if(previous===undefined)delete record[field];
     else record[field]=previous;
+    state.calendarOpenings=previousOpenings;
     return null;
   }
   refreshTasks();
-  return undo;
+  return openingUndo(undo,opening);
 }
 function closeTaskMenu(restore=true){
   if(taskMenu.hidden)return;
@@ -6590,6 +6742,8 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   }
   const restoreHandoff=stageStoppingPoint({task,location,sessionId});
   const undo=taskStatus(task,occurrence)!=='done'?recordTaskCompletion(state,task,true,occurrence,now):null;
+  const previousOpenings=state.calendarOpenings, released=undo&&earlyStudySlot(task,priorTimer,now);
+  const opening=released&&noteCalendarOpening(task.text,+released.start,+released.end,task.id);
   if(priorTimer.mode==='focus')record(state,'completed',now,{early:true});
   state.activeTask=null;
   if(mode==='break')taskFinishBreak(state,minutes);else reset(state,'focus');
@@ -6601,6 +6755,7 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   if(!persist()){
     undo?.(state);
     state.timer=priorTimer;state.activeTask=priorSelection;state.history.length=priorHistoryLength;
+    state.calendarOpenings=previousOpenings;
     restoreHandoff?.();
     return 'Could not save the task completion on this device.';
   }
@@ -6611,9 +6766,10 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   if(workspace==='focus')timerButton.focus({preventScroll:true});
   const activity=state.timer.mode==='break'?'Break started.':state.timer.status==='running'?'Focus started.':
     activeBundleStatus()?.next?'Bundle is waiting on the next task.':finishedBundle?'Bundle complete.':'No ready tasks left.';
-  const message=`Task finished. ${activity}${next?` Up next: ${next.text}.`:''}`;
-  if(fromPrompt)rememberPromptEdit(message,`completing ${task.text}`,undo);
-  else confirmChange(message,undo,`Completed ${task.text}`);
+  const message=`Task finished. ${activity}${next?` Up next: ${next.text}.`:''}${opening?' Review opening is available.':''}`;
+  const restore=openingUndo(undo,opening);
+  if(fromPrompt)rememberPromptEdit(message,`completing ${task.text}`,restore);
+  else confirmChange(message,restore,`Completed ${task.text}`);
   return message;
 }
 
@@ -6701,10 +6857,10 @@ for(const surface of [taskSidebar,calendarPanel]){
     const calendarItem=event.target.closest('[data-calendar-event][data-event-day]');
     if(calendarItem){
       const item=state.calendarEvents.find(e=>e.id===calendarItem.dataset.calendarEvent);
-      if(item&&((item.manual&&item.repeat&&item.repeat!=='none')||item.source)){
+      if(item&&(item.manual||item.source)){
         event.preventDefault();closeTaskMenu(false);menuAnchor=calendarItem;
         const keyboard=event.clientX===0&&event.clientY===0;
-        showTaskMenu([['skip-date','Skip this date']],calendarItem,keyboard?undefined:event.clientX,keyboard?undefined:event.clientY);
+        showTaskMenu([['skip-date',item.manual&&!repeats(item)?'Cancel this event':'Skip this date']],calendarItem,keyboard?undefined:event.clientX,keyboard?undefined:event.clientY);
       }
       return;
     }
@@ -8120,7 +8276,10 @@ function calendarEventEditor(){
       <details class="event-advanced" data-event-planning ${type==='task'?'hidden':''}><summary>Planning options</summary>${eventBufferFields(event,allDay)}${flexibilityFields(event?.flexibility)}</details>
       <p class="event-error" role="alert" hidden></p>
       ${following?'<div class="series-preview" data-series-preview aria-live="polite"></div>':''}
-      <div class="panel-actions">${event&&!occurrenceOnly&&!following?`<button type="button" class="text-button event-delete" id="delete-calendar-event">${repeats(event)?'Delete series':'Delete event'}</button>`:''}<button class="panel-primary" data-save-calendar-entry>${following?'Save this and following':`Save ${type}`}</button></div>
+      <div class="panel-actions">
+        ${event&&!following&&lastAnchor?.dataset.eventDay?`<button type="button" class="text-button" data-cancel-calendar-date>${repeats(event)?'Cancel this date':'Cancel this event'}</button>`:''}
+        ${event&&!occurrenceOnly&&!following?`<button type="button" class="text-button event-delete" id="delete-calendar-event">${repeats(event)?'Delete series':'Delete event'}</button>`:''}
+        <button class="panel-primary" data-save-calendar-entry>${following?'Save this and following':`Save ${type}`}</button></div>
     </form>`;
 }
 function syncCalendarEntry(form){
@@ -8855,6 +9014,10 @@ root.addEventListener('click',e=>{
     persist();
   }
   const btn=e.target.closest('button');if(!btn)return;
+  if(btn.dataset.openingChoice&&activePanel==='schedule-opening'){applyOpeningChoice(btn.dataset.openingChoice);return;}
+  if(btn.hasAttribute('data-cancel-calendar-date')&&lastAnchor?.dataset.calendarEvent){
+    skipCalendarDate(null,lastAnchor);return;
+  }
   if(btn.id==='open-reading-shelf'){
     $('#workspace-tabs [data-workspace="reading"]').click();
     return;
@@ -8882,13 +9045,15 @@ root.addEventListener('click',e=>{
     const id=btn.form.dataset.eventId, prior=state.calendarEvents;
     const event=prior.find(item=>item.id===id&&item.manual);
     if(!event)return;
+    const previousOpenings=state.calendarOpenings;
+    const opening=canceledEventOpening(event,lastAnchor?.dataset.eventDay||eventOccurrenceDay(event));
     state.calendarEvents=prior.filter(item=>item!==event);
-    if(!persist()){state.calendarEvents=prior;return;}
+    if(!persist()){state.calendarEvents=prior;state.calendarOpenings=previousOpenings;return;}
     finishCalendarEdit();
-    confirmChange('Event deleted.',latest=>{
+    confirmChange(opening?'Event deleted. Review opening is available.':'Event deleted.',openingUndo(latest=>{
       if(latest.calendarEvents.some(item=>item.id===id))return false;
       latest.calendarEvents.push(event);return true;
-    },`Deleted event ${event.title}`);
+    },opening),`Deleted event ${event.title}`);
     return;
   }
   if(btn.id==='focus-task-add'||btn.id==='focus-task-edit'){
@@ -9169,6 +9334,10 @@ root.addEventListener('pointerup',event=>endFocusQueueDrag(event,true));
 root.addEventListener('pointercancel',event=>endFocusQueueDrag(event,false));
 root.addEventListener('lostpointercapture',event=>endFocusQueueDrag(event,false));
 root.addEventListener('change',event=>{
+  if(event.target.id==='opening-picker'){
+    selectedOpening=event.target.value;
+    refreshPanel();$('#opening-picker')?.focus();return;
+  }
   if(event.target.id==='postcard-weekly'){
     $('#postcard-highlight-label').hidden=!event.target.checked;
     if(event.target.checked){

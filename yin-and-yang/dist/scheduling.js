@@ -1,8 +1,9 @@
-import {allDayEvents, calendarBlocks, calendarFocusKey, calendarTaskBlock, openFocusBlock, planningEventRanges, shiftDay, timeMinutes, timeValue, withCooldown} from './calendar.js';
-import {dayKey, taskPriority, taskStatus, unfinishedPrerequisites} from './state.js';
+import {allDayEvents, calendarBlocks, calendarFocusKey, calendarTaskBlock, focusTaskHolds, focusTaskQueue, openFocusBlock, planningEventRanges, shiftDay, taskTimeFit, timeMinutes, timeValue, withCooldown} from './calendar.js';
+import {dayKey, taskOccursOn, taskPriority, taskStatus, unfinishedPrerequisites} from './state.js';
 import {unavailableRanges} from './availability.js';
 import {replaySessions} from './focus-replay.js';
 import {validCautiousEstimate} from './project-planning.js';
+import {reviewDayCapacity} from './day-capacity.js';
 
 const dayMinutes = 24 * 60;
 const minuteMs = 60_000;
@@ -105,6 +106,68 @@ export function nextGapForBlock(tasks,events,availability,source,minutes,now,cut
     }
   }
   return null;
+}
+
+export function openingChoices(state,tasks,opening,now=new Date()){
+  const running=state.timer.status==='running'?state.timer.endAt:0;
+  const from=Math.max(opening.start,+now,running||0),until=opening.end;
+  if(from>=until)return {ready:null,tomorrow:null};
+  const tomorrow=shiftDay(now,1),tomorrowKey=dayKey(tomorrow),today=dayKey(now);
+  const first=new Date(from),cutoff=timeMinutes(state.replanCutoff),byId=new Map(state.tasks.map(task=>[task.id,task]));
+  const queue=focusTaskQueue(tasks,now,[],byId);
+  const upcoming=calendarBlocks(tasks,tomorrow).filter(block=>!block.continues&&openFocusBlock(block))
+    .map(block=>({...block,slot:calendarTaskBlock(block.task,block.blockId,block.occurrence)}));
+  const active=state.timer.block||state.timer.calendarBlock;
+  const activeTask=state.timer.block?.taskId||state.timer.taskSnapshot?.id;
+  let ready=null,reduce=null;
+  for(let offset=0;offset<7;offset++){
+    const date=shiftDay(first,offset),key=dayKey(date);
+    if(+date>=until||ready&&(reduce||key>=tomorrowKey))break;
+    const next=shiftDay(date,1);
+    const start=key===dayKey(first)?Math.ceil(minuteOfDay(first)):0;
+    const end=Math.min(cutoff,until>=+next?1440:Math.floor(minuteOfDay(new Date(until))));
+    if(end<=start)continue;
+    const gaps=agendaGaps(tasks,state.calendarEvents,state.availability,date,end,state.planningCooldown,start);
+    if(!gaps.length)continue;
+    const elapsed=key===today?Math.ceil(minuteOfDay(now)):0;
+    const booked=calendarBlocks(tasks,date).filter(openFocusBlock)
+      .reduce((sum,block)=>sum+Math.max(0,block.end-Math.max(block.start,elapsed)),0);
+    const budget=key===today?reviewDayCapacity(state,tasks,now).remaining:state.studyCapacity;
+    const remaining=Math.max(0,budget-booked);
+    if(!remaining)continue;
+    if(!ready)for(const task of queue){
+      if(task.id===opening.taskId||task.id===activeTask&&state.timer.id)continue;
+      const recurring=task.repeat&&task.repeat!=='none';
+      if(recurring&&(!taskOccursOn(task,date)||taskStatus(task,date)==='done'))continue;
+      const time=taskTimeBudget(task,state.history,now,recurring?key:null);
+      if(time.bookedMs||!time.remainingMs)continue;
+      for(const gap of gaps){
+        const fit=taskTimeFit({...task,estimate:Math.ceil(time.remainingMs/minuteMs)},Math.min(remaining,gap.end-gap.start));
+        if(fit){ready={taskId:task.id,title:task.text,date:key,start:gap.start,minutes:fit.minutes,
+          partial:fit.partial,taskDay:recurring?key:null};break;}
+      }
+      if(ready)break;
+    }
+    if(!reduce&&key<tomorrowKey)for(const {task,slot,blockId,occurrence} of upcoming){
+      const id=blockId||null, pin=state.tomorrowPlan;
+      if(!slot||slot.pinned||slot.flexibility?.mode==='fixed'||focusTaskHolds(task,key,byId).length||
+        task.deadline&&key>task.deadline||
+        pin?.taskId===task.id&&pin.day===tomorrowKey&&pin.blockId===id||
+        state.timer.id&&activeTask===task.id&&active?.occurrence===occurrence&&(active.blockId||null)===id)continue;
+      for(const gap of gaps){
+        const start=Math.max(gap.start,slot.flexibility?.earliest?timeMinutes(slot.flexibility.earliest):0);
+        const end=Math.min(gap.end,slot.flexibility?.latest?timeMinutes(slot.flexibility.latest):1440);
+        const room=Math.min(remaining,end-start);
+        const minutes=room>=slot.minutes?slot.minutes:Math.min(room,slot.minutes-5);
+        if(minutes<=0||minutes<slot.minutes&&minutes<(task.minimumUsefulMinutes||15))continue;
+        reduce={taskId:task.id,title:task.text,date:key,start,minutes,
+          source:{blockId:id,occurrence,taskDay:slot.taskDay,minutes:slot.minutes,start:+slot.start}};
+        break;
+      }
+      if(reduce)break;
+    }
+  }
+  return {ready,tomorrow:reduce};
 }
 export function agendaConflicts(tasks,events,date){
   const from=+shiftDay(date,0),to=+shiftDay(date,1);

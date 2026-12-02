@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.9',date:'2026-12-01',title:'Make use of time that opens up',changes:[
+    'Review released time after a timed event is canceled or a scheduled study session ends early.',
+    'Keep the time free, book a ready task, or pull work forward and reduce tomorrow’s booked time.'
+  ]},
   {version:'6.2.8',date:'2026-12-01',title:'Review recurring edits before saving',changes:[
     'Choose This and following when editing a repeating event or timed task block.',
     'Compare the next few dates and see how earlier occurrences and saved exceptions are handled before you save.'

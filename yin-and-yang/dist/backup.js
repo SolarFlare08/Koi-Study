@@ -189,6 +189,7 @@ export function planBackupRestore(storage,current,incoming,sections){
     }
     stateList(apply,'calendars','Calendars');stateList(apply,'hiddenCalendars','Hidden calendars',id=>id);
     stateList(apply,'calendarEvents','Events');stateList(apply,'calendarDayTemplates','Day templates');stateList(apply,'availability','Availability rules');
+    stateList(apply,'calendarOpenings','Calendar openings');
   });
   section('notes','Notes','Sticky notes and captured thoughts.',apply=>{
     stateList(apply,'stickyNotes','Sticky notes');stateList(apply,'captureArchive','Archived thoughts',item=>item.key);
