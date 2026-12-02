@@ -63,6 +63,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
   let projectOverviewMarkup='';
   let reminderMinute=-1;
   const layouts=new Map(), collapsed=new Set();
+  const quickDrafts=new Map();
   const report={mode:'activity',period:'all',project:'all',type:'task',metric:'ms',courseSort:'total'};
   const layoutKey=()=>`${view}:${selection}`;
   const defaultLayout=()=>['upcoming','project'].includes(view)?'board':'list';
@@ -82,7 +83,9 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
   }
 
   function setView(next,value='') {
-    view=next; selection=value; query=''; quick=null;
+    if(quick?.draft)quickDrafts.set(layoutKey(),quick);
+    else quickDrafts.delete(layoutKey());
+    view=next; selection=value; query=''; quick=quickDrafts.get(layoutKey())||null;
     selectLayout(layouts.get(layoutKey())||defaultLayout(),false);
     if (view==='today'||view==='upcoming') date=new Date();
     root.classList.remove('planner-sidebar-open');
@@ -91,7 +94,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
     content.scrollTop=0;
     render();
     if (view==='search') $('#planner-search')?.focus();
-    else $('#planner-heading').focus({preventScroll:true});
+    else if(!focusQuickDraft())$('#planner-heading').focus({preventScroll:true});
   }
 
   function projectFor(task) { return state().projects.find(project=>project.id===task.projectId); }
@@ -624,6 +627,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
     else if (layout==='list'&&view==='today') content.innerHTML=todayMarkup(tasks);
     else content.innerHTML=boardMarkup(tasks);
     updateTaskCaptureMatches(content.querySelector('[data-quick-form]'));
+    restoreQuickCursor();
     content.scrollLeft=left;
     content.scrollTop=top;
     content.querySelectorAll('.planner-column-body').forEach((column,index)=>{column.scrollTop=columns[index]||0;});
@@ -725,6 +729,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
   }
 
   function render() {
+    const refocus=document.activeElement===$('#planner-quick-name');
     const project=view==='project'?state().projects.find(item=>item.id===selection):null;
     const filter=view==='filter'?state().plannerFilters.find(item=>item.id===selection):null;
     if (view==='project'&&!project||view==='filter'&&!filter) { view='upcoming'; selection=''; selectLayout(defaultLayout(),false); }
@@ -813,9 +818,12 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
     content.hidden=calendar;
     $('#planner-quick-strip').hidden=quick?.key!=='top';
     $('#planner-quick-strip').innerHTML=quick?.key==='top'?quickForm('top',quick.defaults):'';
+    updateTaskCaptureMatches($('#planner-quick-strip [data-quick-form]'));
     if (calendar) calendarChanged(date,calendarLayouts[layout],enteringTimeline);
     else renderContent();
     if(standalone)calendarRail(calendar?calendarDate():date);
+    restoreQuickCursor();
+    if(refocus)$('#planner-quick-name')?.focus({preventScroll:true});
   }
 
   function open(destination,anchorDate,timeFocus=false) {
@@ -854,9 +862,24 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
   function add(button) {
     const key=timeLayout()||layout==='month'?'top':button?.dataset.key||'top';
     const defaults={date:button?.dataset.date||(view==='today'?dayKey():''),projectId:view==='project'?selection:'',sectionId:button?.dataset.section||''};
+    if(quick?.draft&&quick.key===key){focusQuickDraft();return;}
     quick={key,defaults,draft:''};
     render();
     $('#planner-quick-name')?.focus();
+  }
+  function restoreQuickCursor(){
+    const input=$('#planner-quick-name');
+    if(quick?.cursor&&input)input.setSelectionRange(...quick.cursor);
+  }
+  function rememberQuickCursor(input=$('#planner-quick-name')){
+    if(!quick||!input)return;
+    const {selectionStart,selectionEnd,selectionDirection}=input;
+    quick.cursor=[selectionStart,selectionEnd,selectionDirection];
+  }
+  function focusQuickDraft(){
+    const input=quick?.draft?$('#planner-quick-name'):null;
+    if(!input?.getClientRects().length)return false;
+    input.focus({preventScroll:true});restoreQuickCursor();return true;
   }
 
   function milestonesFor(project) {
@@ -1397,10 +1420,15 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
       syncSidebar(); return;
     }
     if ('plannerAdd' in data) return add(button);
-    if ('quickCancel' in data) { quick=null; return render(); }
+    if ('quickCancel' in data) {
+      const key=quick?.key;
+      quick=null;quickDrafts.delete(layoutKey());render();
+      (key&&root.querySelector(`[data-planner-add][data-key="${CSS.escape(key)}"]`)||$('#planner-heading')).focus({preventScroll:true});
+      return;
+    }
     if ('quickDetails' in data) {
       const defaults=quickTask(quick.draft,quick.defaults,state().projects)||{...quick.defaults,text:quick.draft};
-      quick=null; render(); return editTask(null,$('#planner-heading'),defaults);
+      quick=null;quickDrafts.delete(layoutKey());render();return editTask(null,$('#planner-heading'),defaults);
     }
     if(data.milestoneTask){
       const anchor=dialogAnchor?.isConnected?dialogAnchor:$('#planner-heading');
@@ -1449,7 +1477,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
     if(!reviewTaskCapture(form,event.submitter))return;
     state().tasks.push(task);
     if (!state().activeTask&&taskStatus(task)==='todo') state().activeTask=task.id;
-    quick.draft=''; commit(); $('#planner-quick-name')?.focus({preventScroll:true}); notify('Task added.');
+    quick.draft='';quick.cursor=null;quickDrafts.delete(layoutKey());commit();$('#planner-quick-name')?.focus({preventScroll:true});notify('Task added.');
   });
 
   root.addEventListener('input',event=>{
@@ -1457,6 +1485,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
     if (input.id==='planner-search') { query=input.value.trim(); renderContent(); }
     if (input.id==='planner-quick-name'&&quick) {
       quick.draft=input.value; input.setCustomValidity('');
+      rememberQuickCursor(input);
       const {preview,hint}=quickScheduling(), region=input.form.querySelector('.schedule-preview');
       region.hidden=!preview;
       const markup=preview?.markup||'';
@@ -1467,6 +1496,9 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
       updateTaskCaptureMatches(input.form);
     }
     if (input.closest('[data-manage-form]')) input.setCustomValidity?.('');
+  });
+  for(const type of ['select','keyup','focusout'])root.addEventListener(type,event=>{
+    if(event.target.id==='planner-quick-name')rememberQuickCursor(event.target);
   });
   root.addEventListener('change',event=>{
     const target=event.target;
@@ -1591,6 +1623,6 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
     calendarProject=value;
     render();
   }
-  return {open,render,calendarTasks,checkReminders,setCalendarLayout,setCalendarProject,jumpMonth,openProject:id=>setView('project',id),calendarAnchor:()=>date,
+  return {open,render,calendarTasks,checkReminders,setCalendarLayout,setCalendarProject,jumpMonth,focusQuickDraft,rememberQuickCursor,openProject:id=>setView('project',id),calendarAnchor:()=>date,
     refreshReporting:()=>{if (!root.hidden&&view==='reporting') renderContent();},calendarVisible:()=>!$('#planner-calendar-view').hidden};
 }

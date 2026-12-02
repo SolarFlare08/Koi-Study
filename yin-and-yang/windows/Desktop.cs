@@ -391,6 +391,81 @@ internal sealed class Desktop : Form
             }));
     }
 
+    private async Task VerifyEverydayWorkflow()
+    {
+        await view.ExecuteScriptAsync(@"(function(){
+            const backup=document.querySelector('#backup-dialog');if(backup.open)backup.close();
+            const state=JSON.parse(window.gardenDesktopSnapshot()).data.state;
+            const day=new Date();day.setHours(12,0,0,0);
+            state.calendarEvents=Array.from({length:1200},(_,i)=>{
+                const start=new Date(day);start.setDate(day.getDate()+Math.floor(i/12)-50);
+                start.setHours(8+i%12,0,0,0);
+                return {id:'workflow-event-'+i,title:'Calendar fixture '+i,manual:true,start:+start,end:+start+1800000};
+            });
+            state.stickyNotes=Array.from({length:240},(_,i)=>({id:'workflow-note-'+i,title:'Note '+i,body:'',
+                x:18+i%8*270,y:18+Math.floor(i/8)*160,width:252,height:150}));
+            localStorage.setItem('yin-and-yang.v1',JSON.stringify(state));
+            dispatchEvent(new StorageEvent('storage',{key:'yin-and-yang.v1'}));
+            document.querySelector('[data-workspace=calendar]').click();
+            document.querySelector('#calendar-scroll').focus();
+        })()");
+        await VerifyScript(@"document.querySelectorAll('.calendar-day .calendar-block').length>10 &&
+            document.querySelectorAll('.calendar-day .calendar-block').length<200", "Calendar rendered too many offscreen blocks or lost visible events.");
+        await view.ExecuteScriptAsync(@"window.workflowRange=document.querySelector('#calendar-range').textContent;
+            document.querySelector('#calendar-scroll').scrollLeft+=5*document.querySelector('.calendar-date').getBoundingClientRect().width;");
+        await VerifyScript(@"document.querySelector('#calendar-range').textContent!==window.workflowRange &&
+            document.querySelectorAll('.calendar-day .calendar-block').length<200", "Scrolling did not update the Calendar window.");
+        await VerifyKey("ArrowDown", "ArrowDown", 40);
+        await VerifyKey("Enter", "Enter", 13);
+        await VerifyScript("document.activeElement.name==='title' && Boolean(document.querySelector('#calendar-event-form'))",
+            "Keyboard Calendar creation did not focus the title.");
+        await view.ExecuteScriptAsync(@"(function(){
+            const form=document.querySelector('#calendar-event-form');
+            form.elements.title.value='Calendar draft';
+            form.elements.description.focus();form.elements.description.value='Waiting for the agenda';
+            form.elements.description.setSelectionRange(4,9);
+            document.querySelector('[data-workspace=notes]').click();
+            const note=document.querySelector('[data-sticky-id=workflow-note-0] [data-note-field=body]');
+            window.workflowNoteField=note;
+            note.focus();note.value='Draft note';note.setSelectionRange(1,4);
+            note.dispatchEvent(new Event('input',{bubbles:true}));
+            document.querySelector('[data-workspace=calendar]').click();
+        })()");
+        await VerifyScript(@"document.activeElement.name==='description' && document.activeElement.selectionStart===4 &&
+            document.querySelector('#calendar-event-form').elements.title.value==='Calendar draft'",
+            "Switching workspaces lost the Calendar draft or its selection.");
+        await VerifyKey("Escape", "Escape", 27);
+        await VerifyScript("document.activeElement.id==='calendar-scroll'", "Closing a Calendar draft did not return focus to its keyboard slot.");
+        await view.ExecuteScriptAsync("document.querySelector('[data-workspace=notes]').click()");
+        await VerifyScript(@"document.activeElement===window.workflowNoteField && document.activeElement.value==='Draft note' &&
+            document.activeElement.selectionStart===1 && JSON.parse(localStorage.getItem('yin-and-yang.v1')).stickyNotes[0].body==='Draft note'",
+            "Notes rebuilt the editor, lost its selection, or failed to save on workspace switch.");
+        await view.ExecuteScriptAsync(@"document.querySelector('[data-workspace=planner]').click();
+            document.querySelector('[data-planner-view=inbox]').click();");
+        await VerifyKey("q", "KeyQ", 81);
+        await VerifyScript("document.activeElement.id==='planner-quick-name'", "Planner quick add did not focus the input.");
+        await view.ExecuteScriptAsync(@"(function(){
+            const input=document.activeElement;input.value='Planner draft';input.setSelectionRange(1,4);
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+            document.querySelector('[data-workspace=calendar]').click();
+            document.querySelector('[data-workspace=planner]').click();
+        })()");
+        await VerifyScript(@"document.activeElement.id==='planner-quick-name' && document.activeElement.value==='Planner draft' &&
+            document.activeElement.selectionStart===1", "Planner quick add did not restore the draft and selection.");
+        await view.ExecuteScriptAsync(@"(function(){
+            document.querySelector('[data-quick-details]').click();
+            const field=document.querySelector('#task-editor-form').elements.description;
+            field.focus();field.value='Bring the sketches';field.setSelectionRange(2,6);
+            document.querySelector('[data-workspace=notes]').click();
+            document.querySelector('[data-workspace=planner]').click();
+        })()");
+        await VerifyScript(@"document.activeElement.name==='description' && document.activeElement.value==='Bring the sketches' &&
+            document.activeElement.selectionStart===2", "The detailed task editor did not restore its draft and selection.");
+        await view.ExecuteScriptAsync("document.querySelector('#task-editor-form .task-detail-footer .panel-primary').click()");
+        await VerifyScript(@"JSON.parse(localStorage.getItem('yin-and-yang.v1')).tasks.some(task=>task.text==='Planner draft' &&
+            task.description==='Bring the sketches')", "The resumed Planner task could not be saved.");
+    }
+
     private async Task VerifyRecoveryAndTransfer()
     {
         await VerifyKey("F1", "F1", 112);
@@ -547,6 +622,7 @@ internal sealed class Desktop : Form
                         throw new InvalidOperationException("No desktop backup created.");
                     await view.ExecuteScriptAsync("document.querySelector('.focus-goal-dialog').close()");
                     await VerifyRecoveryAndTransfer();
+                    await VerifyEverydayWorkflow();
                     File.WriteAllText(Path.Combine(profile, "verify.txt"), result.Trim('"'));
                     Close();
                     return;

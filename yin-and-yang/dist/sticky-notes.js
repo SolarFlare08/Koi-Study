@@ -194,6 +194,8 @@ export function installStickyNotes({root,getNotes,getTasks,getRelated=()=>[],sav
   const linkChoices=root.querySelector('#sticky-link-tasks');
   let linkingId='';
   let gesture=null;
+  const cards=new Map(),textEdits=new Map();
+  let textTimer,lastTextFocus;
   const stackDialog=document.createElement('dialog'),stackEditor=document.createElement('dialog');
   stackDialog.className=stackEditor.className='workspace-dialog sticky-stack-dialog';
   stackDialog.setAttribute('aria-label','Read note stacks');
@@ -251,7 +253,7 @@ export function installStickyNotes({root,getNotes,getTasks,getRelated=()=>[],sav
   }
 
   function cardFor(id){
-    return board.querySelector(`[data-sticky-id="${CSS.escape(id)}"]`);
+    return cards.get(id)?.element;
   }
   function sizeBoard(){
     const notes=visibleNotes();
@@ -266,24 +268,58 @@ export function installStickyNotes({root,getNotes,getTasks,getRelated=()=>[],sav
     const targets=getNotes().some(note=>note.related?.length)?getRelated():[];
     const targetNames=new Map(targets.map(item=>[JSON.stringify([item.kind,item.id]),item.title]));
     const groups=new Map(noteStacks(getNotes()).map(group=>[group.id,group]));
-    board.innerHTML=visibleNotes().map((note,layer)=>{
+    const visible=visibleNotes(),ids=new Set(visible.map(note=>note.id));
+    for(const [id,{element}] of cards)if(!ids.has(id)){element.remove();cards.delete(id);}
+    if(visible.length)board.querySelector('.sticky-empty')?.remove();
+    let previous=null;
+    for(const [layer,note] of visible.entries()){
       const group=groups.get(note.stackId);
       const links=[...noteTaskIds(note).map(id=>taskNames.get(id)||'Task unavailable'),
         ...noteRelatedItems(note).map(item=>targetNames.get(JSON.stringify([item.kind,item.id]))||'Linked item unavailable')].join(', ');
-      return `<article class="sticky-note${group?' sticky-stack':''}" data-sticky-id="${escape(note.id)}" data-color="${note.color}"
+      const journalLinks=journalNoteLinks(note,id=>targetNames.get(JSON.stringify(['journal',id])));
+      const key=JSON.stringify([group?.id,group?.name,group?.notes.length,links,journalLinks]);
+      let card=cards.get(note.id);
+      if(!card||card.key!==key){
+        const template=document.createElement('template');
+        template.innerHTML=`<article class="sticky-note${group?' sticky-stack':''}" data-sticky-id="${escape(note.id)}" data-color="${note.color}"
         aria-label="${escape(note.title||'Untitled note')}" style="left:${note.x}px;top:${note.y}px;width:${note.width}px;height:${note.height}px;z-index:${layer+1}">
       <header>${control('move','Move note (arrow keys)')}${group?`<button type="button" data-note-action="open-stack">${escape(group.name)} · ${group.notes.length}</button>`:
         `<input type="text" aria-label="Note title" data-note-field="title" maxlength="100" placeholder="Untitled note" value="${escape(note.title)}">`}
         <details class="sticky-note-menu"><summary title="Note options" aria-label="Note options">⋯</summary>
-          <div class="sticky-note-options"><p>Last edited <span data-note-edited></span></p>${group?'':control('delete','Delete note')}${journalNoteLinks(note,id=>targetNames.get(JSON.stringify(['journal',id])))}</div>
+          <div class="sticky-note-options"><p>Last edited <span data-note-edited></span></p>${group?'':control('delete','Delete note')}${journalLinks}</div>
         </details></header>
       <textarea aria-label="Note text" data-note-field="body" placeholder="Write something here…" spellcheck="true">
 ${escape(note.body)}</textarea>
       <footer><div class="sticky-layer">${group?'':control('back','Send note to back')+control('front','Bring note to front')}${control('stack','Stack with another note')}${control('link','Link note to task, book, project, or journal entry')}${control('task','Create task from note text')}</div>
       ${links?`<span class="sticky-task-badge" title="${escape(links)}">${escape(links)}</span>`:''}${control('resize','Resize note (arrow keys)')}</footer>
     </article>`;
-    }).join('')||'<div class="sticky-empty"><span aria-hidden="true">✧</span><p>Room for a thought</p><small>Add a note to start your board.</small></div>';
+        const element=template.content.firstElementChild;
+        card?.element.replaceWith(element);
+        card={key,element};cards.set(note.id,card);
+      }
+      const {element}=card,pending=textEdits.get(note.id);
+      if(card.note!==note||pending){
+        element.setAttribute('aria-label',(pending?.title??note.title)||'Untitled note');
+        element.dataset.color=note.color;setRect(element,note);
+        for(const field of element.querySelectorAll('[data-note-field]')){
+          const name=field.dataset.noteField,value=pending?.[name]??note[name];
+          if(field.value!==value)field.value=value;
+        }
+        card.note=note;
+      }
+      if(card.layer!==layer){element.style.zIndex=String(layer+1);card.layer=layer;}
+      if((previous?previous.nextElementSibling:board.firstElementChild)!==element)board.insertBefore(element,previous?previous.nextElementSibling:board.firstElementChild);
+      previous=element;
+    }
+    if(!visible.length&&!board.firstElementChild)board.innerHTML='<div class="sticky-empty"><span aria-hidden="true">✧</span><p>Room for a thought</p><small>Add a note to start your board.</small></div>';
     sizeBoard();
+  }
+  function flushText(){
+    clearTimeout(textTimer);
+    if(!textEdits.size)return true;
+    const notes=getNotes(),next=notes.map(note=>textEdits.has(note.id)?{...note,...textEdits.get(note.id)}:note);
+    if(!saveNotes(next))return false;
+    textEdits.clear();return true;
   }
   function newNote(body='',title=''){
     const notes=visibleNotes();
@@ -301,7 +337,7 @@ ${escape(note.body)}</textarea>
     return {id:crypto.randomUUID(),title,body,taskId:'',editedAt:Date.now(),x,y,width,height,color:colors[notes.length%colors.length]};
   }
   function update(id,changes){
-    return saveNotes(getNotes().map(note=>note.id===id?{...note,...changes}:note));
+    return flushText()&&saveNotes(getNotes().map(note=>note.id===id?{...note,...changes}:note));
   }
   function setRect(card,rect){
     Object.assign(card.style,{left:`${rect.x}px`,top:`${rect.y}px`,width:`${rect.width}px`,height:`${rect.height}px`});
@@ -313,6 +349,7 @@ ${escape(note.body)}</textarea>
   }
 
   add.addEventListener('click',()=>{
+    if(!flushText())return;
     const note=newNote();
     if(!saveNotes([...getNotes(),note]))return;
     render();
@@ -324,10 +361,19 @@ ${escape(note.body)}</textarea>
     const field=event.target.dataset.noteField;
     if(!field)return;
     const card=event.target.closest('.sticky-note');
-    if(!update(card.dataset.stickyId,{[field]:event.target.value}))return;
+    const id=card.dataset.stickyId;
+    textEdits.set(id,{...textEdits.get(id),[field]:event.target.value});
+    clearTimeout(textTimer);textTimer=setTimeout(flushText,250);
     if(field==='title')card.setAttribute('aria-label',event.target.value||'Untitled note');
     if(card.querySelector('.sticky-note-menu').open)updateMenuTimestamp(card);
   });
+  board.addEventListener('focusout',event=>{if(event.target.matches('[data-note-field]'))flushText();});
+  board.addEventListener('focusin',event=>{
+    const {noteField}=event.target.dataset;
+    if(noteField)lastTextFocus={id:event.target.closest('[data-sticky-id]').dataset.stickyId,field:noteField};
+  });
+  window.addEventListener('pagehide',flushText);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)flushText();});
   function updateMenuTimestamp(card){
     const note=getNotes().find(item=>item.id===card.dataset.stickyId);
     card.querySelector('[data-note-edited]').innerHTML=editedTimeMarkup(note?.editedAt);
@@ -344,6 +390,7 @@ ${escape(note.body)}</textarea>
   board.addEventListener('click',event=>{
     const button=event.target.closest('[data-note-action]');
     const action=button?.dataset.noteAction;
+    if(action&&!flushText())return;
     if(action==='stack'){chooseStack(button.closest('.sticky-note').dataset.stickyId);return;}
     if(action==='open-stack'){
       const note=getNotes().find(n=>n.id===button.closest('.sticky-note').dataset.stickyId);
@@ -470,7 +517,11 @@ ${escape(note.body)}</textarea>
     if(update(note.id,rect)){setRect(card,rect);sizeBoard();card.scrollIntoView({block:'nearest',inline:'nearest'});}
   });
   render();
-  return {newNote,render,restoreSelection(id,selection){
+  return {newNote,render,flushText,focusLastEdit(){
+    const field=lastTextFocus&&cardFor(lastTextFocus.id)?.querySelector(`[data-note-field="${lastTextFocus.field}"]`);
+    if(!field)return false;
+    field.focus({preventScroll:true});return true;
+  },restoreSelection(id,selection){
     const field=cardFor(id)?.querySelector('[data-note-field="body"]');
     if(!field||root.hidden)return;
     field.focus({preventScroll:true});

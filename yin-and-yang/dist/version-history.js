@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.19',date:'2026-12-02',title:'A faster everyday workflow',changes:[
+    'Calendar renders the blocks near the visible dates. Notes reuses existing cards and batches writes while you type.',
+    'Switch workspaces and return to an unfinished task or event editor, Planner quick add, or the last note field you were using.'
+  ]},
   {version:'6.2.18',date:'2026-12-02',title:'Rehearse a backup restore',changes:[
     'Load a backup or restore point into a temporary profile and see which sections passed, with counts and settings values.',
     'Compare the sections that loaded with your current profile, then select what to restore.'

@@ -122,6 +122,8 @@ const desktopTasks=matchMedia('(min-width: 981px)');
 let editingTaskId=null,editingBlockId=null,renderedTaskDay='',agendaMinute=-1,agendaOffset=0,agendaMarkup='';
 const taskEditorUnsaved=$('#task-editor-unsaved'),taskEditorConflict=$('#task-editor-conflict');
 let taskEditorBaseline,taskEditorLeave,taskEditorOriginal,reviewedTaskEdit,resubmitTaskEdit;
+let eventEditorBaseline,internalWorkspaceVisit=false;
+const workspaceDrafts=new Map();
 let editorScroll=null;
 let taskDraft=null,blockDraft=null,calendarLayoutDay='',calendarOpenMinute,eventDraft=null,focusSwitch=null;
 let railDate='',railMonth=null,railMarkup='';
@@ -945,6 +947,7 @@ setTaskSidebar(sidebarBeforeFocus);
 desktopTasks.addEventListener('change',()=>setTaskSidebar(workspace==='focus'&&desktopTasks.matches));
 
 function showWorkspace(next){
+  if(workspace==='notes'&&next!=='notes')stickyBoard.flushText();
   if(next!=='focus'&&gardenDuskPreview){
     gardenDuskPreview=false;
     updateGardenSnapshotLabel();
@@ -981,16 +984,26 @@ $('#workspace-tabs').addEventListener('click',event=>{
   if(!button)return;
   const inMore=compactNavigation.matches&&workspaceLibrary.contains(button);
   if(button.dataset.workspace===workspace){if(inMore)setWorkspaceMenu(false,true);return;}
+  if(workspace==='planner')planner.rememberQuickCursor();
+  const restoreDraft=!internalWorkspaceVisit;
+  if(restoreDraft)parkWorkspaceEditor();
   if(confirmTaskEditorLeave(false,()=>button.click())||closePanel(false)===false)return;
   closeTaskMenu(false);
   const next=button.dataset.workspace;
-  if(next==='planner'||next==='calendar'){openSchedule(next,button);return;}
+  if(next==='planner'||next==='calendar'){
+    const draft=restoreDraft&&workspaceDrafts.get(next);
+    if(!openSchedule(next,button,draft?.day,draft?.minute))return;
+    if(restoreDraft&&!resumeWorkspaceEditor()&&next==='planner')planner.focusQuickDraft();
+    return;
+  }
   if(inSchedule()){
     closeCalendar();
-    if(next==='focus'){button.focus({preventScroll:true});return;}
+    if(next==='focus'){if(!restoreDraft||!resumeWorkspaceEditor())button.focus({preventScroll:true});return;}
   }
   showWorkspace(next);
   setTaskSidebar(next==='focus'&&desktopTasks.matches);
+  if(restoreDraft&&resumeWorkspaceEditor())return;
+  if(restoreDraft&&next==='notes'&&stickyBoard.focusLastEdit())return;
   if(next==='prompt'&&!inMore){commandPrompt.focus();return;}
   (inMore?workspaceMore:button).focus({preventScroll:true});
 });
@@ -999,7 +1012,9 @@ function workspaceButton(name){return $(`#workspace-tabs [data-workspace="${name
 function visitWorkspace(name){
   if(state.focusMode&&name!=='focus')toggleFocusMode();
   const button=workspaceButton(name);
-  button.click();
+  const previous=internalWorkspaceVisit;
+  internalWorkspaceVisit=true;
+  try{button.click();}finally{internalWorkspaceVisit=previous;}
   return button;
 }
 function relatedNoteTargets(){
@@ -5725,6 +5740,39 @@ function visiblePanel(){return root.querySelector('.panel:not(.music-hidden,.mus
 function taskEditorFields(form){
   return JSON.stringify([...new FormData(form)]);
 }
+const workspaceEditorFocus=new WeakMap();
+root.addEventListener('focusin',event=>{
+  const panel=event.target.closest('.panel');
+  if(panel)workspaceEditorFocus.set(panel,event.target);
+});
+function hasUnsavedEventEdits(){
+  const form=activePanel==='event-editor'&&$('#calendar-event-form');
+  return Boolean(form&&taskEditorFields(form)!==eventEditorBaseline);
+}
+function parkWorkspaceEditor(){
+  const id=activePanel,panel=visiblePanel();
+  if(!panel||!(hasUnsavedTaskEdits()||hasUnsavedEventEdits()))return;
+  const focus=workspaceEditorFocus.get(panel);
+  const slot=workspace==='calendar'&&planner.calendarVisible()?calendarGrid.querySelector('.calendar-day'):null;
+  workspaceDrafts.set(workspace,{id,panel,focus,anchor:lastAnchor,editorScroll,recapReturn,editingTaskId,taskDraft,eventDraft,
+    taskEditorBaseline,taskEditorOriginal,reviewedTaskEdit,eventEditorBaseline,returnToCaptureInbox,
+    day:slot?leadingPlannerDay():undefined,minute:slot?.offsetHeight?Math.round(calendarScroll.scrollTop*1440/slot.offsetHeight):undefined});
+  closePanel(false,true);
+  returnToCaptureInbox=false;
+}
+function resumeWorkspaceEditor(){
+  const draft=workspaceDrafts.get(workspace);
+  if(!draft)return false;
+  workspaceDrafts.delete(workspace);
+  ({anchor:lastAnchor,editorScroll,recapReturn,editingTaskId,taskDraft,eventDraft,
+    taskEditorBaseline,taskEditorOriginal,reviewedTaskEdit,eventEditorBaseline,returnToCaptureInbox}=draft);
+  activePanel=draft.id;
+  root.append(draft.panel);
+  lastAnchor?.setAttribute('aria-expanded','true');
+  positionPanel(draft.panel,lastAnchor?.isConnected?lastAnchor:inSchedule()?$('#planner-heading'):currentTaskButton);
+  (draft.focus||draft.panel.querySelector('[name=title],button')).focus({preventScroll:true});
+  return true;
+}
 function taskEditValues(task,tasks){
   const project=state.projects.find(item=>item.id===task.projectId);
   const waiting=task.waitingFor,flex=task.flexibility;
@@ -5868,7 +5916,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   const followingForm=panel.querySelector('#following-task-form');
   if(followingForm)refreshFollowingTask(followingForm);
   const eventForm=panel.querySelector('#calendar-event-form');
-  if(eventForm)refreshFollowingEvent(eventForm);
+  if(eventForm){refreshFollowingEvent(eventForm);eventEditorBaseline=taskEditorFields(eventForm);}
   if(id==='task-editor')rememberTaskEditor(scheduleForm);
   if(id==='music')syncSound();
   positionPanel(panel,anchor);wake();
@@ -5888,6 +5936,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   const closed=activePanel,wasEvening=closed==='evening-lights';
   const returnToSearch=closed==='task-editor'&&taskDraft?.returnToSearch;
   if(closed==='task-editor'){taskEditorBaseline=undefined;taskEditorOriginal=null;reviewedTaskEdit=null;}
+  if(closed==='event-editor')eventEditorBaseline=undefined;
   if(closed==='capture'){captureDraft?.save();captureDraft=null;}
   const restoreScroll=editorScroll,place=recapReturn;
   const returnSlot=closed==='event-editor'&&eventDraft?.keyboardSlot;
@@ -5916,7 +5965,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   wake();
 }
 function refreshPanel(){
-  if(activePanel==='garden-studio'||activePanel==='capture'||taskEditorConflict.open||hasUnsavedTaskEdits())return;
+  if(activePanel==='garden-studio'||activePanel==='capture'||taskEditorConflict.open||hasUnsavedTaskEdits()||hasUnsavedEventEdits())return;
   if(!activePanel||activePanel==='music')return;
   const p=visiblePanel();
   if(!p)return;
@@ -5932,6 +5981,7 @@ function refreshPanel(){
   const scheduleForm=p.querySelector('#task-editor-form,#block-editor-form');
   if(scheduleForm)updateScheduleEditor(scheduleForm);
   if(activePanel==='task-editor')rememberTaskEditor(scheduleForm);
+  if(activePanel==='event-editor')eventEditorBaseline=taskEditorFields(p.querySelector('#calendar-event-form'));
   if(activePanel==='calendar-block')updateBlockPreview(Date.now());
   if(activePanel==='break-ideas')renderBreakSuggestion();
   if(activePanel==='appearance')renderSeasonPreview();
@@ -6169,6 +6219,9 @@ function calendarStartMinute(date,visibleDays){
 }
 
 function showPlannerCalendar(date,visibleDays,enteringTimeline){
+  const focused=calendarGrid.contains(document.activeElement)&&document.activeElement.closest('button');
+  const focusDate=focused&&focused.closest('[data-date]')?.dataset.date;
+  const focusKeys=['task','block','occurrence','calendarEvent','eventDay','calendarDay','calendarAllDayCreate','ritualOpen','ritualCheck'];
   const switchingTimedView=workspace==='calendar'&&!enteringTimeline&&calendarLayoutDay&&
     Number(calendarPanel.dataset.visibleDays)!==visibleDays;
   // Use minutes so the same time stays under the sticky date header in the new view.
@@ -6187,6 +6240,11 @@ function showPlannerCalendar(date,visibleDays,enteringTimeline){
   }
   updatePlannerViewport();
   renderCalendarShelf();
+  if(focusDate){
+    const replacement=[...calendarGrid.querySelectorAll(`[data-date="${CSS.escape(focusDate)}"]:not([aria-hidden]) button`)].find(button=>
+      focusKeys.some(key=>focused.dataset[key]!==undefined)&&focusKeys.every(key=>button.dataset[key]===focused.dataset[key]));
+    (replacement||calendarScroll).focus({preventScroll:true});
+  }
 }
 
 function renderCalendarShelf(){
@@ -6290,37 +6348,78 @@ function monthRituals(date){
   const key=dayKey(date);
   return renderDailyRituals(key)+timedCalendarRituals(date).map(booking=>`<div class="calendar-month-ritual"><small>${timeLabel(booking.start)}</small>${renderDailyRituals(key,[booking.ritual],false)}</div>`).join('');
 }
+let timelineDates=[],timelineColumns=[],timelineHydrated=new Set(),buildTimelineDay,plannerScrollFrame=0;
 function renderPlannerDays(now=new Date()){
   const today=dayKey(now),minute=now.getHours()*60+now.getMinutes();
   const tasks=planner.calendarTasks(),showCompleted=$('#planner-completed').checked,events=shownCalendarEvents();
   const actual=workspace==='calendar'&&actualCalendar;
-  const bufferedEvents=workspace==='calendar'&&!actual?events.filter(event=>event.bufferBefore||event.bufferAfter):[];
+  const eventRanges=actual?[]:events.map(event=>({event,
+    start:event.day?+new Date(event.day+'T00:00:00'):event.start,
+    end:event.day?+new Date(event.endDay+'T00:00:00'):event.end,
+    recurring:event.manual&&repeats(event)}));
   const sessions=actual?replaySessions(state.history,state.timer,+now):null;
   replayRenderKey=actual?actualReplayKey(now):'';
-  const headers=plannerDays.map(date=>{
+  buildTimelineDay=date=>{
     const key=dayKey(date),current=key===today;
+    const from=+shiftDay(date,0)-180*60000,to=+shiftDay(date,1)+180*60000;
+    const nearbyEvents=eventRanges.filter(({start,end,recurring})=>start<to&&(recurring||end>from)).map(({event})=>event);
     const allDay=actual?[]:tasks.filter(task=>!taskScheduleOn(task,key).time&&(taskOccursOn(task,date)||!task.date&&task.deadline===key)&&(showCompleted||taskStatus(task,date)!=='done'));
-    const imports=actual?[]:allDayEvents(events,date);
+    const imports=actual?[]:allDayEvents(nearbyEvents,date);
     const create=workspace==='calendar'&&!actual;
     const stamp=`<span>${current?'Today':date.toLocaleDateString([],{weekday:'short'})}</span><strong>${date.getDate()}</strong>`;
     const dayLabel=escape(date.toLocaleDateString([],{dateStyle:'full'}));
     const heading=workspace==='calendar'?`<button class="calendar-day-heading" type="button" data-calendar-day="${key}" aria-label="Open day view for ${dayLabel}">${stamp}</button>`:`<div class="calendar-day-heading">${stamp}</div>`;
-    return `<div class="calendar-date${current?' calendar-today':''}" data-date="${key}"${current?' aria-current="date"':''}>${heading}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
-      ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>`<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape(task.text)}">${escape(task.text)}</button>`).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}</div>`;
-  }).join('');
-  const hours=Array.from({length:24},(_,hour)=>`<div>${timeLabel(hour*60)}</div>`).join('');
-  const columns=plannerDays.map(date=>{
-    const planned=actual?[]:calendarBlocks(tasks,date,events).filter(block=>block.event||showCompleted||openFocusBlock(block)||progressForBlock(block).focusMs);
+    const header=`${heading}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
+      ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>`<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape(task.text)}">${escape(task.text)}</button>`).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
+    const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>block.event||showCompleted||openFocusBlock(block)||progressForBlock(block).focusMs);
     const blocks=actual?layoutBlocks(replayBlocks(sessions,date,$('#calendar-project').value)).map(actualBlockMarkup).join(''):
       layoutBlocks([...planned,...timedCalendarRituals(date)]).map(block=>calendarBlockMarkup(block,date)).join('');
+    const bufferedEvents=create?nearbyEvents.filter(event=>event.bufferBefore||event.bufferAfter):[];
     const buffers=calendarBufferBands(bufferedEvents,date).map(({edge,start,end})=>
       `<span class="calendar-buffer-band" data-buffer-edge="${edge}" style="--start:${start};--length:${end-start}" aria-hidden="true"></span>`).join('');
-    const nowLine=dayKey(date)===today?`<div class="mini-now calendar-now" style="--now-minute:${minute}" title="Current time"></div>`:'';
-    return `<div class="calendar-day${dayKey(date)===today?' calendar-day-current':''}" data-date="${dayKey(date)}" aria-label="${date.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})}">${buffers}${blocks}${nowLine}</div>`;
+    const nowLine=current?`<div class="mini-now calendar-now" style="--now-minute:${minute}" title="Current time"></div>`:'';
+    return {header,blocks:buffers+blocks+nowLine};
+  };
+  const hours=Array.from({length:24},(_,hour)=>`<div>${timeLabel(hour*60)}</div>`).join('');
+  const headers=plannerDays.map(date=>{
+    const key=dayKey(date),current=key===today;
+    return `<div class="calendar-date${current?' calendar-today':''}" data-date="${key}" aria-hidden="true"${current?' aria-current="date"':''}></div>`;
+  }).join('');
+  const columns=plannerDays.map(date=>{
+    const key=dayKey(date);
+    return `<div class="calendar-day${key===today?' calendar-day-current':''}" data-date="${key}" aria-hidden="true" aria-label="${date.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})}"></div>`;
   }).join('');
   calendarGrid.style.setProperty('--planner-date-count',plannerDays.length);
   calendarGrid.innerHTML=`<div class="calendar-days"><div class="calendar-corner"></div>${headers}</div><div class="calendar-week"><div class="calendar-hours" aria-hidden="true">${hours}</div>${columns}</div>`;
+  timelineDates=[...calendarGrid.querySelectorAll('.calendar-date')];
+  timelineColumns=[...calendarGrid.querySelectorAll('.calendar-day')];
+  timelineHydrated=new Set();
   plannerVisibleRange='';
+}
+
+function fillTimelineViewport(first,last){
+  const start=Math.max(0,first-2),end=Math.min(plannerDays.length-1,last+2);
+  for(const index of timelineHydrated){
+    if(index>=start&&index<=end)continue;
+    const column=timelineColumns[index],header=timelineDates[index];
+    if(column.contains(document.activeElement)||header.contains(document.activeElement))calendarScroll.focus({preventScroll:true});
+    column.replaceChildren();header.replaceChildren();
+    for(const cell of [column,header]){cell.setAttribute('aria-hidden','true');cell.removeAttribute('data-last-visible');}
+    timelineHydrated.delete(index);
+  }
+  for(let index=start;index<=end;index++){
+    const column=timelineColumns[index],heading=timelineDates[index];
+    if(!timelineHydrated.has(index)){
+      const markup=buildTimelineDay(plannerDays[index]);
+      column.innerHTML=markup.blocks;heading.innerHTML=markup.header;timelineHydrated.add(index);
+    }
+    const visible=index>=first&&index<=last;
+    for(const cell of [column,heading]){
+      if(visible)cell.removeAttribute('aria-hidden');else cell.setAttribute('aria-hidden','true');
+      cell.toggleAttribute('data-last-visible',index===last);
+      for(const button of cell.querySelectorAll('button'))button.tabIndex=visible?0:-1;
+    }
+  }
   renderCalendarCursor();
 }
 
@@ -6363,24 +6462,15 @@ function updatePlannerViewport(){
   const rangeKey=`${first}:${last}`;
   if(plannerVisibleRange===rangeKey)return;
   plannerVisibleRange=rangeKey;
+  fillTimelineViewport(first,last);
   const dateLabel=date=>date.toLocaleDateString([],{month:'short',day:'numeric',...(date.getFullYear()!==plannerDays[last].getFullYear()?{year:'numeric'}:{})});
   const start=dateLabel(plannerDays[first]),end=dateLabel(plannerDays[last]);
   $('#calendar-range').textContent=first===last?plannerDays[first].toLocaleDateString([],{dateStyle:'full'}):`${start} – ${end}, ${plannerDays[last].getFullYear()}`;
   $('#calendar-jump-date').value=dayKey(plannerDays[first]);
   renderCalendarRail(plannerDays[first]);
   if(workspace==='calendar'&&actualCalendar){
-    const columns=calendarGrid.querySelectorAll('.calendar-day');
-    const hasVisible=[...columns].slice(first,last+1).some(column=>column.querySelector('[data-replay-session]'));
+    const hasVisible=timelineColumns.slice(first,last+1).some(column=>column.querySelector('[data-replay-session]'));
     $('#actual-calendar-message').textContent=hasVisible?'Select a session to replay its timer events.':'No recorded focus for these dates.';
-  }
-  for(const selector of ['.calendar-day','.calendar-date']){
-    calendarGrid.querySelectorAll(selector).forEach((column,index)=>{
-      const visible=index>=first&&index<=last;
-      if(visible)column.removeAttribute('aria-hidden');
-      else column.setAttribute('aria-hidden','true');
-      column.toggleAttribute('data-last-visible',index===last);
-      for(const button of column.querySelectorAll('button'))button.tabIndex=visible?0:-1;
-    });
   }
 }
 
@@ -6579,7 +6669,7 @@ calendarScroll.addEventListener('pointermove',event=>{
 calendarScroll.addEventListener('pointerleave',()=>calendarSlotPreview.remove());
 calendarScroll.addEventListener('scroll',()=>{
   calendarSlotPreview.remove();
-  updatePlannerViewport();
+  if(!plannerScrollFrame)plannerScrollFrame=requestAnimationFrame(()=>{plannerScrollFrame=0;updatePlannerViewport();});
   clearTimeout(plannerScrollEnd);
   plannerScrollEnd=setTimeout(extendPlannerDates,160);
 },{passive:true});

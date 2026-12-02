@@ -32,6 +32,11 @@ export const helpTopics = [
     'In Planned view, a corner mark means the block shares time with another visible block. Stripes along the day’s right edge indicate travel, setup, or recovery time saved under Planning buffers.',
     'Save, close, or press Escape in a task or block editor to return to the same Calendar block and scroll position. If the block moved out of view, Calendar returns focus to the schedule so you can continue from the same date.'
   ],related:['calendar-keyboard','resize-calendar','move-blocks']},
+  {id:'resume-workspace-drafts',group:'Tasks & projects',title:'Keep your draft and keyboard focus when switching workspaces',summary:'Return to the field you were using.',steps:[
+    'Switch workspaces from the bottom bar while editing a task or Calendar entry. Return using the same bar to resume the unfinished editor and its last field. Save to schedule the entry or update the task. Workspace editor drafts stay available until you reload or close the app.',
+    'Planner also remembers quick-add text and its selection when you switch workspaces or visit another Planner section. Press Q from Planner to open quick add.',
+    'In Notes, typing is saved after a short pause or when you leave the field or workspace. Return to Notes to resume the last note field. In Calendar, use the arrow keys and Enter to create a block. Saving or closing from a keyboard slot returns focus there.'
+  ],related:['calendar-keyboard','sticky-notes','journal']},
   {id:'calendar-keyboard',group:'Calendar',title:'Create a Calendar block with the keyboard',summary:'Use arrow keys to choose a time slot and Enter to open its editor.',steps:[
     'Open Calendar in Planned mode and choose Day, 3 days, or Week. Press Tab until the Schedule grid is focused and a time slot is outlined.',
     'Press Up or Down to move 15 minutes. Press Left or Right to change dates while keeping the same time. The grid scrolls to keep the slot in view.',
