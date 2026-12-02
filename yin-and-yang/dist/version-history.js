@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.5',date:'2026-12-01',title:'Start a task with a concrete first step',changes:[
+    'Define a first step from Garden and save it at the top of the task’s checklist.',
+    'Start a 5-, 10-, or 15-minute setup session immediately and open its checklist right beside the countdown.'
+  ]},
   {version:'6.2.4',date:'2026-12-01',title:'See what’s holding up a milestone',changes:[
     'Open a milestone in Planner to follow prerequisite chains, including dependencies in other projects.',
     'See the next ready task, what it unlocks, and estimates for the longest chain and all remaining work.'

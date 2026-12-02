@@ -103,6 +103,28 @@ test('a timed mistake retry has a stable link after reload and backup, and break
   assert.deepEqual(breakIdeasThatFit(restored.breakIdeas,60000),[]);
 });
 
+test('a setup session restores its first step and ends on time with the subtask still open',()=>{
+  const state=freshState(),step={id:'rubric',text:'List the required sections',done:false};
+  const task={id:'assignment',text:'Lab report',done:false,estimate:120,subtasks:[step]};
+  state.tasks=[task];
+  state.focusOvertime=true;
+  const start=+new Date(2026,11,1,18),minute=60000;
+  assert.equal(startTaskTiming(state,task.id,10,step.id),true);
+  startPause(state,start,task.id);
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  assert.equal(restored.timer.taskPlan.setupStepId,step.id);
+  assert.equal(restored.timer.startHandoff.resumeNote,step.text);
+  assert.equal(restored.timer.endAt,start+10*minute);
+  const session=settle(restored,start+10*minute);
+  assert.equal(session.taskId,task.id);
+  assert.equal(session.focusMs,10*minute);
+  assert.equal(restored.timer.mode,'break');
+  assert.equal(restored.timer.total,2*minute);
+  assert.equal(restored.timer.taskPlan.setupStepId,undefined);
+  assert.deepEqual(restored.tasks[0].subtasks,[step]);
+  assert.equal(restored.tasks[0].estimate,120);
+});
+
 test('selected tasks over an hour keep both halves and a proportional final break through reload',()=>{
   const state=freshState(),task={id:'long',text:'Exam review',done:false};
   state.tasks=[task];const start=+new Date(2026,10,15,17),minute=60000;

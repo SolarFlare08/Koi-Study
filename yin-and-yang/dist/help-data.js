@@ -11,7 +11,12 @@ export const helpTopics = [
     'Up next shows the next timed Calendar commitment. Choose Open to jump to its block. Within an hour, the brief counts down the minutes to its start.',
     'Fits before next suggests a ready task that fits both today’s capacity and the time before your next commitment, including preparation and any required timer break. With no later commitment, look for Fits today. Use Start to begin or Find by time to choose your own window.',
     'Choose Pick up here below the current task to see the last handoff and pinned reference together. Close it with Escape or its close button.'
-  ],related:['timer','resume','focus-reference','before-class','day-capacity']},
+  ],related:['timer','resume','focus-reference','before-class','day-capacity','first-step']},
+  {id:'first-step',group:'Focus & rest',title:'Define a first step and start a setup session',summary:'Break the ice on a big task with one short action.',steps:[
+    'Select a task in Garden with an idle focus timer. Choose Define first step below Current task if there’s no unfinished subtask or handoff. For a task with a checklist, open Session tools → Subtasks → Add a setup step.',
+    'Write one action, such as “Open the rubric and list the sections.” Choose 5, 10, or 15 minutes and press Enter or select Save and start setup. The step goes to the top of the task’s checklist and the countdown begins immediately.',
+    'Select the Setup step beside the timer to open its checklist and check it off when you finish. The timer ends at the chosen time and prepares a short break. An unchecked step stays on the task so you can pick up there later.'
+  ],related:['garden-home','focus-subtasks','resume']},
   {id:'day-capacity',group:'Calendar & planning',title:'Set today’s capacity to Light, Normal, or Full',summary:'Get a shorter list of realistic work and see what can wait.',steps:[
     'Choose Light, Normal, or Full in the Garden brief below the timer or in Planner → Workload. Light uses half your Normal daily capacity and prefers lighter tasks at the same priority. Full uses one and a half times the Normal budget. The choice resets at midnight.',
     'Garden subtracts focus time already logged today. Its suggestion makes room for protected work, prep time, and any timer breaks. It prioritizes near deadlines and can suggest a useful first step if the task has a minimum useful time.',

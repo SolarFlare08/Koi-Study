@@ -869,6 +869,9 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .focus-subtask-list input { margin-top: 3px; accent-color: var(--surface-accent); }
 .focus-subtask-list li + li { border-top: 1px solid var(--surface-line); }
 .focus-subtask-list label:has(:checked) span { color: var(--surface-muted); text-decoration: line-through; }
+.setup-task-name { margin-top: -4px; overflow-wrap: anywhere; font-weight: 650; }
+.setup-step-hint { margin: 5px 0 10px; color: var(--surface-muted); font-size: 12px; }
+.setup-step-error { color: var(--surface-danger); }
 #focus-overtime[aria-pressed="true"] { outline: 1px solid currentColor; outline-offset: 1px; }
 .calendar-block.replay-block[data-replay-status="overtime"] { border-inline-start: 3px solid #bd8a5d; }
 .soundtrack-controls { margin-top: 10px; padding: 9px; border: 1px solid var(--surface-line); border-radius: 7px; font-size: 12px; }

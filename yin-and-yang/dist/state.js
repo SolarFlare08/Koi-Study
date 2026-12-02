@@ -536,9 +536,11 @@ export function reset(state, mode=state.timer.mode) {
 }
 const taskStages=['first','interval','second','final'];
 function loadTaskTiming(plan,tasks){
-  return tasks.some(task=>task.id===plan?.taskId)&&taskStages.includes(plan.stage)&&
-    Number.isInteger(plan.totalMs)&&plan.totalMs>=1000&&plan.totalMs<=86400000
-    ?{taskId:plan.taskId,totalMs:plan.totalMs,stage:plan.stage}:null;
+  const task=tasks.find(item=>item.id===plan?.taskId);
+  if(!task||!taskStages.includes(plan.stage)||!Number.isInteger(plan.totalMs)||plan.totalMs<1000||plan.totalMs>86400000)return null;
+  const timing={taskId:plan.taskId,totalMs:plan.totalMs,stage:plan.stage};
+  if(plan.stage==='first'&&task.subtasks?.some(item=>item.id===plan.setupStepId))timing.setupStepId=plan.setupStepId;
+  return timing;
 }
 const firstTaskHalfMs=totalMs=>Math.ceil(totalMs/2000)*1000;
 export const taskIntervalRestMs=totalMs=>Math.round(firstTaskHalfMs(totalMs)/5000)*1000;
@@ -549,10 +551,11 @@ export function resetTaskTiming(state,plan){
     stage==='interval'?taskIntervalRestMs(totalMs):Math.round(totalMs/5000)*1000;
   reset(state,rest?'break':'focus');
   Object.assign(state.timer,{remaining:length,total:length,taskPlan:{...plan}});
+  if(stage!=='first')delete state.timer.taskPlan.setupStepId;
 }
-export function startTaskTiming(state,taskId,minutes){
+export function startTaskTiming(state,taskId,minutes,setupStepId){
   if(!Number.isFinite(minutes)||minutes<=0||minutes>1440)return false;
-  resetTaskTiming(state,{taskId,totalMs:Math.round(minutes*60000),stage:'first'});
+  resetTaskTiming(state,{taskId,totalMs:Math.round(minutes*60000),stage:'first',...(setupStepId?{setupStepId}:{})});
   return true;
 }
 export function taskFinishBreak(state,minutes){
@@ -660,7 +663,7 @@ export function record(state, outcome, now=Date.now(), {early=false}={}) {
 export function settle(state, now=Date.now()) {
   if(state.timer.status!=='running' || remaining(state,now)>0) return null;
   const timer=state.timer;
-  if(state.focusOvertime&&timer.mode==='focus'&&!timer.block&&!timer.sequence&&!timer.mistakeId){
+  if(state.focusOvertime&&timer.mode==='focus'&&!timer.block&&!timer.sequence&&!timer.mistakeId&&!timer.taskPlan?.setupStepId){
     addReplayEvent(timer,'overtime',timer.endAt);
     timer.status='overtime';timer.remaining=0;
     return null;

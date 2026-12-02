@@ -2384,8 +2384,9 @@ function render(){
   list.hidden=!subtasks.length||Boolean(t.mistakeId);
   const checklist=`Subtasks · ${subtasks.filter(item=>item.done).length}/${subtasks.length}`;
   if(list.textContent!==checklist)list.textContent=checklist;
+  renderFirstStep(task);
   const extra=$('#focus-overtime');
-  extra.hidden=t.mode!=='focus'||Boolean(t.block||t.sequence||t.mistakeId)||overtime;
+  extra.hidden=t.mode!=='focus'||Boolean(t.block||t.sequence||t.mistakeId||t.taskPlan?.setupStepId)||overtime;
   extra.setAttribute('aria-pressed',String(state.focusOvertime));
   renderPickup(pickupTask(task));
   const projectButton=$('#focus-project-context');
@@ -2637,6 +2638,11 @@ timerButton.onclick=()=>action(()=>{
   announce(overtime?'Overtime recorded.':state.timer.status==='running'?`${state.timer.mode} timer started.`:'Timer paused.');
 });
 $('#focus-subtasks').onclick=()=>openPanel('focus-subtasks',$('#focus-subtasks'));
+$('#focus-first-step').onclick=()=>{
+  const button=$('#focus-first-step'),task=focusedTask();
+  if(currentSetupStep(task))openPanel('focus-subtasks',button);
+  else if(canStartSetup(task))openPanel('focus-first-step',button);
+};
 $('#focus-overtime').onclick=()=>action(()=>{
   state.focusOvertime=!state.focusOvertime;
   announce(state.focusOvertime?'Overtime enabled.':'Overtime off.');
@@ -4046,6 +4052,43 @@ function classFitLocked(){
   const {id,block,sequence,mistakeId}=state.timer;
   return Boolean(id||block||sequence||mistakeId);
 }
+const setupLengths=[5,10,15];
+
+function canStartSetup(task){
+  const timer=state.timer;
+  return Boolean(task&&workspace==='focus'&&timer.mode==='focus'&&timer.status==='idle'&&
+    timer.taskPlan?.stage!=='second'&&!classFitLocked());
+}
+
+function currentSetupStep(task){
+  const plan=state.timer.taskPlan;
+  return plan?.setupStepId&&plan.taskId===task?.id?task.subtasks?.find(item=>item.id===plan.setupStepId):null;
+}
+
+function renderFirstStep(task){
+  const button=$('#focus-first-step'), step=currentSetupStep(task);
+  button.hidden=!step&&(!canStartSetup(task)||hasHandoff(task));
+  const label=button.querySelector('[data-first-step-label]'), text=button.querySelector('[data-first-step-text]');
+  const title=step?(step.done?'Step complete':'Setup step'):'Define first step';
+  if(label.textContent!==title)label.textContent=title;
+  if(text.textContent!==(step?.text||''))text.textContent=step?.text||'';
+  text.hidden=!step;
+}
+
+function saveFirstStep(form){
+  checkCompletion();
+  const now=new Date(),task=focusedTask(now),field=form.elements.step;
+  const text=field.value.trim(),minutes=Number(form.elements.minutes.value);
+  const error=form.querySelector('[role="alert"]');
+  const fail=message=>{error.textContent=message;error.hidden=false;};
+  if(task?.id!==form.dataset.taskId||!canStartSetup(task))return fail('Return to an idle focus timer on this task to start a setup session.');
+  if(!text||text.length>160){field.focus();return fail('Enter a first step of up to 160 characters.');}
+  if(!setupLengths.includes(minutes))return fail('Choose 5, 10, or 15 minutes.');
+  const existing=task.subtasks?.find(item=>!item.done&&item.text.toLowerCase()===text.toLowerCase());
+  const step=existing||{id:crypto.randomUUID(),text,done:false};
+  if(!startFittedFocus(task,minutes,now,{step}))fail('The step could not be saved. Your draft is still here.');
+}
+
 function classFitResults(buffer,now=new Date()){
   if(!Number.isInteger(buffer)||buffer<0||buffer>180)return '<p>Enter a preparation buffer from 0 to 180 minutes.</p>';
   const window=calendarFocusWindow(state.calendarEvents,buffer,now);
@@ -4075,18 +4118,24 @@ function startClassFitTask(id,buffer){
   const slot=calendarFocusWindow(state.calendarEvents,buffer,now);
   const task=slot&&!slot.ongoing&&focusWindowTasks(gardenFocusQueue(now),slot.minutes).find(item=>item.id===id);
   if(!task){updateClassFitResults();toast('The available time changed. Pick a task that still fits.');return;}
-  startFittedFocus(task,taskTimeFit(task,slot.minutes,true).minutes,now,buffer);
+  startFittedFocus(task,taskTimeFit(task,slot.minutes,true).minutes,now,{buffer});
 }
-function startFittedFocus(task,minutes,now,buffer){
+function startFittedFocus(task,minutes,now,{buffer,step}={}){
   const {activeTask,activeTaskDay,activeBundle,timer}=state,oldBuffer=state.settings.classBuffer;
+  const subtasks=task.subtasks;
   state.activeTask=task.id;state.activeTaskDay=dayKey(now);pauseBundleForTask(task.id);
   if(buffer!==undefined)state.settings.classBuffer=buffer;
-  if(!startTaskTiming(state,task.id,minutes))reset(state,'focus');
+  if(step)task.subtasks=[step,...(subtasks||[]).filter(item=>item.id!==step.id)];
+  if(!startTaskTiming(state,task.id,minutes,step?.id))reset(state,'focus');
   toggleFocusTimer(task,+now);
   if(!persist()){
-    Object.assign(state,{activeTask,activeTaskDay,activeBundle,timer});state.settings.classBuffer=oldBuffer;return;
+    Object.assign(state,{activeTask,activeTaskDay,activeBundle,timer});state.settings.classBuffer=oldBuffer;
+    if(step)task.subtasks=subtasks;
+    return false;
   }
-  closePanel(false);refreshTasks();timerButton.focus({preventScroll:true});announce(`Focus started for ${task.text}.`);
+  closePanel(false);refreshTasks();timerButton.focus({preventScroll:true});
+  announce(step?`First step saved. ${minutes}-minute setup started.`:`Focus started for ${task.text}.`);
+  return true;
 }
 
 function availableCaptures(freshNative){
@@ -5115,7 +5164,23 @@ function panelContent(id){
     return header('CURRENT TASK',escape(task?.text||'Subtasks'))+
       (items.length?`<ul class="focus-subtask-list">${items.map(item=>`<li><label>
         <input type="checkbox" data-focus-subtask="${escape(item.id)}" data-subtask-parent="${escape(task.id)}" ${item.done?'checked':''}>
-        <span>${escape(item.text)}</span></label></li>`).join('')}</ul>`:'<p>No subtasks for the current task.</p>');
+        <span>${escape(item.text)}</span></label></li>`).join('')}</ul>`:'<p>No subtasks for the current task.</p>')+
+      (canStartSetup(task)?'<div class="panel-actions"><button class="panel-primary" type="button" data-define-first-step>Add a setup step</button></div>':'');
+  }
+  if(id==='focus-first-step'){
+    const task=focusedTask();
+    if(!canStartSetup(task))return header('SETUP SESSION','Define first step')+'<p>Choose a task with an idle focus timer.</p>';
+    return `${header('SETUP SESSION','Define first step')}
+      <p class="setup-task-name">${escape(task.text)}</p>
+      <form id="focus-first-step-form" data-task-id="${escape(task.id)}">
+        <label class="field-label" for="setup-step">What will you do first?</label>
+        <input id="setup-step" name="step" type="text" maxlength="160" placeholder="Open the rubric and list the sections" required aria-describedby="setup-step-hint">
+        <p id="setup-step-hint" class="setup-step-hint">Choose one action you can start right away. It goes at the top of the task’s checklist.</p>
+        <label class="field-label" for="setup-minutes">Setup time</label>
+        <select id="setup-minutes" name="minutes">${setupLengths.map(minutes=>`<option value="${minutes}" ${minutes===10?'selected':''}>${minutes} minutes</option>`).join('')}</select>
+        <p class="setup-step-error" role="alert" hidden></p>
+        <div class="panel-actions"><button class="panel-primary" type="submit">Save and start setup</button></div>
+      </form>`;
   }
   if(id==='fit-task')return `${header('CURRENT TASK','Find a task by time')}
     <label class="field-label" for="fit-minutes">Minutes available</label>
@@ -8596,6 +8661,10 @@ root.addEventListener('click',e=>{
     if(task)openCalendarEvent(lastAnchor,{...calendarDraft(),task});return;
   }
   if(btn.id==='ritual-book-search'){searchRitualBooks(btn);return;}
+  if(btn.hasAttribute('data-define-first-step')){
+    if(canStartSetup(focusedTask()))openPanel('focus-first-step',$('#focus-subtasks'));
+    return;
+  }
   if(btn.classList.contains('close-panel'))closePanel();
   if(btn.id==='delete-calendar-event'){
     const id=btn.form.dataset.eventId, prior=state.calendarEvents;
@@ -9019,6 +9088,7 @@ root.addEventListener('change',event=>{
 });
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='focus-first-step-form')return saveFirstStep(e.target);
   if(e.target.id==='switch-focus-form'||e.target.id==='finish-focus-form'){
     const form=e.target,location=form.elements.stopLocation.value;
     const fail=message=>{
