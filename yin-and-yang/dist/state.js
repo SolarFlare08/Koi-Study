@@ -17,7 +17,7 @@ import {loadGardenGrowth} from './garden-growth.js';
 import {addReplayEvent,loadReplay} from './focus-replay.js';
 import {loadExamPlans} from './exam-plans.js';
 import {loadDayTemplates} from './calendar-day-templates.js';
-import {calendarColor,customCalendarColor,customColorStyle,loadCalendars,loadHiddenCalendars,calendarTheme} from './calendar-layers.js';
+import {calendarColor,customCalendarColor,customColorStyle,loadCalendarImports,loadCalendars,loadHiddenCalendars,calendarTheme} from './calendar-layers.js';
 import {handoffLink,sessionHandoff} from './session-handoff.js';
 import {loadMistakes} from './mistake-notebook.js';
 import {loadTaskBundles} from './task-bundles.js';
@@ -234,7 +234,7 @@ export function loadSoundtracks(value){
 }
 export function freshState() {
   return { settings: { focus:25, break:5, savesInlineDuration:true, taskBoardCollapsed:false, fitMinutes:20 }, appearance:loadAppearance(), gardenSchedule:loadGardenSchedule(), calendarEvents:[], calendars:loadCalendars(), hiddenCalendars:[], calendarTheme:'day', calendarDayTemplates:[], dailyRituals:{}, ritualSchedules:loadRitualSchedules(), studyCapacity:240, processedCaptures:[], sounds:loadSoundSettings(), notifications:false, routines:[], intention:'', tasks:[], taskTemplates:[], projects:[], plannerFilters:[], plannerLabels:[], taskActivity:[], gardenClearedDone:{}, activeTask:null, focusPins:null, notes:'', stickyNotes:[], history:[], spotify:'', youtube:'', mediaSource:'spotify', soundtracks:[], focusOvertime:false, focusMode:false,
-    replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], captureArchive:[],
+    replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], captureArchive:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
     taskBundles:[],activeBundle:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],
     timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
@@ -307,6 +307,7 @@ export function loadState(storage) {
     base.gardenActivityLayouts=loadGardenActivityLayouts(raw.gardenActivityLayouts,base.gardenLayouts);
     base.gardenSchedule=loadGardenSchedule(raw.gardenSchedule);
     base.calendarEvents=loadCalendarEvents(raw.calendarEvents);
+    base.calendarImports=loadCalendarImports(raw.calendarImports);
     if(Array.isArray(raw.calendarOpenings))base.calendarOpenings=raw.calendarOpenings.filter(item=>
       typeof item?.id==='string'&&typeof item.title==='string'&&Number.isFinite(item.start)&&
       Number.isFinite(item.end)&&item.end>item.start)

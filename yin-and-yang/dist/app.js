@@ -4,7 +4,7 @@ import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, blockProgressLabels, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusTotals, calendarPlanningBuffers, calendarTaskBlock, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
-import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
+import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
 import {addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {currentFocusPause,editFocusPause} from './focus-replay.js';
 import {handoffLink,sessionHandoff,nextFocusSubtask} from './session-handoff.js';
@@ -5802,11 +5802,15 @@ function renderCalendarRail(selectedDate,monthOverride){
   if(monthOverride)railMonth=monthOverride;
   const first=new Date(railMonth.getFullYear(),railMonth.getMonth(),1),start=weekDays(first)[0];
   const today=dayKey();
-  const calendars=calendarCatalog(state.calendars,state.calendarEvents);
-  const row=calendar=>`<div class="calendar-list-entry"><label>
+  const calendars=calendarCatalog(state.calendars,state.calendarEvents,state.calendarImports);
+  const row=calendar=>{
+    const freshness=calendar.imported&&importFreshness(calendar.importedAt);
+    return `<div class="calendar-list-entry"><label>
     <input type="checkbox" data-calendar-visibility="${escape(calendar.id)}" ${state.hiddenCalendars.includes(calendar.id)?'':'checked'}>
-    <span class="calendar-color-dot" ${eventColorAttributes(calendar.color)}></span><span>${escape(calendar.name)}</span></label>
+    <span class="calendar-color-dot" ${eventColorAttributes(calendar.color)}></span><span>${escape(calendar.name)}
+    ${freshness?`<small class="calendar-import-status" ${freshness.stale?'data-stale':''}>${escape(freshness.label)}</small>`:''}</span></label>
     ${!calendar.imported&&calendar.id!=='tasks'?`<button type="button" class="calendar-list-edit" data-calendar-list-edit="${escape(calendar.id)}" aria-label="Edit ${escape(calendar.name)} calendar">${icon('sliders')}</button>`:''}</div>`;
+  };
   const monthLabel=railMonth.toLocaleDateString([],{month:'long',year:'numeric'});
   const markup=`<div class="calendar-mini-month">
     <div class="calendar-mini-heading"><strong>${monthLabel}</strong>

@@ -1,10 +1,71 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseCalendarImport} from '../dist/calendar-import.js';
+import {parseCalendarImport,previewCalendarImport} from '../dist/calendar-import.js';
 import {calendarBlocks,allDayEvents} from '../dist/calendar.js';
-import {summarizeWeek,weeklyStudySummary} from '../dist/weekly-planning.js';
+import {summarizeWeek,weeklyPlannedTime,weeklyStudySummary} from '../dist/weekly-planning.js';
+import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
 import {freshState,loadState} from '../dist/state.js';
 import {loadGardenSchedule,scheduledAppearance} from '../dist/garden-appearance.js';
+
+test('weekly planned time counts overlaps once and attributes focus segments, pauses and skips',()=>{
+  const state=freshState(),day='2026-11-09',at=time=>+new Date(day+'T'+time),ms=60000;
+  state.tasks=[
+    {id:'a',text:'Reading',done:true,date:day,time:'09:00',estimate:60},
+    {id:'b',text:'Lab',date:day,time:'09:30',estimate:60},
+    {id:'later',text:'Later',date:day,time:'10:30',estimate:30}
+  ];
+  const click=(action,time,taskId,title)=>({action,at:at(time),taskId,title});
+  state.history=[
+    {id:'switch',mode:'focus',outcome:'completed',finishedAt:at('09:50'),replay:[
+      click('start','08:55','a','Reading'),click('pause','09:20','a','Reading'),click('resume','09:30','a','Reading'),
+      click('switch','09:35','x','Other work'),click('finish','09:50','x','Other work')]},
+    {id:'legacy',mode:'focus',outcome:'skipped',finishedAt:at('10:10'),taskId:'b',taskTitle:'Lab',focusMs:10*ms}
+  ];
+  const plan=weeklyPlannedTime(state,state.tasks,new Date(at('10:15')),at('10:15'));
+  assert.equal(plan.planned,75*ms);
+  assert.deepEqual(plan.totals,{intended:35*ms,other:15*ms,unused:25*ms});
+  assert.deepEqual(plan.intended.map(row=>[row.id,row.ms,row.estimated]),[['switch',25*ms,false],['legacy',10*ms,true]]);
+  assert.deepEqual(plan.other[0].actual,['Other work']);
+  assert.deepEqual(plan.unused.map(row=>row.ms),[10*ms,10*ms,5*ms]);
+});
+
+test('weekly planned time includes the spillover of a block that starts before the week',()=>{
+  const state=freshState(),now=new Date('2026-11-09T01:00');
+  state.tasks=[{id:'night',text:'Night reading',date:'2026-11-08',time:'23:30',estimate:60}];
+  const plan=weeklyPlannedTime(state,state.tasks,now,+now);
+  assert.equal(plan.totals.unused,1800000);
+  assert.equal(new Date(plan.unused[0].from).getHours(),0);
+});
+
+test('import preview matches moved events, honors explicit cancellations, and keeps old and unsupported entries',()=>{
+  const now=new Date('2026-12-02T08:00'),source='Class.ics';
+  const file=items=>['BEGIN:VCALENDAR','VERSION:2.0',...items.flatMap(fields=>['BEGIN:VEVENT',...fields,'END:VEVENT']),'END:VCALENDAR'].join('\n');
+  const entry=(uid,time,title,extra=[])=>['UID:'+uid,'DTSTART:'+time,'SUMMARY:'+title,...extra];
+  const initial=parseCalendarImport(file([
+    entry('moved','20261203T090000','Lecture'),entry('gone','20261203T100000','Canceled class'),
+    entry('omitted','20261204T090000','Missing'),entry('old','20261130T090000','Past'),
+    entry('unsupported','20261205T090000','Unsupported')
+  ]),now);
+  const saved=previewCalendarImport([],initial,source,now).events;
+  const lecture=saved.find(event=>event.importUid==='moved');
+  lecture.bufferBefore=10;
+  const next=parseCalendarImport(file([
+    entry('moved','20261203T110000','Lecture'),['UID:gone','STATUS:CANCELLED'],
+    entry('new','20261204T100000','New lab'),
+    entry('unsupported','20261205T090000','Unsupported',['RRULE:FREQ=YEARLY'])
+  ]),now);
+  const preview=previewCalendarImport(saved,next,source,now);
+  assert.deepEqual(preview.added.map(item=>item.title),['New lab']);
+  assert.deepEqual(preview.changed.map(({before,after})=>[before.id,after.id,after.bufferBefore]),[[lecture.id,lecture.id,10]]);
+  assert.deepEqual(preview.canceled.map(({event,explicit})=>[event.title,explicit]),[['Canceled class',true],['Missing',false]]);
+  assert.deepEqual(previewCalendarImport(saved,next,source,now,true).canceled.map(({event})=>event.title),['Canceled class']);
+  assert.equal(preview.events.some(event=>event.title==='Past'),true);
+  assert.equal(preview.events.some(event=>event.title==='Unsupported'),true);
+  const state=freshState();state.calendarImports=[{id:source,importedAt:+now}];
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  assert.equal(calendarCatalog([],[],restored.calendarImports)[0].importedAt,+now);
+  assert.equal(importFreshness(+now,+now+14*86400000).stale,true);
+});
 
 test('iCalendar import expands weekly classes across DST, skips exclusions, and keeps all-day dates',()=>{
   const file=[

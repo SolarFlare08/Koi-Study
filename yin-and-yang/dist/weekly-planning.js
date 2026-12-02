@@ -1,8 +1,76 @@
-import {calendarBlocks,allDayEvents,shiftDay,weekDays} from './calendar.js';
+import {calendarBlocks,calendarTaskBlock,allDayEvents,shiftDay,weekDays} from './calendar.js';
 import {dayKey,taskOccursOn,taskStatus} from './state.js';
 import {countReadingChapters} from './reading-shelf.js';
 import {reportEvents} from './planner-report.js';
 import {sessionHandoff} from './session-handoff.js';
+import {replaySessions} from './focus-replay.js';
+
+export function weeklyPlannedTime(state,tasks,date,now=Date.now()){
+  const days=weekDays(date), start=+days[0], end=Math.min(+shiftDay(days[6],1),+now);
+  const totals={intended:0,other:0,unused:0}, unused=[];
+  const rows={intended:new Map(),other:new Map()};
+  const changes=[],seen=new Set(),taskNames=new Map(state.tasks.map(task=>[task.id,task.text]));
+  function addSpan(group,item,from,to){
+    const left=Math.max(start,from),right=Math.min(end,to);
+    if(!(right>left))return;
+    changes.push({at:left,group,item,enter:true},{at:right,group,item,enter:false});
+  }
+  for(const day of days){
+    if(+day>=end)break;
+    for(const {task,blockId,occurrence} of calendarBlocks(tasks,day)){
+      const key=JSON.stringify([task.id,blockId,occurrence]);
+      if(seen.has(key))continue;
+      seen.add(key);
+      const slot=calendarTaskBlock(task,blockId,occurrence);
+      if(slot)addSpan('planned',task,+slot.start,+slot.end);
+    }
+  }
+  if(!changes.length)return {planned:0,totals,intended:[],other:[],unused};
+  const history=state.history.filter(session=>session.finishedAt>=start);
+  for(const session of replaySessions(history,state.timer,+now)){
+    for(const segment of session.segments)addSpan('actual',{session,segment},segment.at,segment.end);
+  }
+  const active={planned:new Map(),actual:new Map()};
+  function attribute(from,to){
+    const planned=[...active.planned.keys()];
+    if(!planned.length)return;
+    let best,bestRank=-1,matchesPlan=false;
+    for(const item of active.actual.keys()){
+      const matches=planned.some(task=>task.id===item.segment.taskId);
+      const rank=(item.session.estimated?0:2)+Number(matches);
+      if(rank>bestRank||rank===bestRank&&item.segment.at>best.segment.at){
+        bestRank=rank;best=item;matchesPlan=matches;
+      }
+    }
+    const ms=to-from,kind=best?(matchesPlan?'intended':'other'):'unused';
+    totals[kind]+=ms;
+    if(!best){
+      const key=JSON.stringify(planned.map(task=>task.id).sort()),prior=unused.at(-1);
+      if(prior?.key===key&&prior.to===from){prior.to=to;prior.ms+=ms;}
+      else unused.push({from,to,ms,key,planned:planned.map(task=>task.text)});
+      return;
+    }
+    const {session,segment}=best;
+    let row=rows[kind].get(session.id);
+    if(!row){
+      row={id:session.id,from,ms:0,estimated:session.estimated,actual:new Set(),planned:new Set()};
+      rows[kind].set(session.id,row);
+    }
+    row.ms+=ms;
+    row.actual.add(segment.title||taskNames.get(segment.taskId)||(segment.taskId===session.taskId&&session.taskTitle)||'Unassigned focus');
+    for(const task of planned)if(kind==='other'||task.id===segment.taskId)row.planned.add(task.text);
+  }
+  let previous=start;
+  for(const {at,group,item,enter} of changes.sort((a,b)=>a.at-b.at)){
+    if(at>previous)attribute(previous,at);
+    const groupItems=active[group];
+    const count=(groupItems.get(item)||0)+(enter?1:-1);
+    if(count>0)groupItems.set(item,count);else groupItems.delete(item);
+    previous=at;
+  }
+  const details=kind=>[...rows[kind].values()].map(row=>({...row,actual:[...row.actual],planned:[...row.planned]}));
+  return {planned:totals.intended+totals.other+totals.unused,totals,intended:details('intended'),other:details('other'),unused};
+}
 
 export function weeklyStudySummary(state,week,{includeHandoffs=true,hideZeroFocus=false,openTaskIds}={}){
   const within=day=>day>=week.first&&day<=week.last;

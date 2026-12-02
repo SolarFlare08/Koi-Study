@@ -1,4 +1,12 @@
 export const releases = [
+  {version:'6.2.11',date:'2026-12-02',title:'See when imported calendars may be out of date',changes:[
+    'Calendar shows the last successful import and flags calendars that may need refreshing.',
+    'Preview new, changed, and canceled events before applying an updated .ics file.'
+  ]},
+  {version:'6.2.10',date:'2026-12-02',title:'See where planned work actually went',changes:[
+    'Weekly Review divides elapsed Calendar blocks into intended focus, other work, and time without a focus log.',
+    'Open the sessions behind a total or see the planned windows that went unused.'
+  ]},
   {version:'6.2.9',date:'2026-12-01',title:'Make use of time that opens up',changes:[
     'Review released time after a timed event is canceled or a scheduled study session ends early.',
     'Keep the time free, book a ready task, or pull work forward and reduce tomorrow’s booked time.'

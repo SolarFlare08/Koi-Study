@@ -79,7 +79,7 @@ function recurrenceCandidates(first,rule,from,to){
 }
 
 export function parseCalendarImport(text,now=new Date()){
-  if(!/^BEGIN:VCALENDAR\s*$/mi.test(text))throw new Error('Choose a valid .ics calendar file.');
+  if(!/^BEGIN:VCALENDAR\s*$/mi.test(text)||!/^END:VCALENDAR\s*$/mi.test(text))throw new Error('Choose a complete .ics calendar file.');
   const lines=text.replace(/\r?\n[ \t]/g,'').split(/\r?\n/);
   const components=[];
   let fields=null,depth=0;
@@ -91,9 +91,10 @@ export function parseCalendarImport(text,now=new Date()){
     if(/^END:/i.test(line)){depth--;continue;}
     if(!depth){const property=parseProperty(line);if(property)fields.push(property);}
   }
+  if(fields)throw new Error('This calendar file contains an incomplete event.');
   const from=dayKey(shiftDay(now,-30)),to=dayKey(shiftDay(now,366));
-  const events=new Map(), overrides=new Set();
-  let skipped=0;
+  const events=new Map(), overrides=new Set(), canceled=new Set(), canceledUids=new Set(), unsupportedUids=new Set();
+  let skipped=0,unknownUnsupported=false;
   const identity=(uid,stamp)=>`${uid}:${stamp.time?timestamp(stamp):stamp.day}`;
   for(const fields of components){
     const uid=fields.find(item=>item.name==='UID')?.value;
@@ -102,7 +103,13 @@ export function parseCalendarImport(text,now=new Date()){
   }
   for(const fields of components){
     const get=name=>fields.find(item=>item.name===name);
-    if(get('STATUS')?.value.toUpperCase()==='CANCELLED')continue;
+    const entryUid=get('UID')?.value;
+    if(get('STATUS')?.value.toUpperCase()==='CANCELLED'){
+      const recurrence=get('RECURRENCE-ID');
+      if(entryUid&&recurrence)try{canceled.add(identity(entryUid,parseStamp(recurrence)));}catch{}
+      else if(entryUid)canceledUids.add(entryUid);
+      continue;
+    }
     try{
       const first=parseStamp(get('DTSTART'));
       const end=get('DTEND')&&parseStamp(get('DTEND'));
@@ -112,7 +119,7 @@ export function parseCalendarImport(text,now=new Date()){
       if(span<0||!Number.isFinite(span))throw new Error('Invalid event duration');
       const title=unescapeText(get('SUMMARY')?.value||'Calendar event').slice(0,300);
       const description=unescapeText(get('DESCRIPTION')?.value||'').slice(0,2000);
-      const uid=get('UID')?.value||`${title}:${first.day}:${first.time}`;
+      const uid=entryUid||`${title}:${first.day}:${first.time}`;
       const exclusions=new Set(fields.filter(item=>item.name==='EXDATE').flatMap(item=>item.value.split(',').map(value=>identity(uid,parseStamp({...item,value})))));
       const repeated=Boolean(get('RRULE')||get('RDATE'));
       const candidates=recurrenceCandidates(first,get('RRULE')?.value,from,to);
@@ -122,15 +129,89 @@ export function parseCalendarImport(text,now=new Date()){
         const occurrence=identity(uid,stamp);
         if(exclusions.has(occurrence)||!recurrence&&overrides.has(occurrence)||repeated&&(stamp.day<from||stamp.day>to))continue;
         const id=recurrence?identity(uid,parseStamp(recurrence)):occurrence;
+        const importData={importUid:uid,importKey:id,importSeries:repeated||Boolean(recurrence)};
         if(stamp.time){
           const start=timestamp(stamp);
           if(!Number.isFinite(start))throw new Error('Invalid event start');
-          events.set(id,{id,title,description,start,end:start+span});
-        }else events.set(id,{id,title,description,day:stamp.day,endDay:plusDays(stamp.day,Math.max(1,Math.ceil(span/dayMs)))});
+          events.set(id,{id,title,description,start,end:start+span,...importData});
+        }else events.set(id,{id,title,description,day:stamp.day,endDay:plusDays(stamp.day,Math.max(1,Math.ceil(span/dayMs))),...importData});
       }
-    }catch{skipped++;}
+    }catch{
+      skipped++;
+      if(entryUid)unsupportedUids.add(entryUid);else unknownUnsupported=true;
+    }
     if(events.size>10000)throw new Error('This file expands to more than 10,000 events. Export a shorter range.');
   }
-  return {events:[...events.values()],skipped};
+  return {events:[...events.values()].filter(event=>!canceled.has(event.id)&&!canceledUids.has(event.importUid)),
+    skipped,canceled,canceledUids,unsupportedUids,unknownUnsupported,to};
 }
 
+const sourceFor=event=>event.source||'Imported calendar';
+const startDay=event=>event.day||dayKey(new Date(event.start));
+function importKey(event){
+  if(event.importKey)return event.importKey;
+  if(event.id.startsWith('ics-source:')){
+    try{return JSON.parse(event.id.slice('ics-source:'.length))[1];}catch{}
+  }
+  return event.id;
+}
+const importUid=event=>event.importUid||importKey(event).replace(/:(?:-?\d+|\d{4}-\d{2}-\d{2})$/,'');
+const eventValues=event=>[event.title,event.description||'',event.start,event.end,event.day,event.endDay];
+
+export function previewCalendarImport(existing,data,source,now=new Date(),keepMissing=false){
+  const previous=existing.filter(event=>!event.manual&&sourceFor(event)===source);
+  const unmatched=new Set(previous),incoming=new Set(data.events);
+  const exact=new Map(previous.map(event=>[importKey(event),event]));
+  const explicitlyCanceled=event=>data.canceled.has(importKey(event))||data.canceledUids.has(importUid(event));
+  const added=[],changed=[],canceled=[],updated=[];
+  const ids=new Set(existing.map(event=>event.id));
+  function merge(event,old){
+    const base=`ics-source:${JSON.stringify([source,event.id])}`;
+    let id=old?.id||base;
+    if(!old){
+      for(let suffix=1;ids.has(id);suffix++)id=`${base}:${suffix}`;
+      ids.add(id);
+    }
+    const local={};
+    if(old?.skippedOccurrence===true)local.skippedOccurrence=true;
+    for(const key of ['bufferBefore','bufferAfter'])if(!event.day&&old?.[key])local[key]=old[key];
+    const next={...event,id,source,...local};
+    updated.push(next);
+    if(!old)added.push(next);
+    else if(JSON.stringify(eventValues(old))!==JSON.stringify(eventValues(next)))changed.push({before:old,after:next});
+    unmatched.delete(old);incoming.delete(event);
+  }
+  function keyed(items,identity){
+    const groups=new Map();
+    for(const item of items){
+      const key=identity(item);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(item);
+    }
+    return groups;
+  }
+  for(const event of incoming){
+    const old=exact.get(event.id);
+    if(old)merge(event,old);
+  }
+  const previousGroups=keyed(previous,importUid),incomingGroups=keyed(data.events,importUid);
+  const nearby=keyed(unmatched,item=>JSON.stringify([importUid(item),startDay(item)]));
+  const incomingDays=keyed(incoming,item=>JSON.stringify([importUid(item),startDay(item)]));
+  for(const event of incoming){
+    const uid=importUid(event),sameUid=previousGroups.get(uid);
+    const key=JSON.stringify([uid,startDay(event)]);
+    const sameDay=nearby.get(key);
+    const old=!event.importSeries&&sameUid?.length===1&&incomingGroups.get(uid)?.length===1?sameUid[0]:
+      sameDay?.length===1&&incomingDays.get(key)?.length===1?sameDay[0]:null;
+    merge(event,unmatched.has(old)&&!explicitlyCanceled(old)?old:null);
+  }
+  const today=dayKey(now);
+  for(const event of unmatched){
+    const future=event.day?event.endDay>today:event.end>+now||event.start>=+now;
+    const explicit=explicitlyCanceled(event);
+    const missing=!keepMissing&&!data.unknownUnsupported&&!data.unsupportedUids.has(importUid(event))&&startDay(event)<=data.to;
+    if(future&&(explicit||missing))canceled.push({event,explicit});
+    else updated.push(event);
+  }
+  return {added,changed,canceled,events:[...existing.filter(event=>event.manual||sourceFor(event)!==source),...updated]};
+}

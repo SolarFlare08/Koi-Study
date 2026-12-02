@@ -1,6 +1,7 @@
 import {blockProgressLabels,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
-import {parseCalendarImport} from './calendar-import.js';
-import {summarizeWeek,weeklyProjectProgress,weeklyStudySummary} from './weekly-planning.js';
+import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
+import {calendarCatalog,importFreshness} from './calendar-layers.js';
+import {summarizeWeek,weeklyPlannedTime,weeklyProjectProgress,weeklyStudySummary} from './weekly-planning.js';
 import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
 import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
@@ -56,6 +57,9 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
   let view='today', selection='', layout='list', query='', date=new Date(), quick=null, expanded=new Set(), dialogAnchor=null;
   let parkedPlanner=null, calendarLayout='calendar', calendarProject='all';
   let reviewWeek=new Date(),includeWeeklyHandoffs=false,hideZeroFocusDays=false;
+  let reviewTimeKind='';
+  let calendarImportDraft;
+  let calendarImportRequest=0;
   let projectOverviewMarkup='';
   let reminderMinute=-1;
   const layouts=new Map(), collapsed=new Set();
@@ -463,8 +467,42 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     </section>`;
   }
 
+  const weeklyTimeKinds={intended:'Intended task',other:'Other work',unused:'Unused'};
+  function reviewDuration(ms){
+    if(!ms)return '0 min';
+    const seconds=Math.floor(ms/1000),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;
+    return [hours?`${hours} h`:'',minutes?`${minutes} min`:'',seconds%60?`${seconds%60} sec`:''].filter(Boolean).join(' ')||'Under 1 sec';
+  }
+  const reviewClock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  const reviewStamp=at=>`${shortDay(new Date(at))} · ${reviewClock(at)}`;
+  function weeklyTimeMarkup(plan){
+    if(!plan.planned)return '<section class="weekly-time"><h3>Where planned time went</h3><p>No elapsed timed task blocks this week.</p></section>';
+    const selected=reviewTimeKind;
+    const kinds=Object.entries(weeklyTimeKinds);
+    const cells=kinds.map(([kind,label])=>`<button type="button" data-review-time-kind="${kind}" aria-expanded="${selected===kind}" aria-controls="weekly-time-detail">
+      <span><i class="weekly-time-dot" aria-hidden="true"></i>${label}</span><strong>${reviewDuration(plan.totals[kind])}</strong></button>`).join('');
+    const bar=kinds.map(([kind])=>plan.totals[kind]?`<span data-time-band="${kind}" style="flex-grow:${plan.totals[kind]}"></span>`:'').join('');
+    const rows=selected==='unused'?plan.unused.map(({from,to,ms,planned})=>`<li><div><strong>${escape(planned.join(', '))}</strong>
+      <small>${escape(reviewStamp(from))} – ${escape(dayKey(new Date(from))===dayKey(new Date(to))?reviewClock(to):reviewStamp(to))}</small></div>
+      <span>${reviewDuration(ms)}</span></li>`):selected?plan[selected].map(row=>`<li><div>
+      <button type="button" data-replay-session="${escape(row.id)}" aria-haspopup="dialog">${escape(row.actual.join(', '))}</button>
+      <small>${escape(reviewStamp(row.from))} · Planned ${escape(row.planned.join(', '))}${row.estimated?' · Estimated':''}</small></div>
+      <span>${reviewDuration(row.ms)}</span></li>`):[];
+    return `<section class="weekly-time" aria-labelledby="weekly-time-title">
+      <header><h3 id="weekly-time-title">Where planned time went</h3><span>${reviewDuration(plan.planned)} elapsed</span></header>
+      <div class="weekly-time-bar" aria-hidden="true">${bar}</div>
+      <div class="weekly-time-breakdown">${cells}</div>
+      <section id="weekly-time-detail" ${selected?'':'hidden'}>
+        ${selected?`<h4>${weeklyTimeKinds[selected]} ${selected==='unused'?'windows':'sessions'}</h4>
+        ${rows.length?`<ul>${rows.join('')}</ul>`:'<p>No entries in this category.</p>'}`:''}
+      </section>
+      <p>Uses elapsed time in saved Calendar blocks. Unused means no focus was logged in that window.</p>
+    </section>`;
+  }
+
   function weekMarkup(){
-    const week=summarizeWeek(state(),activeTasks(),reviewWeek);
+    const tasks=activeTasks();
+    const week=summarizeWeek(state(),tasks,reviewWeek);
     const hours=minutes=>`${Math.round(minutes/6)/10} h`;
     const header=`<div class="week-tools"><strong>${plainDate(week.first)} – ${plainDate(week.last)}</strong><nav aria-label="Review week">
       <button type="button" data-review-step="-7" aria-label="Previous review week">‹</button><button type="button" data-review-step="0">This week</button><button type="button" data-review-step="7" aria-label="Next review week">›</button></nav>
@@ -487,6 +525,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     const completions=reportEvents(state(),{type:'task'}).filter(event=>event.day>=week.first&&event.day<=week.last).length;
     const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty">Nothing here.</p>';
     return header+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${week.focus.length}</dd></div><div><dt>Focus time</dt><dd>${hours(week.focus.reduce((sum,item)=>sum+item.focusMs,0)/60000)}</dd></div></dl>
+      ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
       ${weeklyGoalsMarkup(week)}
       ${listGroup('review-carried','Still open from earlier weeks',rows(week.carried.map(task=>({task,key:task.date||task.deadline})),true),{count:week.carried.length})}
       ${listGroup('review-unfinished','Open this week',rows(week.unfinished),{count:week.unfinished.length})}
@@ -985,8 +1024,15 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
         <p id="calendar-export-error" role="alert" hidden></p>`;
     } else if (type==='calendar-import') {
       title='Import calendar';
-      const sources=[...new Set(state().calendarEvents.filter(event=>!event.manual).map(event=>event.source||'Imported calendar'))];
-      fields=`<label>iCalendar file<input type="file" name="calendar" accept=".ics,text/calendar" required></label><p>For Canvas, open Calendar → Calendar Feed and download the .ics file. Import it here again to refresh your assignments and events.</p><p><a href="https://community.instructure.com/en/kb/articles/662804-how-do-i-view-the-calendar-ical-feed-to-subscribe-to-an-external-calendar" target="_blank" rel="noopener noreferrer">Canvas calendar instructions ↗</a></p><p role="alert" id="planner-import-error" hidden></p>${sources.map(source=>`<p class="import-source">${escape(source)} <button type="button" data-remove-calendar="${escape(source)}">Remove</button></p>`).join('')}`;
+      calendarImportDraft=null;
+      const sources=calendarCatalog([],state().calendarEvents,state().calendarImports);
+      fields=`<label>iCalendar file<input type="file" name="calendar" accept=".ics,text/calendar" required></label>
+        ${sources.length?`<label>Import into<select name="source"><option value="">Match the filename</option>${sources.map(item=>`<option value="${escape(item.source)}">${escape(item.name)}</option>`).join('')}</select></label>`:''}
+        <p>Choose a fresh .ics file from your calendar provider. For Canvas, download it from Calendar → Calendar Feed.</p>
+        <p><a href="https://community.instructure.com/en/kb/articles/662804-how-do-i-view-the-calendar-ical-feed-to-subscribe-to-an-external-calendar" target="_blank" rel="noopener noreferrer">Canvas calendar instructions ↗</a></p>
+        <p role="alert" id="planner-import-error" hidden></p><div id="calendar-import-preview" hidden></div>
+        ${sources.map(item=>`<div class="import-source"><div><strong>${escape(item.name)}</strong><small>${escape(importFreshness(item.importedAt).label)}</small></div>
+          <button type="button" data-remove-calendar="${escape(item.source)}">Remove</button></div>`).join('')}`;
     } else if (type==='project-thoughts') {
       if(!currentProject)return;
       dialog.innerHTML=`<header><h3 id="planner-dialog-title">${escape(currentProject.name)} · Thoughts</h3><button type="button" data-dialog-close aria-label="Close dialog">×</button></header><div class="project-thoughts">${(currentProject.thoughts||[]).map(note=>{
@@ -1004,7 +1050,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
       title='Reschedule overdue tasks'; fields=`<label>New date<input name="date" type="date" required min="${dayKey()}" value="${dayKey()}"></label><p>Pinned study blocks stay in place.</p>
         <button type="button" class="schedule-tomorrow" data-planner-tomorrow>Tomorrow</button>`;
     }
-    dialog.innerHTML=`<form data-manage-form="${type}" data-value="${escape(id)}"><header><h3 id="planner-dialog-title">${title}</h3><button type="button" data-dialog-close aria-label="Close dialog">×</button></header>${fields}<footer>${extra}<button class="planner-primary" type="submit" value="save">${type==='reschedule'?'Reschedule':type==='calendar-export'?'Download .ics':type.endsWith('import')?'Import':'Save'}</button></footer></form>`;
+    dialog.innerHTML=`<form data-manage-form="${type}" data-value="${escape(id)}"><header><h3 id="planner-dialog-title">${title}</h3><button type="button" data-dialog-close aria-label="Close dialog">×</button></header>${fields}<footer>${extra}<button class="planner-primary" type="submit" value="save">${type==='reschedule'?'Reschedule':type==='calendar-export'?'Download .ics':type==='calendar-import'?'Preview import':type.endsWith('import')?'Import':'Save'}</button></footer></form>`;
     dialog.setAttribute('aria-labelledby','planner-dialog-title');
     if(!dialog.open)dialog.showModal();
     if(type==='milestone')dialog.querySelector('[name="name"]').focus();
@@ -1013,32 +1059,74 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
   async function importCalendar(form,fields){
     const file=fields.get('calendar'),button=form.querySelector('[type="submit"]');
     const error=form.querySelector('#planner-import-error');
-    button.disabled=true;
+    const request=++calendarImportRequest;
+    error.hidden=true;button.disabled=true;
     try{
       if(!file?.size||file.size>2_000_000)throw new Error('Choose a nonempty .ics file smaller than 2 MB.');
       const data=parseCalendarImport(await file.text());
-      if(!dialog.open||!form.isConnected)return;
-      if(!data.events.length)throw new Error(data.skipped?'No supported events were found in this file.':'No calendar events were found.');
-      if(data.events.length>10000)throw new Error('This file expands to more than 10,000 events. Export a shorter range.');
-      const source=file.name.slice(0,150);
-      const oldById=new Map(state().calendarEvents.filter(event=>!event.manual&&event.source===source).map(event=>[event.id,event]));
-      const events=new Map(state().calendarEvents.filter(event=>event.source!==source).map(event=>[event.id,event]));
-      for(const event of data.events){
-        const scopedId=`ics-source:${JSON.stringify([source,event.id])}`;
-        const old=oldById.get(scopedId)||oldById.get(event.id),settings={};
-        const id=old?.id||scopedId;
-        if(old?.skippedOccurrence===true)settings.skippedOccurrence=true;
-        for(const key of ['bufferBefore','bufferAfter'])if(!event.day&&old?.[key])settings[key]=old[key];
-        events.set(id,{...event,id,source,...settings});
-      }
-      if(events.size>10000)throw new Error('Remove an existing calendar before exceeding 10,000 imported events.');
-      const previous=state().calendarEvents;
-      state().calendarEvents=[...events.values()];
-      if(!commit()){state().calendarEvents=previous;render();throw new Error('Calendar could not be saved. Try importing a shorter range.');}
-      dialog.close();$('#planner-heading').focus({preventScroll:true});
-      notify(`Imported ${data.events.length} calendar ${data.events.length===1?'event':'events'}.${data.skipped?` Skipped ${data.skipped} unsupported entries.`:''}`);
+      if(!dialog.open||!form.isConnected||request!==calendarImportRequest)return;
+      const source=fields.get('source')||file.name.slice(0,150);
+      const known=calendarCatalog([],state().calendarEvents,state().calendarImports).some(item=>item.source===source);
+      if(!known&&!data.events.length)throw new Error(data.skipped?'No supported events were found in this file.':'No calendar events were found.');
+      calendarImportDraft={form,data,source,keepMissing:false,expanded:new Set()};
+      renderImportPreview();
+      form.querySelector('#import-preview-heading').focus();
     }catch(cause){error.textContent=cause.message;error.hidden=false;}
     finally{button.disabled=false;}
+  }
+
+  const sourceEvents=(events,source)=>events.filter(event=>!event.manual&&(event.source||'Imported calendar')===source);
+  function importEventLabel(event){
+    if(event.day)return `${plainDate(event.day)} · All day`;
+    const start=new Date(event.start),end=new Date(event.end);
+    return `${shortDay(start)} · ${reviewClock(start)}–${dayKey(start)!==dayKey(end)?reviewStamp(end):reviewClock(end)}`;
+  }
+  function renderImportPreview(message=''){
+    const draft=calendarImportDraft,container=draft.form.querySelector('#calendar-import-preview');
+    const {data,source,keepMissing,expanded}=draft;
+    const result=previewCalendarImport(state().calendarEvents,data,source,new Date(),keepMissing);
+    draft.snapshot=JSON.stringify(sourceEvents(state().calendarEvents,source));
+    draft.reviewed=JSON.stringify([result.added,result.changed,result.canceled]);
+    const details=(key,label,items,describe)=>`<details ${expanded.has(key)||items.length&&items.length<=5?'open':''}><summary>${label} <strong>${items.length}</strong></summary>
+      ${items.length?`<ul>${items.slice(0,expanded.has(key)?items.length:25).map(describe).join('')}</ul>`:'<p>None</p>'}
+      ${items.length>25&&!expanded.has(key)?`<button type="button" data-import-expand="${key}">Show all ${items.length}</button>`:''}</details>`;
+    container.hidden=false;
+    container.innerHTML=`<h4 id="import-preview-heading" tabindex="-1">Review changes for ${escape(source)}</h4>
+      ${message?`<p role="status">${escape(message)}</p>`:''}
+      ${details('added','New',result.added,event=>`<li><strong>${escape(event.title)}</strong><small>${escape(importEventLabel(event))}</small></li>`)}
+      ${details('changed','Changed',result.changed,({before,after})=>`<li><strong>${escape(before.title===after.title?after.title:`${before.title} → ${after.title}`)}</strong>
+        <small>Before · ${escape(importEventLabel(before))}</small><small>After · ${escape(importEventLabel(after))}</small>
+        ${before.description!==after.description?'<small>Notes changed</small>':''}</li>`)}
+      ${details('canceled','Canceled or removed',result.canceled,({event,explicit})=>`<li><strong>${escape(event.title)}</strong>
+        <small>${escape(importEventLabel(event))} · ${explicit?'Marked canceled':'Missing from this file'}</small></li>`)}
+      <label class="planner-check-label"><input type="checkbox" name="keepMissing" ${keepMissing?'checked':''}> Keep events missing from this file</label>
+      <p>Use this option for a partial export. Events marked canceled still come off the calendar.</p>
+      ${data.skipped?`<p>Skipped ${data.skipped} unsupported entries. Their known events are kept.</p>`:''}
+      <button class="planner-primary" type="button" data-apply-calendar-import>Apply import</button>`;
+  }
+  function applyCalendarImport(){
+    const draft=calendarImportDraft;
+    if(!draft?.form.isConnected)return;
+    const {data,source,keepMissing,form}=draft;
+    const result=previewCalendarImport(state().calendarEvents,data,source,new Date(),keepMissing);
+    if(draft.snapshot!==JSON.stringify(sourceEvents(state().calendarEvents,source))||
+      draft.reviewed!==JSON.stringify([result.added,result.changed,result.canceled])){
+      renderImportPreview('The calendar changed. Review these changes before applying.');
+      form.querySelector('#import-preview-heading').focus();return;
+    }
+    const error=form.querySelector('#planner-import-error');
+    if(result.events.length>10000){
+      error.textContent='Remove an existing calendar before exceeding 10,000 calendar events.';error.hidden=false;return;
+    }
+    const current=state(),previous={calendarEvents:current.calendarEvents,calendarImports:current.calendarImports};
+    current.calendarEvents=result.events;
+    current.calendarImports=[...current.calendarImports.filter(item=>item.id!==source),{id:source,importedAt:Date.now()}];
+    if(!commit()){
+      Object.assign(current,previous);render();
+      error.textContent='Calendar could not be saved. Try again.';error.hidden=false;return;
+    }
+    dialog.close();$('#planner-heading').focus({preventScroll:true});
+    notify(`Calendar imported. ${result.added.length} new · ${result.changed.length} changed · ${result.canceled.length} removed.`);
   }
 
   async function importProject(form,fields) {
@@ -1240,21 +1328,36 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     }
     if(data.projectResources)return openResources(data.projectResources,button);
     if(data.resumeProject)return resumeProject(data.resumeProject);
+    if(data.importExpand&&calendarImportDraft?.form.isConnected){
+      calendarImportDraft.expanded.add(data.importExpand);renderImportPreview();
+      $('#import-preview-heading')?.focus();return;
+    }
+    if('applyCalendarImport' in data)return applyCalendarImport();
     if(data.removeCalendar){
       const source=data.removeCalendar;
-      const removed=state().calendarEvents.filter(event=>!event.manual&&(event.source||'Imported calendar')===source);
-      state().calendarEvents=state().calendarEvents.filter(event=>event.manual||(event.source||'Imported calendar')!==source);
-      dialog.close();commit();$('#planner-heading').focus({preventScroll:true});
+      const current=state(), previous={calendarEvents:current.calendarEvents,calendarImports:current.calendarImports};
+      const removed=sourceEvents(previous.calendarEvents,source),record=previous.calendarImports.find(item=>item.id===source);
+      current.calendarEvents=previous.calendarEvents.filter(event=>!removed.includes(event));
+      current.calendarImports=previous.calendarImports.filter(item=>item!==record);
+      if(!commit()){Object.assign(current,previous);render();return;}
+      dialog.close();$('#planner-heading').focus({preventScroll:true});
       return notify('Imported calendar removed.',latest=>{
+        if(latest.calendarImports.some(item=>item.id===source)||sourceEvents(latest.calendarEvents,source).length)return false;
         const ids=new Set(latest.calendarEvents.map(event=>event.id));
         const restored=removed.filter(event=>!ids.has(event.id));
         latest.calendarEvents.push(...restored);
-        return Boolean(restored.length);
+        if(record)latest.calendarImports.push(record);
+        return Boolean(restored.length||record);
       });
     }
     if(data.reviewStep){
       reviewWeek=data.reviewStep==='0'?new Date():shiftDay(reviewWeek,Number(data.reviewStep));
       renderContent();content.querySelector(`[data-review-step="${data.reviewStep}"]`)?.focus();return;
+    }
+    if(view==='review'&&Object.hasOwn(weeklyTimeKinds,data.reviewTimeKind)){
+      reviewTimeKind=reviewTimeKind===data.reviewTimeKind?'':data.reviewTimeKind;
+      renderContent();
+      $(`[data-review-time-kind="${data.reviewTimeKind}"]`)?.focus({preventScroll:true});return;
     }
     if(Object.hasOwn(data,'printWeek')&&view==='review'){printWeeklySummary();return;}
     if(data.reviewCarry){
@@ -1356,6 +1459,16 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     if (input.closest('[data-manage-form]')) input.setCustomValidity?.('');
   });
   root.addEventListener('change',event=>{
+    const target=event.target;
+    if(target.form?.dataset.manageForm==='calendar-import'){
+      if(target.name==='keepMissing'&&calendarImportDraft?.form===target.form){
+        calendarImportDraft.keepMissing=target.checked;renderImportPreview();$('[name="keepMissing"]')?.focus();
+      }else if(target.name==='source'||target.name==='calendar'){
+        calendarImportRequest++;calendarImportDraft=null;
+        $('#calendar-import-preview').hidden=true;$('#planner-import-error').hidden=true;
+      }
+      return;
+    }
     const input=event.target;
     if(input.id==='weekly-include-handoffs'){includeWeeklyHandoffs=input.checked;return;}
     if(input.id==='weekly-hide-zero-focus'){hideZeroFocusDays=input.checked;return;}

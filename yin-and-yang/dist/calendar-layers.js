@@ -47,12 +47,30 @@ export function eventCalendarColor(event,calendars){
   const id=eventCalendarId(event,calendars);
   return calendarColor(event.color)||(event.manual?(calendars.find(calendar=>calendar.id===id)?.color||'jade'):importedCalendarColor(id));
 }
-export function calendarCatalog(calendars,events){
+export function loadCalendarImports(value){
+  const records=new Map();
+  for(const item of Array.isArray(value)?value:[]){
+    if(typeof item?.id==='string'&&item.id&&item.id.length<=150&&Number.isFinite(item.importedAt)&&item.importedAt>0&&item.importedAt<=8.64e15){
+      records.set(item.id,{id:item.id,importedAt:item.importedAt});
+    }
+  }
+  return [...records.values()];
+}
+export function importFreshness(importedAt,now=Date.now()){
+  if(!importedAt)return {label:'Import date unknown',stale:true};
+  const stale=now-importedAt>=14*86400000;
+  return {label:`Last import ${new Date(importedAt).toLocaleDateString([],{dateStyle:'medium'})}${stale?' · May be out of date':''}`,stale};
+}
+export function calendarCatalog(calendars,events,history=[]){
   const imports=new Map();
+  const dates=new Map(history.map(item=>[item.id,item.importedAt]));
+  function add(source){
+    const id='import:'+source;
+    if(!imports.has(id))imports.set(id,{id,source,name:source.replace(/[.]ics$/i,''),color:importedCalendarColor(id),imported:true,importedAt:dates.get(source)});
+  }
+  for(const {id} of history)add(id);
   for(const event of events){
-    if(event.manual)continue;
-    const id=eventCalendarId(event,calendars);
-    if(!imports.has(id))imports.set(id,{id,name:(event.source||'Imported calendar').replace(/[.]ics$/i,''),color:importedCalendarColor(id),imported:true});
+    if(!event.manual)add(event.source||'Imported calendar');
   }
   return [...calendars,...[...imports.values()].sort((a,b)=>a.name.localeCompare(b.name))];
 }
