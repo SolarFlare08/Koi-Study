@@ -2,6 +2,7 @@ import {allDayEvents, calendarBlocks, calendarFocusKey, calendarTaskBlock, openF
 import {dayKey, taskPriority, taskStatus, unfinishedPrerequisites} from './state.js';
 import {unavailableRanges} from './availability.js';
 import {replaySessions} from './focus-replay.js';
+import {validCautiousEstimate} from './project-planning.js';
 
 const dayMinutes = 24 * 60;
 const minuteMs = 60_000;
@@ -479,6 +480,57 @@ export function forecastDeadline(task,tasks,events,history,now,cutoff,dailyCapac
   return {adjusted,logged,remaining,booked,standard,split,move};
 }
 
+function weekTaskHold(task,work,today,tasksById){
+  if(task.deadline<today)return 'overdue';
+  if(task.waitingFor)return 'waiting';
+  if(work.noOccurrence)return 'occurrence';
+  if(unfinishedPrerequisites(task,tasksById).length)return 'prerequisite';
+  return '';
+}
+
+function allocateWeeklyWork(days,task,work,minutes,cooldown){
+  for(const day of days){
+    if(day.date>task.deadline||!minutes)break;
+    if(task.snoozedUntil>day.date)continue;
+    while(minutes&&day.remaining&&day.ranges.length){
+      const range=day.ranges[0];
+      const length=Math.min(focusBlockMinutes,day.remaining,minutes,range.end-range.start);
+      day.slots.push({taskId:task.id,date:day.date,start:range.start,minutes:length,occurrence:work.occurrence});
+      range.start+=length+cooldown;
+      day.remaining-=length;
+      minutes-=length;
+      if(range.start>=range.end)day.ranges.shift();
+    }
+  }
+  return minutes;
+}
+
+function spareStudyTime(day){
+  return Math.min(day.remaining,day.ranges.reduce((total,range)=>total+range.end-range.start,0));
+}
+
+function weeklyEstimateImpact(days,deadlines,workByTask,planned,today,tasksById,cooldown){
+  const preview=days.map(day=>({...day,ranges:day.ranges.map(range=>({...range})),slots:[]}));
+  const risks=[];
+  let minutes=0;
+  for(const task of deadlines){
+    const work=workByTask.get(task.id),cautious=validCautiousEstimate(task.estimate,task.cautiousEstimate);
+    if(!work||!cautious||cautious===task.estimate)continue;
+    const credited=work.recorded+work.booked+(planned.get(task.id)||0);
+    const extra=Math.max(0,cautious-credited)-Math.max(0,task.estimate-credited);
+    if(!extra)continue;
+    minutes+=extra;
+    const hold=weekTaskHold(task,work,today,tasksById);
+    const unplaced=hold?extra:allocateWeeklyWork(preview,task,work,extra,cooldown);
+    if(unplaced)risks.push({task,reason:hold||'capacity',unplaced});
+  }
+  if(!minutes)return null;
+  const impact=preview.map((day,index)=>({date:day.date,
+    minutes:day.slots.reduce((sum,slot)=>sum+slot.minutes,0),
+    before:spareStudyTime(days[index]),after:spareStudyTime(day)}));
+  return {minutes,risks,days:impact};
+}
+
 export function draftStudyWeek({tasks, events, history, availability, tasksById}, {date, start, end, capacity,cooldown=0,proposed}, now = new Date()) {
   const first = new Date(`${date}T00:00:00`);
   const today = dayKey(now);
@@ -505,18 +557,26 @@ export function draftStudyWeek({tasks, events, history, availability, tasksById}
   if(proposed){
     const byDay=new Map(days.map(day=>[day.date,day]));
     const byTask=new Map(deadlines.map(task=>[task.id,task]));
+    const reservations=new Map(days.map(day=>[day.date,[]]));
     for(const slot of [...proposed].sort((a,b)=>a.start-b.start)){
       const day=byDay.get(slot.date),task=byTask.get(slot.taskId),work=workByTask.get(slot.taskId);
       if(!day)continue;
       day.slots.push(slot);
       const minutes=slot.minutes,start=slot.start;
       const fits=day.ranges.some(range=>range.start<=start&&start+minutes<=range.end);
-      const overlaps=day.slots.some(other=>other!==slot&&other.start+other.minutes+cooldown>start);
+      const reserved=reservations.get(day.date);
+      const prior=reserved.at(-1);
+      const overlaps=prior&&prior.end+cooldown>start;
       if(!task||task.waitingFor||!work||work.noOccurrence||slot.occurrence!==work.occurrence||task.deadline<slot.date||task.snoozedUntil>slot.date||
         unfinishedPrerequisites(task,tasksById).length||!Number.isInteger(start)||!Number.isInteger(minutes)||minutes<1||
         minutes>focusBlockMinutes||minutes>day.remaining||!fits||overlaps){invalid.push(slot);continue;}
       day.remaining-=minutes;
+      reserved.push({start,end:start+minutes});
       planned.set(task.id,(planned.get(task.id)||0)+minutes);
+    }
+    for(const day of days){
+      const busy=withCooldown(reservations.get(day.date),cooldown);
+      day.ranges=day.ranges.flatMap(range=>freeRanges(busy,range.start,range.end));
     }
   }
   for (const task of deadlines) {
@@ -531,31 +591,18 @@ export function draftStudyWeek({tasks, events, history, availability, tasksById}
     const work = workByTask.get(task.id);
     let unplaced = Math.max(0,work.unplaced-(planned.get(task.id)||0));
     if (!unplaced) continue;
-    let reason = proposed?'unplanned':'capacity';
-    if (task.deadline < today) reason = 'overdue';
-    else if (task.waitingFor) reason = 'waiting';
-    else if (work.noOccurrence) reason = 'occurrence';
-    else if (unfinishedPrerequisites(task, tasksById).length) reason = 'prerequisite';
-    else if(!proposed){
-      for (const day of days) {
-        if (day.date > task.deadline || !unplaced) break;
-        if (task.snoozedUntil > day.date) continue;
-        while (unplaced && day.remaining && day.ranges.length) {
-          const range = day.ranges[0];
-          const minutes = Math.min(focusBlockMinutes, day.remaining, unplaced, range.end - range.start);
-          day.slots.push({taskId: task.id, date: day.date, start: range.start, minutes, occurrence: work.occurrence});
-          range.start += minutes+cooldown;
-          day.remaining -= minutes;
-          unplaced -= minutes;
-          if (range.start >= range.end) day.ranges.shift();
-        }
-      }
+    const hold=weekTaskHold(task,work,today,tasksById);
+    const reason=hold||(proposed?'unplanned':'capacity');
+    if(!hold&&!proposed){
+      const needed=unplaced;
+      unplaced=allocateWeeklyWork(days,task,work,unplaced,cooldown);
+      planned.set(task.id,needed-unplaced);
     }
     if (unplaced) risks.push({task, reason, unplaced});
   }
 
-  return {days: days.map(({date, slots, context,remaining,ranges}) => ({date, slots,context,
-    flexibility:Math.min(remaining,ranges.reduce((sum,range)=>sum+range.end-range.start,0))})), risks, invalid, deadlines: deadlines.length};
+  return {days: days.map(day=>({date:day.date,slots:day.slots,context:day.context,flexibility:spareStudyTime(day)})),
+    risks,invalid,deadlines:deadlines.length,cautious:weeklyEstimateImpact(days,deadlines,workByTask,planned,today,tasksById,cooldown)};
 }
 
 export function compareStudyWeeks(data,settings,now=new Date()){

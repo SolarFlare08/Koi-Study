@@ -660,8 +660,13 @@ export const helpTopics = [
       'Choose `Compare drafts` to preview Lighter week at two thirds of your daily limit and Earlier finish at the full limit. Compare deadlines covered, the last new block, and spare study capacity. Select one to load it into the editable draft.',
       'Use `Edit block` to change its day, start, or duration. Use `Skip block` to set it aside, or `Restore block` under Skipped blocks to bring it back. The draft shows pending blocks and planned time.',
       'Choose `Approve day` to add that date’s blocks to Calendar. Review or edit any remaining days separately.'],
-    action:'build-week', actionLabel:'Open Build my week', related:['deadline-plan','availability','workload']
+    action:'build-week', actionLabel:'Open Build my week', related:['estimate-ranges','deadline-plan','availability','workload']
   },
+  {id:'estimate-ranges',group:'Calendar & planning',title:'Plan with likely and cautious estimates',summary:'See which days would lose spare time if tasks ran long.',steps:[
+    'Open a task in Planner or Calendar. Under Schedule, enter your Likely estimate and an optional Cautious estimate at least as long. Use the likely value for your usual plan and the cautious one for a realistic overrun.',
+    'Open Build my week and choose Draft week. If work takes longer shows how much extra time those tasks may need and which deadlines might run out of room. Each affected day shows the spare time before and after the cautious estimate.',
+    'The preview credits logged focus and existing bookings, then looks for extra space around the draft and commitments. Edit or skip a block to update the preview. Approve day adds the displayed blocks only.'
+  ],action:'build-week',actionLabel:'Open Build my week',related:['build-week','deadline-plan','workload']},
   {
     id:'multiple-blocks', group:'Calendar & planning', title:'Give one task multiple calendar blocks',
     summary:'Reserve several work periods without creating duplicate tasks.',

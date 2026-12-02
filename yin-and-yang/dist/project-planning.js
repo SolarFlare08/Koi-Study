@@ -22,6 +22,10 @@ const strings=(values,limit)=>Array.isArray(values)
   ? [...new Set(values.filter(value=>typeof value==='string').map(value=>value.trim().slice(0,limit)).filter(Boolean))]
   : [];
 
+export function validCautiousEstimate(likely,cautious){
+  return Number.isInteger(likely)&&likely>0&&Number.isInteger(cautious)&&cautious>=likely&&cautious<=1440?cautious:null;
+}
+
 export function taskTemplate(value){
   if(typeof value?.id!=='string'||typeof value.name!=='string'||!value.name.trim())return null;
   return {
@@ -29,7 +33,8 @@ export function taskTemplate(value){
     description:typeof value.description==='string'?value.description.slice(0,2000):'',
     subtasks:strings(value.subtasks,160),
     labels:strings(value.labels,40),
-    estimate:Number.isInteger(value.estimate)&&value.estimate>=1&&value.estimate<=1440?value.estimate:null
+    estimate:Number.isInteger(value.estimate)&&value.estimate>=1&&value.estimate<=1440?value.estimate:null,
+    cautiousEstimate:validCautiousEstimate(value.estimate,value.cautiousEstimate)
   };
 }
 

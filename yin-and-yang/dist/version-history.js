@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.6',date:'2026-12-01',title:'Plan with estimate ranges',changes:[
+    'Save a likely estimate and an optional cautious estimate on a task or reusable task template.',
+    'Weekly drafts show where higher estimates would use spare study time and which deadlines need more room.'
+  ]},
   {version:'6.2.5',date:'2026-12-01',title:'Start a task with a concrete first step',changes:[
     'Define a first step from Garden and save it at the top of the task’s checklist.',
     'Start a 5-, 10-, or 15-minute setup session immediately and open its checklist right beside the countdown.'

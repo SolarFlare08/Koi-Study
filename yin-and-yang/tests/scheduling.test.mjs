@@ -8,6 +8,42 @@ import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
 
+test('cautious estimates use only free time around automatic and edited weekly blocks',()=>{
+  const task={id:'report',text:'Report',estimate:30,cautiousEstimate:70,deadline:'2026-11-13'};
+  const input={tasks:[task],events:[],history:[],availability:[],tasksById:new Map([[task.id,task]])};
+  const settings={date:'2026-11-13',start:540,end:600,capacity:60,cooldown:5};
+  const now=date(13,8);
+  const draft=draftStudyWeek(input,settings,now);
+  assert.equal(draft.days[0].slots[0].minutes,30);
+  assert.deepEqual(draft.cautious.days[0],{date:task.deadline,minutes:25,before:25,after:0});
+  assert.equal(draft.cautious.risks[0].unplaced,15);
+  assert.equal(draft.risks.length,0);
+  const proposed=[{...draft.days[0].slots[0],start:560}];
+  const edited=draftStudyWeek(input,{...settings,proposed},now);
+  assert.deepEqual(edited.days[0].slots,proposed);
+  assert.deepEqual(edited.cautious.days[0],{date:task.deadline,minutes:20,before:20,after:0});
+  assert.equal(edited.cautious.risks[0].unplaced,20);
+  assert.equal(edited.cautious.days[1].minutes,0);
+});
+
+test('cautious estimates credit focus and existing bookings and survive reload',()=>{
+  const state=freshState(),now=date(13,8);
+  state.tasks=[{id:'paper',text:'Paper',done:false,estimate:45,cautiousEstimate:75,deadline:'2026-11-13',
+    blocks:[{id:'reserved',date:'2026-11-13',time:'09:00',minutes:15}]}];
+  state.taskTemplates=[{id:'template',name:'Paper',estimate:45,cautiousEstimate:75}];
+  const saved=loadState({getItem:()=>JSON.stringify(state)});
+  assert.equal(saved.taskTemplates[0].cautiousEstimate,75);
+  const [task]=saved.tasks;
+  assert.equal(task.cautiousEstimate,75);
+  const input={tasks:[task],events:[],history:[{taskId:task.id,mode:'focus',outcome:'completed',focusMs:50*60000,finishedAt:+now}],
+    availability:[],tasksById:new Map([[task.id,task]])};
+  const draft=draftStudyWeek(input,{date:task.deadline,start:540,end:600,capacity:60,cooldown:5},now);
+  assert.equal(draft.days[0].slots.length,0);
+  assert.equal(draft.cautious.minutes,10);
+  assert.equal(draft.cautious.days[0].minutes,10);
+  assert.equal(draft.cautious.risks.length,0);
+});
+
 test('Light capacity survives reload for today, counts focus across midnight, and protects near deadlines and prerequisites',()=>{
   const day='2026-11-13', now=date(13,10);
   const state=freshState();

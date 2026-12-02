@@ -12,7 +12,7 @@ import {loadFinishedBooks,loadReadingNotes,loadLibraryBooks,loadShelfRows,loadBo
 import {loadReadingCollections} from './reading-progress.js';
 import {loadAvailability} from './availability.js';
 import {loadStickyNotes} from './sticky-notes.js';
-import {projectDecision,projectMilestone,taskTemplate,loadProjectResources} from './project-planning.js';
+import {projectDecision,projectMilestone,taskTemplate,loadProjectResources,validCautiousEstimate} from './project-planning.js';
 import {loadGardenGrowth} from './garden-growth.js';
 import {addReplayEvent,loadReplay} from './focus-replay.js';
 import {loadExamPlans} from './exam-plans.js';
@@ -157,6 +157,7 @@ function loadTask(task) {
     occurrenceMinutes:Object.fromEntries(Object.entries(task.occurrenceMinutes||{}).filter(([day,minutes])=>isDay(day)&&Number.isInteger(minutes)&&minutes>0&&minutes<=1440)),
     ...(Array.isArray(task.excludedDays)?{excludedDays:task.excludedDays.filter(isDay)}:{}),
     estimate:Number.isInteger(task.estimate) && task.estimate > 0 && task.estimate <= 1440 ? task.estimate : null,
+    cautiousEstimate:validCautiousEstimate(task.estimate,task.cautiousEstimate),
     minimumUsefulMinutes:Number.isInteger(task.minimumUsefulMinutes)&&task.minimumUsefulMinutes>=1&&task.minimumUsefulMinutes<=1440?task.minimumUsefulMinutes:null,
     energy:Object.hasOwn(taskEnergyLevels,task.energy)?task.energy:'',
     repeat,

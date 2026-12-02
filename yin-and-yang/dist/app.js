@@ -54,7 +54,7 @@ import {agendaConflicts,agendaGaps,canPlanDeadline,compareStudyWeeks,draftStudyW
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
-import {taskTemplate,projectResource} from './project-planning.js';
+import {taskTemplate,projectResource,validCautiousEstimate} from './project-planning.js';
 import {validTemplateDay,loadDayTemplates,captureCalendarDay,previewCalendarDay,copyCalendarDay} from './calendar-day-templates.js';
 import {deadlinePace,estimateSamples,estimateSummary,suggestTaskEstimate,taskSplitSuggestion} from './planner-report.js';
 import {blockSplitPreview,loadRoutinePhase,routinePhases} from './state.js';
@@ -4384,6 +4384,9 @@ function editTaskTemplate(button){
     if(!fields.title.value.trim())fields.title.value=selected.name;
     if(!fields.description.value.trim())fields.description.value=selected.description;
     if(!fields.estimate.value&&selected.estimate)fields.estimate.value=selected.estimate;
+    if(!fields.cautiousEstimate.value&&validCautiousEstimate(fields.estimate.valueAsNumber,selected.cautiousEstimate)){
+      fields.cautiousEstimate.value=selected.cautiousEstimate;
+    }
     const labels=[...new Set([...taskLabels(fields.labels.value),...selected.labels])].join(', ');
     fields.labels.maxLength=Math.max(240,labels.length);
     fields.labels.value=labels;
@@ -4398,10 +4401,11 @@ function editTaskTemplate(button){
   const prior=state.taskTemplates;
   let template;
   if(action==='save'){
+    if(!fields.cautiousEstimate.reportValidity())return;
     const name=$('#task-template-name').value.trim()||fields.title.value.replace(/\s+/g,' ').trim().slice(0,100);
     template=taskTemplate({
       id:crypto.randomUUID(),name,description:fields.description.value,
-      labels:taskLabels(fields.labels.value),estimate:Number(fields.estimate.value),
+      labels:taskLabels(fields.labels.value),estimate:fields.estimate.valueAsNumber,cautiousEstimate:fields.cautiousEstimate.valueAsNumber,
       subtasks:[...[...form.querySelectorAll('input[name^="sub:"]')].map(input=>input.value),...fields.subtasks.value.split('\n')]
     });
     if(!template||prior.some(item=>item.name.toLowerCase()===template.name.toLowerCase())){
@@ -4518,9 +4522,14 @@ function taskEditor(){
             ${tomorrowScheduleButton()}
             <div class="task-editor-grid">
               <div><label class="field-label" for="task-repeat">Repeat</label><select id="task-repeat" name="repeat" aria-describedby="task-repeat-hint">${options}</select></div>
-              <div><label class="field-label" for="task-estimate">Estimate (min)</label><input id="task-estimate" name="estimate" type="number" min="1" max="1440" step="1" value="${values.estimate??''}" placeholder="60" aria-describedby="minimum-useful-warning"></div>
-              <div><label class="field-label" for="task-minimum-useful">Minimum useful (min)</label><input id="task-minimum-useful" name="minimumUsefulMinutes" type="number" min="1" max="1440" step="1" value="${values.minimumUsefulMinutes??''}" placeholder="Optional" aria-describedby="minimum-useful-warning"></div>
               <div><label class="field-label" for="task-energy">Energy</label><select id="task-energy" name="energy">${energyOptions(values.energy,'Not set')}</select></div>
+              <div><label class="field-label" for="task-estimate">Likely estimate (min)</label><input id="task-estimate" name="estimate" type="number" min="1" max="1440" step="1" value="${values.estimate??''}" placeholder="60" aria-describedby="minimum-useful-warning"></div>
+              <div><label class="field-label" for="task-cautious-estimate">Cautious estimate (min)</label><input id="task-cautious-estimate" name="cautiousEstimate" type="number" min="1" max="1440" step="1" value="${values.cautiousEstimate??''}" placeholder="Optional" aria-describedby="cautious-estimate-hint cautious-estimate-error"></div>
+            </div>
+            <p id="cautious-estimate-hint">Use a higher estimate to see how much extra time a weekly draft would need.</p>
+            <p id="cautious-estimate-error" class="event-error" role="status" hidden></p>
+            <div class="task-editor-grid">
+              <div><label class="field-label" for="task-minimum-useful">Minimum useful (min)</label><input id="task-minimum-useful" name="minimumUsefulMinutes" type="number" min="1" max="1440" step="1" value="${values.minimumUsefulMinutes??''}" placeholder="Optional" aria-describedby="minimum-useful-warning"></div>
             </div>
             <p id="minimum-useful-warning" role="status" hidden></p>
             <div class="estimate-suggestion" data-estimate-suggestion hidden></div>
@@ -5472,7 +5481,7 @@ function taskEditValues(task,tasks){
     Project:project?.name||task.projectId||'Inbox',
     Section:project?.sections?.find(item=>item.id===task.sectionId)?.name||task.sectionId||'',
     Date:task.date||'', Time:task.time||'', Repeat:task.repeat==='interval'?`Every ${task.repeatEvery} days`:taskFrequencies[task.repeat||'none'],
-    Estimate:task.estimate??'', 'Minimum useful time':task.minimumUsefulMinutes??'', Energy:task.energy||'',
+    'Likely estimate':task.estimate??'', 'Cautious estimate':task.cautiousEstimate??'', 'Minimum useful time':task.minimumUsefulMinutes??'', Energy:task.energy||'',
     Deadline:task.deadline||'', Snooze:task.snoozedUntil||'', Priority:`P${taskPriority(task)}`, Color:task.calendarColor||'',
     Labels:(task.labels||[]).join(', '), Reminder:task.reminderAt?new Date(task.reminderAt).toLocaleString():'',
     Prerequisites:(task.prerequisiteIds||[]).map(id=>tasks.find(item=>item.id===id)?.text||id).join(', '),
@@ -6914,7 +6923,13 @@ function updateScheduleEditor(form){
   if(region.innerHTML!==markup)region.innerHTML=markup;
   if(isTask){
     const warning=form.querySelector('#minimum-useful-warning');
-    const {estimate,minimumUsefulMinutes}=fields;
+    const {estimate,cautiousEstimate,minimumUsefulMinutes}=fields;
+    const estimateError=form.querySelector('#cautious-estimate-error');
+    const rangeError=cautiousEstimate.value&&!validCautiousEstimate(estimate.valueAsNumber,cautiousEstimate.valueAsNumber)
+      ?estimate.value?'Enter a cautious estimate at least as long as your likely estimate, up to 1,440 minutes.':'Enter a likely estimate first.':'';
+    cautiousEstimate.setCustomValidity(rangeError);
+    estimateError.hidden=!rangeError;
+    if(estimateError.textContent!==rangeError)estimateError.textContent=rangeError;
     const exceeds=estimate.validity.valid&&minimumUsefulMinutes.validity.valid&&minimumUsefulMinutes.valueAsNumber>estimate.valueAsNumber;
     const warningText=exceeds?`${minimumUsefulMinutes.value} min to get started exceeds the ${estimate.value} min estimate.`:'';
     warning.hidden=!exceeds;
@@ -7055,6 +7070,10 @@ function weekData(){
 function currentWeekDraft(proposed){
   return draftStudyWeek(weekData(),{...weekSettings,proposed});
 }
+function weekCautiousSpare(cautious){
+  return cautious.days.reduce(({before,after},day)=>({before:before+day.before,after:after+day.after}),{before:0,after:0});
+}
+
 function weekComparisonMarkup(){
   if(!weekComparison.length)return '';
   return `<div class="week-comparison" aria-label="Weekly draft comparison">${weekComparison.map(({id,name,settings,draft})=>{
@@ -7062,8 +7081,11 @@ function weekComparisonMarkup(){
     const planned=used.flatMap(day=>day.slots).reduce((sum,slot)=>sum+slot.minutes,0);
     const flex=draft.days.reduce((sum,day)=>sum+day.flexibility,0);
     const covered=draft.deadlines-draft.risks.length;
+    const cautious=draft.cautious;
+    const shortfall=cautious?.risks.reduce((sum,risk)=>sum+risk.unplaced,0)||0;
     return `<section><h3>${name}</h3><p>${settings.capacity} min/day limit · ${minutesLabel(planned)} proposed</p>
       <p>${covered} of ${draft.deadlines} deadlines covered · ${minutesLabel(flex)} spare study capacity</p>
+      ${cautious?`<p>Cautious estimates · ${minutesLabel(weekCautiousSpare(cautious).after)} spare${shortfall?` · ${minutesLabel(shortfall)} extra won’t fit`:''}</p>`:''}
       <p>${used.length?`Last new block · ${shortScheduleDate(used.at(-1).date)}`:'No new blocks'}</p>
       ${draft.risks.length?`<ul>${draft.risks.map(risk=>`<li>${escape(risk.task.text)} · ${weekRiskText(risk)}</li>`).join('')}</ul>`:''}
       <button type="button" class="panel-primary" data-use-week-draft="${id}">Use ${name.toLowerCase()}</button></section>`;
@@ -7080,15 +7102,30 @@ function weekRiskText({reason,unplaced}){
   return `${minutesLabel(unplaced)} couldn’t fit before the deadline`;
 }
 
+function weekCautiousMarkup(cautious){
+  if(!cautious)return '';
+  const {before,after}=weekCautiousSpare(cautious);
+  const shortfall=cautious.risks.reduce((sum,risk)=>sum+risk.unplaced,0);
+  return `<section class="week-cautious" aria-labelledby="week-cautious-heading">
+    <h4 id="week-cautious-heading">If work takes longer</h4>
+    <p><strong>${minutesLabel(cautious.minutes)} more focus</strong> at your cautious estimates · Spare this week ${minutesLabel(before)} → ${minutesLabel(after)}</p>
+    ${shortfall?`<div class="week-cautious-risk"><strong>${minutesLabel(shortfall)} of extra work won’t fit</strong>
+      <ul>${cautious.risks.map(risk=>`<li>${escape(risk.task.text)} · ${risk.task.estimate}–${risk.task.cautiousEstimate} min · ${weekRiskText(risk)}</li>`).join('')}</ul></div>`:''}
+    <p>This preview places extra time around your current draft and commitments. Approving a day adds only the displayed blocks.</p>
+  </section>`;
+}
+
 function buildWeekMarkup(){
   const heading=header('PLANNER','Build my week');
   const {date,start,end,capacity,cooldown}=weekSettings;
   const tasks=taskIndex();
-  const results=weekDraft?.days.map(day=>{
+  const results=weekDraft?.days.map((day,index)=>{
     const approved=approvedWeekDays.get(day.date)||0;
+    const impact=weekDraft.cautious?.days[index];
     const label=new Date(`${day.date}T12:00:00`).toLocaleDateString([],{weekday:'long',month:'short',day:'numeric'});
     return `<section class="week-draft-day"><h3>${label}</h3>
       ${approved?`<p>${approved} ${approved===1?'block':'blocks'} approved</p>`:''}
+      ${impact?.minutes?`<p class="week-cautious-day"><strong>+${minutesLabel(impact.minutes)} cautious</strong> · ${minutesLabel(impact.before)} → ${minutesLabel(impact.after)} spare</p>`:''}
       ${day.slots.length?`<ul>${day.slots.map(slot=>{
         const task=tasks.get(slot.taskId);
         const invalid=weekDraft.invalid.includes(slot);
@@ -7125,6 +7162,7 @@ function buildWeekMarkup(){
       ${weekDraft.risks.length?`<section class="week-draft-risks"><h4>Deadlines at risk</h4><ul>${weekDraft.risks.map(risk=>
         `<li><strong>${escape(risk.task.text)}</strong><span>Due ${shortScheduleDate(risk.task.deadline)} · ${weekRiskText(risk)}</span></li>`).join('')}</ul></section>`:
         `<p>${weekDraft.deadlines?'The draft and existing work cover the estimated time for these deadlines.':'No open tasks have deadlines in this range or earlier.'}</p>`}
+      ${weekCautiousMarkup(weekDraft.cautious)}
       <div class="week-draft-days">${results}</div>
       ${skippedWeekSlots.length?`<details open class="week-draft-skipped"><summary>Skipped blocks (${skippedWeekSlots.length})</summary>
         <ul>${skippedWeekSlots.map(slot=>`<li><span><strong>${escape(tasks.get(slot.taskId)?.text||'Task unavailable')}</strong>
@@ -8911,7 +8949,7 @@ root.addEventListener('input',e=>{
     $('#prerequisite-no-results').hidden=matches>0;
   }
   if(e.target.form?.matches('#task-editor-form,#block-editor-form')&&
-    ['date','time','estimate','minimumUsefulMinutes','minutes','deadline','repeat','title','labels'].includes(e.target.name))updateScheduleEditor(e.target.form);
+    ['date','time','estimate','cautiousEstimate','minimumUsefulMinutes','minutes','deadline','repeat','title','labels'].includes(e.target.name))updateScheduleEditor(e.target.form);
   if(e.target.id==='focus-minutes'||e.target.id==='break-minutes')formatDurationInput(e);
   if(e.target.dataset.soundLevel)changeSound(e.target.dataset.soundLevel,Number(e.target.value));
   if(e.target.id==='notes-input')saveScratchpad(e.target.value);
@@ -9035,7 +9073,7 @@ root.addEventListener('change',event=>{
     form.querySelector('[type="submit"]').disabled=!slots.length;
   }
   if(form?.matches('#task-editor-form,#block-editor-form')&&
-    ['date','time','estimate','minimumUsefulMinutes','minutes','deadline','repeat'].includes(event.target.name))updateScheduleEditor(form);
+    ['date','time','estimate','cautiousEstimate','minimumUsefulMinutes','minutes','deadline','repeat'].includes(event.target.name))updateScheduleEditor(form);
   if(event.target.name==='prerequisite')$('#prerequisite-error').hidden=true;
   if(form?.id==='replan-form'||form?.id==='replan-cutoff-form')updateReplanApply();
   if(form?.id==='ritual-schedules-form'&&event.target.matches('[data-ritual-placement]')){
@@ -9409,6 +9447,10 @@ root.addEventListener('submit',e=>{
     persist();render();toast('Your rhythm is saved.');closePanel();
   }
   if(e.target.id==='task-editor-form'){
+    const {estimate,cautiousEstimate}=e.target.elements;
+    if(cautiousEstimate.value&&!validCautiousEstimate(estimate.valueAsNumber,cautiousEstimate.valueAsNumber)){
+      updateScheduleEditor(e.target);cautiousEstimate.reportValidity();return;
+    }
     if(!reviewTaskEditorSave(e.target,e.submitter))return;
     const handoff=readHandoff(e.target);
     if(!handoff)return;
@@ -9476,7 +9518,8 @@ root.addEventListener('submit',e=>{
       description:fields.get('description').trim(),
       ...handoff,
       date:fields.get('date')||(repeat!=='none'||fields.get('time')?dayKey():''),
-      time:fields.get('time'), estimate:Number(fields.get('estimate'))||null,minimumUsefulMinutes:Number(fields.get('minimumUsefulMinutes'))||null,
+      time:fields.get('time'), estimate:estimate.valueAsNumber||null,cautiousEstimate:validCautiousEstimate(estimate.valueAsNumber,cautiousEstimate.valueAsNumber),
+      minimumUsefulMinutes:Number(fields.get('minimumUsefulMinutes'))||null,
       energy:Object.hasOwn(taskEnergyLevels,fields.get('energy'))?fields.get('energy'):'',repeat,
       repeatEvery:Number(fields.get('repeatEvery'))||2,
       priority:priorityLevel!==4, priorityLevel,calendarColor:taskCalendarColor(fields.get('calendarColor')==='custom'?fields.get('customColor'):fields.get('calendarColor')),
