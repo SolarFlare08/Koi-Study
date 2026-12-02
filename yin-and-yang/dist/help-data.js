@@ -701,10 +701,11 @@ export const helpTopics = [
     id:'replan', group:'Calendar & planning', title:'Replan missed work before a cutoff',
     summary:'Review suggested moves for missed blocks before applying them.',
     steps:['In Calendar, choose `Replan today`. You can also find the action with `Ctrl+K`.',
+      'Enter `Minutes lost` to recover unfinished blocks that overlapped that part of today. For example, enter 90 to review the last hour and a half. Leave the field empty to review all missed blocks today.',
       'Set `Stop scheduling at` to your cutoff, such as 9 PM, and update the suggestions.',
-      'Review the proposed slots. The planner can suggest two shorter slots or tomorrow when a block will not fit today. Uncheck moves you do not want.',
+      'Review the draft, including the original and proposed times and anything that could not fit. The planner can suggest two shorter slots or tomorrow when a block will not fit today. Uncheck moves you do not want.',
       'Apply the selected moves. Use Undo in the confirmation message if you want to reverse them.'],
-    tip:'Suggestions avoid timed commitments, active work, and blocks that already have recorded focus. Nothing moves until you approve it.',
+    tip:'Suggestions respect timed commitments and their buffers, unavailable hours, your cutoff, and fixed blocks. Completed work and blocks with recorded focus stay in place.',
     action:'replan', actionLabel:'Open Replan today', related:['tomorrow','workload'], keywords:'missed overdue reschedule split cutoff'
   },
   {

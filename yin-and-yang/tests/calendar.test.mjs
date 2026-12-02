@@ -164,6 +164,29 @@ test('recorded focus follows a specific block and keeps partially worked blocks 
   assert.deepEqual(replanToday([task],[],now,null,{cutoff:21*60,focus:totals}).moves.map(move=>move.blockId),['c']);
 });
 
+test('lost-time recovery stays inside the window and respects existing commitments and buffers',()=>{
+  const now=new Date(2026,10,10,15),day='2026-11-10';
+  const task=(id,time,estimate,extra={})=>({id,text:id,repeat:'none',date:day,time,estimate,...extra});
+  const tasks=[
+    task('earlier','12:45',45),task('fixed','13:30',15,{flexibility:{mode:'fixed'}}),
+    task('finished','13:45',15,{done:true}),task('missed','14:00',30),
+    task('recorded','14:15',15),task('active','14:30',15),
+    task('interrupted','14:45',30),task('later','16:30',60)
+  ];
+  const event={start:+new Date(2026,10,10,15,45),end:+new Date(2026,10,10,16),bufferBefore:15,bufferAfter:15};
+  const plan=replanToday(tasks,[event],now,'active',{
+    cutoff:18*60,lostMinutes:90,focus:new Map([[JSON.stringify(['recorded',day,null]),5*60000]])
+  });
+  assert.equal(plan.lostFrom,13*60+30);
+  assert.equal(plan.lostUntil,15*60);
+  assert.deepEqual(plan.moves.map(move=>[move.taskId,move.day,move.parts]),[
+    ['missed',day,[{to:17*60+30,minutes:30}]],
+    ['interrupted',day,[{to:15*60,minutes:30}]]
+  ]);
+  assert.deepEqual(plan.unplaced,[]);
+  assert.equal(tasks.find(item=>item.id==='interrupted').time,'14:45');
+});
+
 test('the focus queue follows calendar blocks before unscheduled priority',()=>{
   const date=new Date(2026,10,10);
   const dated={id:'later',date:'2026-11-10',time:'14:00',repeat:'none'};

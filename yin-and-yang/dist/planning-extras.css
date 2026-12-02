@@ -422,6 +422,11 @@ button.project-context-item:hover { color: var(--planner-accent); }
 #tomorrow-find-slot { justify-self: start; }
 #replan-cutoff-form { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 12px; }
 #replan-cutoff-form input { width: auto; }
+#replan-cutoff-form>div { display:grid; gap:4px; flex:1 1 110px; }
+#replan-cutoff-form>div input { width:100%; min-width:0; }
+.replan-recovery-summary { margin-top:12px; padding:9px 11px; border:1px solid var(--surface-line); border-radius:8px; background:var(--surface-raised); }
+.replan-recovery-summary strong { font-size:13px; }
+.panel .replan-recovery-summary p { margin:2px 0 0; }
 .calendar-block[data-block-status],.planner-event[data-block-status] { --block-status: var(--surface-muted); }
 #app [data-block-status="focused"] { --block-status: #a7e2c7; }
 #app [data-block-status="partial"] { --block-status: #f2d38f; }

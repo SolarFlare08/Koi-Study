@@ -468,31 +468,39 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
   const day=dayKey(now);
   const nextDate=shiftDay(now,1), tomorrow=dayKey(nextDate);
   const elapsed=now.getHours()*60+now.getMinutes()+now.getSeconds()/60+now.getMilliseconds()/60000;
-  const blocks=calendarBlocks(tasks,now,events);
-  const isBusy=block=>block.event||openFocusBlock(block);
-  const busy=withCooldown(blocks.filter(block=>block.end+cooldown>elapsed&&isBusy(block)),cooldown);
-  const busyTomorrow=options?withCooldown(calendarBlocks(tasks,nextDate,events).filter(isBusy),cooldown):[];
-  if(options?.availability){
-    busy.push(...unavailableRanges(options.availability,now));
-    busyTomorrow.push(...unavailableRanges(options.availability,nextDate));
-    busy.sort((a,b)=>a.start-b.start);
-    busyTomorrow.sort((a,b)=>a.start-b.start);
-  }
-  const missed=blocks.filter(block=>block.task&&!block.task.waitingFor&&!block.continues&&block.end<=elapsed&&block.task.id!==lockedTaskId&&openFocusBlock(block)&&
-    calendarTaskBlock(block.task,block.blockId,block.occurrence)?.flexibility?.mode!=='fixed'&&
-    !focus.get(calendarFocusKey(block.task.id,block.occurrence,block.blockId)));
+  const lostMinutes=options?.lostMinutes;
+  const lostFrom=Number.isInteger(lostMinutes)&&lostMinutes>0?Math.max(0,Math.floor(elapsed)-lostMinutes):null;
+  const blocks=calendarBlocks(tasks,now);
+  const busyFor=(date,taskBlocks)=>[
+    ...withCooldown(taskBlocks.filter(openFocusBlock),cooldown),
+    ...planningEventRanges(events,date,cooldown),
+    ...unavailableRanges(options?.availability||[],date)
+  ].sort((a,b)=>a.start-b.start);
+  const busy=busyFor(now,blocks);
+  const busyTomorrow=options?busyFor(nextDate,calendarBlocks(tasks,nextDate)):[];
+  const missed=blocks.filter(block=>{
+    const missedTime=lostFrom===null?block.end<=elapsed:block.start<elapsed&&block.end>lostFrom;
+    return missedTime&&!block.task.waitingFor&&!block.continues&&block.task.id!==lockedTaskId&&openFocusBlock(block)&&
+      !focus.get(calendarFocusKey(block.task.id,block.occurrence,block.blockId));
+  });
   const moves=[], unplaced=[];
   for(const block of missed){
     const {task,blockId,start}=block;
-    const entry=task.blocks?.find(item=>item.id===blockId);
-    const minutes=entry?.minutes||scheduledTaskMinutes(task,block.occurrence);
+    const booking=calendarTaskBlock(task,blockId,block.occurrence);
+    if(!booking||booking.flexibility?.mode==='fixed')continue;
+    const {minutes,flexibility}=booking;
     const details={taskId:task.id,blockId:blockId||null,title:task.text,from:start,minutes};
-    const slots=openSlots(busy,elapsed,cutoff);
+    const earliest=flexibility?.earliest?timeMinutes(flexibility.earliest):0;
+    const latest=flexibility?.latest?Math.min(cutoff,timeMinutes(flexibility.latest)):cutoff;
+    // Keep other original bookings occupied so applying a subset of the draft stays safe.
+    const occupied=lostFrom!==null&&block.end>elapsed?
+      busy.filter(item=>item.task!==task||item.blockId!==blockId||item.occurrence!==block.occurrence):busy;
+    const slots=openSlots(occupied,Math.max(elapsed,earliest),latest);
     const whole=slots.find(slot=>slot.end-slot.start>=minutes);
     let parts=whole?[{to:whole.start,minutes}]:options?splitAcrossTwoSlots(slots,minutes):null;
     let targetDay=day, reserved=busy;
-    if(!parts&&options){
-      const next=openSlots(busyTomorrow,9*60,cutoff).find(slot=>slot.end-slot.start>=minutes);
+    if(!parts&&options&&(flexibility?.mode!=='flexible'||flexibility.tomorrow)){
+      const next=openSlots(busyTomorrow,Math.max(9*60,earliest),latest).find(slot=>slot.end-slot.start>=minutes);
       if(next){parts=[{to:next.start,minutes}];targetDay=tomorrow;reserved=busyTomorrow;}
     }
     if(!parts){unplaced.push(details);continue;}
@@ -500,7 +508,7 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     reserved.push(...withCooldown(parts.map(part=>({start:part.to,end:part.to+part.minutes})),cooldown));
     reserved.sort((a,b)=>a.start-b.start);
   }
-  return {day,moves,unplaced};
+  return {day,moves,unplaced,...(lostFrom===null?{}:{lostFrom,lostUntil:Math.floor(elapsed)})};
 }
 
 export function applyCalendarReplan(task,sourceDay,move){

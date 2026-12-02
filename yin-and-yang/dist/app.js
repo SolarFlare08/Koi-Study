@@ -7096,7 +7096,7 @@ function approveWeekDay(date){
   confirmChange(`${slots.length} focus ${slots.length===1?'block':'blocks'} added for ${shortScheduleDate(date)}.`);
 }
 
-let replanPreview;
+let replanPreview,replanLostMinutes=0;
 const availabilityDays=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 let editingAvailabilityId='';
 function availabilityMarkup(){
@@ -7143,7 +7143,9 @@ function currentReplan(){
   const locked=state.timer.block?.taskId||
     (state.timer.mode==='focus'&&state.timer.status!=='idle'?state.timer.taskSnapshot?.id:null);
   const cutoff=timeMinutes(state.replanCutoff)||24*60;
-  return replanToday(gardenTasks(),state.calendarEvents,new Date(),locked,{cutoff,focus:focusTotals(),availability:state.availability,cooldown:state.planningCooldown});
+  return replanToday(gardenTasks(),state.calendarEvents,new Date(),locked,{
+    cutoff,focus:focusTotals(),availability:state.availability,cooldown:state.planningCooldown,lostMinutes:replanLostMinutes
+  });
 }
 let tradeoffTaskId='', tradeoffPreview=[];
 function tradeoffLockedTask(){
@@ -7227,7 +7229,7 @@ function applyTradeoff(index){
   confirmChange(option.move?`Scheduled ${task.text} and moved ${option.move.title}.`:`Scheduled ${task.text}.`,undo);
 }
 function replanMarkup(){
-  const {day,moves,unplaced}=replanPreview;
+  const {day,moves,unplaced,lostFrom,lostUntil}=replanPreview;
   const date=new Date(day+'T12:00:00').toLocaleDateString([],{dateStyle:'long'});
   const proposed=moves.map((move,index)=>`<li><label>
     <input type="checkbox" name="move" value="${index}" checked>
@@ -7235,14 +7237,33 @@ function replanMarkup(){
       <small>${move.day===day?'Today':'Tomorrow'} · ${move.parts.map(part=>`${timeLabel(part.to)}–${timeLabel(part.to+part.minutes)}`).join(' + ')}</small></span>
   </label></li>`).join('');
   const noRoom=unplaced.map(move=>`<li>${escape(move.title)} · ${move.minutes} min</li>`).join('');
+  const durationFor=target=>moves.filter(move=>move.day===target).reduce((sum,move)=>sum+move.minutes,0);
+  const rest=lostFrom!==undefined?`<div class="replan-recovery-summary">
+    <strong>Review recovery · ${timeLabel(lostFrom)}–${timeLabel(lostUntil)}</strong>
+    <p>${minutesLabel(durationFor(day))} fit today · ${minutesLabel(durationFor(dayKey(shiftDay(new Date(day+'T12:00:00'),1))))} fit tomorrow</p>
+  </div>`:'';
   return `${header(escape(date),'Replan today')}
-    <form id="replan-cutoff-form"><label for="replan-cutoff">Stop scheduling at</label><input type="time" id="replan-cutoff" name="cutoff" value="${state.replanCutoff}" required><button type="submit" class="text-button">Update suggestions</button></form>
+    <form id="replan-cutoff-form">
+      <div><label for="replan-lost-minutes">Minutes lost</label><input type="number" id="replan-lost-minutes" name="lostMinutes" min="0" max="1440" step="1" value="${replanLostMinutes||''}" placeholder="All missed work"></div>
+      <div><label for="replan-cutoff">Stop scheduling at</label><input type="time" id="replan-cutoff" name="cutoff" value="${state.replanCutoff}" required></div>
+      <button type="submit" class="text-button">Update suggestions</button>
+    </form>
+    ${rest}
     ${moves.length?'<p>Choose which missed blocks to move. Each keeps its original duration.</p>':''}
     ${moves.length?`<form id="replan-form"><ul class="replan-moves">${proposed}</ul><div class="panel-actions"><button type="submit" class="panel-primary">Apply selected moves</button></div></form>`:''}
-    ${unplaced.length?`<div class="replan-unplaced"><h3>No slot before the cutoff today or tomorrow</h3><ul>${noRoom}</ul></div>`:''}
-    ${!moves.length&&!unplaced.length?'<p>No missed blocks for unfinished tasks today.</p>':''}`;
+    ${unplaced.length?`<div class="replan-unplaced"><h3>Couldn’t fit these blocks</h3><ul>${noRoom}</ul></div>`:''}
+    ${!moves.length&&!unplaced.length?`<p>${lostFrom===undefined?'No missed blocks for unfinished tasks today.':'No unfinished blocks to move in this window.'}</p>`:''}`;
+}
+function updateReplanApply(){
+  const form=$('#replan-form'),settings=$('#replan-cutoff-form');
+  if(!form||!settings)return;
+  const fields=settings.elements;
+  form.querySelector('[type="submit"]').disabled=!form.querySelector('input:checked')||
+    !fields.lostMinutes.validity.valid||Number(fields.lostMinutes.value)!==replanLostMinutes||fields.cutoff.value!==state.replanCutoff;
 }
 function applyReplan(form){
+  updateReplanApply();
+  if(form.querySelector('[type="submit"]').disabled)return;
   const selected=new FormData(form).getAll('move').map(index=>replanPreview.moves[Number(index)]).filter(Boolean);
   if(!selected.length)return;
   const current=currentReplan();
@@ -7259,8 +7280,8 @@ function applyReplan(form){
   const snapshots=new Map();
   for(const move of selected){
     const task=state.tasks.find(item=>item.id===move.taskId);
-    if(!snapshots.has(task.id))snapshots.set(task.id,captureTaskChange(task,['date','time','blocks','occurrenceTimes']));
-    applyCalendarReplan(task,current.day,move);
+    if(!snapshots.has(task.id))snapshots.set(task.id,captureTaskChange(task,['date','time','blocks','occurrenceTimes','occurrenceMinutes']));
+    moveTimedTaskBlock(task,current.day,move.blockId,move.day,move.parts);
   }
   const changes=[...snapshots.values()].map(snapshot=>snapshot()).filter(Boolean);
   const undo=latest=>{
@@ -8056,6 +8077,7 @@ calendarPanel.addEventListener('click',event=>{
   if(plan){openPanel('plan-tomorrow',plan);return;}
   const replan=event.target.closest('[data-replan-today]');
   if(replan){
+    replanLostMinutes=0;
     replanPreview=currentReplan();
     openPanel('replan-today',replan);
     return;
@@ -8724,6 +8746,7 @@ root.addEventListener('keydown',event=>{
   visiblePanel()?.querySelector('[data-home-tool]:not([hidden])')?.click();
 });
 root.addEventListener('input',e=>{
+  if(e.target.form?.id==='replan-cutoff-form')updateReplanApply();
   if(e.target.id==='garden-tool-search'){
     gardenToolQuery=e.target.value;
     filterGardenTools(visiblePanel());
@@ -8892,7 +8915,7 @@ root.addEventListener('change',event=>{
   if(form?.matches('#task-editor-form,#block-editor-form')&&
     ['date','time','estimate','minimumUsefulMinutes','minutes','deadline','repeat'].includes(event.target.name))updateScheduleEditor(form);
   if(event.target.name==='prerequisite')$('#prerequisite-error').hidden=true;
-  if(form?.id==='replan-form')form.querySelector('[type="submit"]').disabled=!form.querySelector('input:checked');
+  if(form?.id==='replan-form'||form?.id==='replan-cutoff-form')updateReplanApply();
   if(form?.id==='ritual-schedules-form'&&event.target.matches('[data-ritual-placement]')){
     const row=event.target.closest('[data-ritual-settings]'),timed=event.target.value==='timed';
     row.querySelector('.ritual-weekdays').hidden=event.target.value==='off';
@@ -9132,9 +9155,12 @@ root.addEventListener('submit',e=>{
     refreshPanel();confirmChange('Focus setup saved.');return;
   }
   if(e.target.id==='replan-cutoff-form'){
-    const cutoff=new FormData(e.target).get('cutoff'), previous=state.replanCutoff;
-    state.replanCutoff=cutoff;
-    if(!persist()){state.replanCutoff=previous;return;}
+    const {cutoff,lostMinutes}=e.target.elements,previous=state.replanCutoff;
+    if(cutoff.value!==previous){
+      state.replanCutoff=cutoff.value;
+      if(!persist()){state.replanCutoff=previous;return;}
+    }
+    replanLostMinutes=Number(lostMinutes.value);
     replanPreview=currentReplan();
     refreshPanel();
     $('#replan-cutoff').focus({preventScroll:true});

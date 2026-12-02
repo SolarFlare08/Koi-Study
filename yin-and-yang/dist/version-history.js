@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.1',date:'2026-12-01',title:'Recover the rest of the day after lost time',changes:[
+    'Enter how many minutes you lost to draft moves for unfinished blocks from that part of today.',
+    'Review the full draft, keep the moves you want, and apply them together around commitments, buffers, and your cutoff.'
+  ]},
   {version:'6.2.0',date:'2026-12-01',title:'A Garden brief for right now',changes:[
     'See the current task, next Calendar commitment, and a task you can finish before it in one compact panel.',
     'Start or resume focus, open the upcoming block, or start the suggested task directly from the brief.'
