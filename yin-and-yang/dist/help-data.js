@@ -898,6 +898,15 @@ export const helpTopics = [
     action:'calendar', actionLabel:'Open Calendar', related:['reading-shelf','daily-rituals'], keywords:'book annotation bookmark chapters pages target'
   },
   {
+    id:'reading-week-plan', group:'Reading & journal', title:'Plan pages around a book’s finish date',
+    summary:'Choose your reading days and see how many pages to read each time.',
+    steps:['Open an unfinished book in Reading and choose Set a reading plan. Pick a finish date and tick the days you can read. Add the total page count in Edit library entry if the book is missing it.',
+      'Read the dated page ranges under Reading plan. Use Earlier or Later to browse more targets. The shelf uses up to five recent bookmark sittings or page advances from annotation logs to estimate your pace.',
+      'Choose Save page in the reading bookmark, end a sitting, or log your page in Annotate. Upcoming targets recalculate from your current page. If the deadline needs a faster pace, the plan shows the required pages per day and when your recent pace would finish.',
+      'Use Edit reading plan to change days, choose a new deadline, or remove the plan. If the selected days run out, the shelf suggests catch-up dates using your next available days.'],
+    action:'reading', actionLabel:'Open Reading', related:['reading-shelf','reading-goal'], keywords:'finish date deadline weekly goal reading schedule reading days pages per sitting'
+  },
+  {
     id:'reading-shelf', group:'Reading & journal', title:'Build your Reading library',
     summary:'Add books directly to your bookshelf and open their reviews and annotation history.',
     steps:['Open Reading and click Add book. Enter a title, optional author and page count, and choose Want to read or Reading.',
@@ -912,7 +921,7 @@ export const helpTopics = [
       'Use `Add chapter note` on a book to save a question, quote, or insight. Use `Copy chapter reference` on a note to copy a reference like Golden Son · Ch. 14. Choose `Schedule review` on a note to see it again in three days.',
       'Use Calendar and the daily Annotate item to add your next log or goal. Ctrl+K can also find a book and open its history directly.'],
     tip:'Your library saves to this browser profile and site address. If books are missing after switching ports or browsers, reopen the original address and export a backup from there.',
-    action:'reading', actionLabel:'Open Reading', related:['reading-collections','chapter-reviews','reading-discussion','finished-books','reading-goal','search']
+    action:'reading', actionLabel:'Open Reading', related:['reading-week-plan','reading-collections','chapter-reviews','reading-discussion','finished-books','reading-goal','search']
   },
   {
     id:'reading-collections', group:'Reading & journal', title:'Arrange books in collections',

@@ -10,6 +10,7 @@ import {CAPTURE_PREFIX,readCaptures} from '../dist/capture.js';
 import {CROCHET_KEY,loadCrochet,logCrochetTime} from '../dist/crochet.js';
 import {JOURNAL_KEY,loadJournal} from '../dist/journal.js';
 import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readingForecast,readingShelf,saveLibraryBook} from '../dist/reading-shelf.js';
+import {loadReadingPlan,readingDay,readingWeekPlan,updatePageBookmark} from '../dist/reading-progress.js';
 import {youtubeContent,youtubeLinks} from '../dist/youtube-embed.js';
 import {dayKey,STORAGE_KEY,freshState,loadState,taskPriority} from '../dist/state.js';
 import {matchCommands} from '../dist/command-palette.js';
@@ -262,6 +263,52 @@ test('merged reading logs retain notes and give a range when session pace varies
   assert.equal(books[0].entries.length,3);
   assert.equal(merge.changes.readingNotes[0].bookTitle,'The Waves');
   assert.deepEqual(readingForecast(books[0]).range,[2,3]);
+});
+
+test('a reading plan uses selected days and redistributes missed pages from the current bookmark',()=>{
+  const goal=loadReadingPlan({startedOn:'2026-12-02',finishBy:'2026-12-12',days:[3,6,6,19],startPage:40,pace:30});
+  assert.deepEqual(goal.days,[3,6]);
+  const first=readingWeekPlan(goal,{current:40,total:140,pace:30},new Date(2026,11,2));
+  assert.deepEqual(first.rows,[{date:'2026-12-02',from:41,to:65},{date:'2026-12-05',from:66,to:90},
+    {date:'2026-12-09',from:91,to:115},{date:'2026-12-12',from:116,to:140}]);
+  const missed=readingWeekPlan(goal,{current:50,total:140,pace:30},new Date(2026,11,6));
+  assert.equal(missed.behind,40);
+  assert.equal(missed.required,45);
+  assert.equal(missed.atPace,'2026-12-16');
+  assert.deepEqual(missed.rows,[{date:'2026-12-09',from:51,to:95},{date:'2026-12-12',from:96,to:140}]);
+  const expired=readingWeekPlan(goal,{current:100,total:140},new Date(2026,11,13));
+  assert.equal(expired.available,0);
+  assert.deepEqual(expired.rows,[{date:'2026-12-16',from:101,to:120},{date:'2026-12-19',from:121,to:140}]);
+  const longer=readingWeekPlan({...goal,finishBy:'2027-03-01'},{current:40,total:270,pace:30,offset:7},new Date(2026,11,2));
+  assert.equal(longer.sittings,8);
+  assert.equal(longer.offset,7);
+  assert.deepEqual(longer.rows,[{date:'2026-12-26',from:243,to:270}]);
+});
+
+test('reading plans and bookmark pace survive a Reading-only backup and avoid counting the same log twice',()=>{
+  const state=freshState(),title='The Lake',storage=memoryStorage();
+  Object.assign(state,saveLibraryBook(state,null,{title,totalPages:180}).changes);
+  const id=state.libraryBooks[0].id,day=readingDay(),later=readingDay(new Date(),14);
+  assert.ok(manageShelfBook(state,id,'reading-plan',{finishBy:later,days:[]}).error);
+  Object.assign(state,manageShelfBook(state,id,'reading-plan',{finishBy:later,days:[1,3,5]}).changes);
+  const at=new Date(day+'T12:00:00').getTime();
+  let bookmark=updatePageBookmark({},'start',20,180,at);
+  bookmark=updatePageBookmark(bookmark,'finish',50,180,at+60000);
+  bookmark=updatePageBookmark(bookmark,'start',50,180,at+120000);
+  bookmark=updatePageBookmark(bookmark,'finish',70,180,at+180000);
+  state.libraryBooks[0].bookmark=bookmark;
+  state.dailyRituals[readingDay(new Date(),-1)]={annotate:{title,position:'20'}};
+  state.dailyRituals[day]={annotate:{title,position:'82',positionSavedAt:at+240000}};
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['reading'])));
+  const restored=loadState(storage);
+  assert.deepEqual(restored.libraryBooks[0].readingPlan,state.libraryBooks[0].readingPlan);
+  const book=readingShelf(restored.dailyRituals,[],[],restored.libraryBooks)[0];
+  const forecast=readingForecast(book);
+  assert.equal(forecast.current,82);
+  assert.equal(forecast.samples,2);
+  assert.equal(forecast.pace,25);
+  assert.equal(manageShelfBook(restored,id,'reading-plan',null).changes.libraryBooks[0].readingPlan,undefined);
 });
 
 test('editing a legacy finished book keeps annotations, links, and its original lantern',()=>{

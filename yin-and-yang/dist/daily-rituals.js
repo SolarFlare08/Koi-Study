@@ -18,6 +18,7 @@ export function loadDailyRituals(value) {
         ...(typeof annotate.projectId==='string'?{projectId:str(annotate.projectId,200)}:{}),
         ...(Number.isInteger(annotate.totalPages)&&annotate.totalPages>0&&annotate.totalPages<=100000?{totalPages:annotate.totalPages}:{}),
         ...(typeof annotate.position==='string'?{position:str(annotate.position,100)}:{}),
+        ...(Number.isSafeInteger(annotate.positionSavedAt)&&annotate.positionSavedAt>0&&annotate.positionSavedAt<=8.64e15?{positionSavedAt:annotate.positionSavedAt}:{}),
         ...(typeof annotate.goal==='string'?{goalType:annotate.goalType==='page'?'page':'chapter',goal:str(annotate.goal,100)}:{})}}:{})
     };
   }

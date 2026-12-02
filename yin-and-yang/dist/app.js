@@ -9840,9 +9840,11 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='replan-form'){applyReplan(e.target);return;}
   if(e.target.id==='daily-ritual-form'){
     const form=e.target,{kind,date}=form.dataset,fields=new FormData(form);
-    const item={...state.dailyRituals[date]?.[kind]};
+    const prior=state.dailyRituals[date]?.[kind],item={...prior};
     if(kind==='annotate'){
       for(const key of ['title','author','chapters','position','goal'])item[key]=String(fields.get(key)).trim();
+      if(!item.position)delete item.positionSavedAt;
+      else if(['title','author','position'].some(key=>(prior?.[key]||'')!==item[key]))item.positionSavedAt=Date.now();
       item.goalType=fields.get('goalType')==='page'?'page':'chapter';
       item.projectId=String(fields.get('projectId')||'');
       const totalPages=Number(fields.get('totalPages'));

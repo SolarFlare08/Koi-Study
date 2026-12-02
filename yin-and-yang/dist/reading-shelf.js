@@ -1,6 +1,6 @@
 import {bookendArt,bookendDesigns} from './reading-bookends.js';
 import {installReadingDiscussion} from './reading-discussion.js';
-import {pageBookmark,currentPageBookmark,updatePageBookmark,readingPassages} from './reading-progress.js';
+import {pageBookmark,currentPageBookmark,updatePageBookmark,readingPassages,loadReadingPlan,readingWeekPlan,readingWeekdays,readingPlanBatchSize} from './reading-progress.js';
 import {borrowedReturnStatus,collectionKinds,loadReadingCollections,readingDay,relinkReadingCollections,rereadRecord,reviewChapter,validReadingDay,bookRating,ratingTier,radiantRatingLabels} from './reading-progress.js';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -19,9 +19,11 @@ export function loadLibraryBooks(value){
     const title=cleanText(item?.title,250),author=cleanText(item?.author,200);
     if(!title)continue;
     const id=bookKey(title,author);
+    const readingPlan=loadReadingPlan(item.readingPlan);
     books.set(id,{id,title,author,status:Object.hasOwn(libraryStatuses,item.status)?item.status:'want',
       totalPages:pageCount(item.totalPages),addedOn:validReadingDay(item.addedOn)?item.addedOn:'',
       ...(item.bookmark?{bookmark:pageBookmark(item.bookmark)}:{}),
+      ...(readingPlan?{readingPlan}:{}),
       ...(pageCount(item.pageGoal?.page)&&validReadingDay(item.pageGoal.day)?{pageGoal:{page:item.pageGoal.page,day:item.pageGoal.day}}:{}),
       ...(Number.isInteger(item.cutoff)&&item.cutoff>0?{cutoff:item.cutoff}:{}),
       ...(cleanText(item.lender,120)?{lender:cleanText(item.lender,120),returnBy:validReadingDay(item.returnBy)?item.returnBy:''}:{}),
@@ -108,6 +110,7 @@ export function readingShelf(rituals,notes=[],finished=[],library=[]){
     if(!books.has(id))books.set(id,{id,title,author,entries:[]});
     const chapters=chapterLines(entry.chapters);
     books.get(id).entries.push({date,chapters,...(entry.position?{position:entry.position}:{}),
+      ...(entry.positionSavedAt?{positionSavedAt:entry.positionSavedAt}:{}),
       ...(entry.totalPages?{totalPages:entry.totalPages}:{})});
   }
   for(const note of notes){
@@ -317,6 +320,18 @@ export function manageShelfBook(state,id,action,targetId){
     update(book,{bookmark});
     return {bookId:id,changes:{libraryBooks}};
   }
+  if(action==='reading-plan'){
+    if(book.finished)return {error:'This book is already finished.'};
+    let readingPlan;
+    if(targetId){
+      const startedOn=readingDay(),{finishBy,days}=targetId;
+      readingPlan=loadReadingPlan({finishBy,days,startedOn,
+        startPage:readingPagePosition(book).current??0,pace:Math.round(recentReadingPace(book).pace)});
+      if(!readingPlan)return {error:'Choose a finish date today or later and at least one reading day.'};
+    }
+    update(book,{readingPlan});
+    return {bookId:id,changes:{libraryBooks}};
+  }
   if(action==='goal'){
     const {page,day}=targetId,maximum=bookPageCount(book);
     if(!pageCount(page)||!validReadingDay(day)||maximum&&page>maximum){
@@ -390,24 +405,34 @@ export function countReadingChapters(rituals){
 function readingPageLogs(book){
   return book.entries.flatMap(entry=>{
     const match=normalized(entry.position).match(/^(?:page\s+|p\.?\s*)?(\d{1,6})$/);
-    return match?[{page:Number(match[1]),date:entry.date}]:[];
+    return match?[{page:Number(match[1]),date:entry.date,at:entry.positionSavedAt}]:[];
   });
 }
 export function readingPagePosition(book,logs=readingPageLogs(book)){
   const total=bookPageCount(book);
-  const logsPage=logs[0]?.page;
+  const log=logs[0];
   const {page:bookmarkPage,at:bookmarkAt}=currentPageBookmark(book.library?.bookmark)||{};
-  const newerBookmark=bookmarkAt&&(!logs[0]?.date||readingDay(new Date(bookmarkAt))>=logs[0].date);
-  const page=newerBookmark?bookmarkPage:logsPage??bookmarkPage;
+  const bookmarkDay=bookmarkAt?readingDay(new Date(bookmarkAt)):'';
+  const newerBookmark=bookmarkDay&&(!log||bookmarkDay>log.date||bookmarkDay===log.date&&bookmarkAt>=(log.at||0));
+  const page=newerBookmark?bookmarkPage:log?.page??bookmarkPage;
   const current=page===undefined?undefined:Math.min(total??Infinity,page);
   return {current,total,remaining:total&&current!==undefined?total-current:undefined};
+}
+function recentReadingPace(book,logs=readingPageLogs(book)){
+  const bookmark=book.library?.bookmark;
+  const sittings=(bookmark?.sessions||[bookmark?.last]).filter(item=>item?.finishedAt&&item.to>item.from)
+    .map(item=>({date:readingDay(new Date(item.finishedAt)),pages:item.to-item.from}));
+  const advances=logs.slice(0,-1).flatMap(({page,date},index)=>{
+    const earlier=logs[index+1],pages=page-earlier.page;
+    return pages>0&&!sittings.some(item=>item.date>=earlier.date&&item.date<=date)?[{date,pages}]:[];
+  });
+  const samples=[...sittings.reverse(),...advances].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5).map(item=>item.pages);
+  return {samples,pace:samples.length?samples.reduce((sum,pages)=>sum+pages,0)/samples.length:0};
 }
 export function readingForecast(book){
   const logs=readingPageLogs(book),{current,total,remaining}=readingPagePosition(book,logs);
   if(remaining===undefined)return null;
-  const pages=logs.map(item=>item.page);
-  const advances=pages.slice(0,-1).map((page,index)=>page-pages[index+1]).filter(delta=>delta>0).slice(0,5);
-  const pace=advances.length?advances.reduce((sum,value)=>sum+value,0)/advances.length:0;
+  const {samples:advances,pace}=recentReadingPace(book,logs);
   const range=advances.length>1&&remaining?[Math.ceil(remaining/Math.max(...advances)),Math.ceil(remaining/Math.min(...advances))]:null;
   return {current,total,remaining,samples:advances.length,pace,range,sittings:remaining===0?0:pace?Math.ceil(remaining/pace):null};
 }
@@ -417,12 +442,41 @@ function forecastMarkup(book){
   if(!forecast)return '';
   const {current,total,remaining,sittings,pace,samples,range}=forecast;
   const percentage=remaining?Math.min(99,Math.round(current/total*100)):100;
-  const prediction=!remaining?'Finished':sittings===null?'Log another page position to estimate your pace.':
+  const prediction=!remaining?'Finished':sittings===null?'Finish a sitting or log another page position to estimate your pace.':
     range&&range[0]!==range[1]?`About ${range[0]}–${range[1]} sittings left, based on your fastest and slowest recent advances.`:
-    `About ${sittings} ${sittings===1?'sitting':'sittings'} left at ${Math.round(pace)} pages per log.`;
+    `About ${sittings} ${sittings===1?'sitting':'sittings'} left at ${Math.round(pace)} pages per sitting.`;
   return `<section class="reading-forecast"><h4>Reading progress</h4>
     <p class="reading-progress-summary"><strong>${percentage}% read</strong> · ${remaining} ${remaining===1?'page':'pages'} left</p>
-    <p>Page ${current} of ${total}${prediction?' · '+prediction:''}${samples&&remaining?` Based on ${samples} recent ${samples===1?'advance':'advances'} between page logs.`:''}</p></section>`;
+    <p>Page ${current} of ${total}${prediction?' · '+prediction:''}${samples&&remaining?` Based on ${samples} recent ${samples===1?'sitting or page advance':'sittings or page advances'}.`:''}</p></section>`;
+}
+
+const readingWeekdayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const readingPlanDate=new Intl.DateTimeFormat(undefined,{weekday:'short',month:'short',day:'numeric'});
+function readingPlanMarkup(book,offset){
+  const goal=book.library?.readingPlan,today=readingDay();
+  const progress=readingPagePosition(book);
+  const plan=goal&&readingWeekPlan(goal,{...progress,pace:recentReadingPace(book).pace,offset});
+  const rows=plan?.rows||[];
+  const noRoom=plan?.remaining>0&&!plan.available;
+  const atRisk=plan?.atPace&&plan.atPace>goal.finishBy;
+  return `<section class="reading-week-plan">
+    ${goal?`<h4>Reading plan</h4><p class="reading-plan-deadline">Finish by <time datetime="${goal.finishBy}">${formatDay(goal.finishBy)}</time> · ${goal.days.map(day=>readingWeekdayNames[day]).join(', ')}</p>
+      ${!plan?'<p>Add the total page count in Edit library entry to generate page ranges.</p>':!plan.remaining?'<p>You’ve reached the last page.</p>':`
+        ${plan.behind?`<p class="reading-plan-adjusted">${plan.behind} ${plan.behind===1?'page':'pages'} behind the original plan. Targets below start from ${progress.current===undefined?'the beginning':`page ${progress.current}`}.</p>`:''}
+        ${noRoom?'<p class="reading-plan-adjusted">No selected reading days remain by your deadline. These targets continue on your next available days.</p>':''}
+        ${atRisk||noRoom&&!plan.typical?`<p class="reading-plan-adjusted">${plan.typical?`At your recent pace of ${plan.typical} pages per sitting, you’d finish around ${formatDay(plan.atPace)}.`:`Estimated catch-up finish ${formatDay(plan.finish)}.`}${atRisk&&plan.required?` The deadline needs about ${plan.required} pages per available day.`:''}</p>`:
+          !noRoom?`<p>${plan.typical?`Recent pace · ${plan.typical} pages per sitting.`:'Targets are split evenly until you log some reading.'} Planned finish ${formatDay(plan.finish)}.</p>`:''}
+        <ol class="reading-plan-targets">${rows.map(row=>`<li><time datetime="${row.date}">${row.date===plan.today?'Today':readingPlanDate.format(new Date(row.date+'T12:00:00'))}</time><strong>${row.from===row.to?`Page ${row.to}`:`Pages ${row.from}–${row.to}`}</strong></li>`).join('')}</ol>
+        ${plan.sittings>readingPlanBatchSize?`<nav class="reading-plan-navigation" aria-label="Reading targets"><button type="button" data-reading-plan-page="${plan.offset-readingPlanBatchSize}" ${plan.offset?'':'disabled'}>Earlier</button><span>${plan.offset+1}–${plan.offset+rows.length} of ${plan.sittings} sittings</span><button type="button" data-reading-plan-page="${plan.offset+readingPlanBatchSize}" ${plan.offset+rows.length<plan.sittings?'':'disabled'}>Later</button></nav>`:''}
+      `}`:''}
+    <details class="reading-plan-editor"><summary>${goal?'Edit reading plan':'Set a reading plan'}</summary>
+      <form id="reading-plan-form"><label>Finish by<input name="finishBy" type="date" min="${today}" value="${goal?.finishBy||''}" required></label>
+        <fieldset><legend>Days you can read</legend><div class="reading-plan-days">${readingWeekdays.map(day=>`<label><input type="checkbox" name="day" value="${day}" ${!goal||goal.days.includes(day)?'checked':''}> ${readingWeekdayNames[day]}</label>`).join('')}</div></fieldset>
+        <p>${progress.total?'Save your page or finish a sitting to refresh the targets.':'Set your goal now and add the book’s total pages to see targets.'}</p>
+        <div class="reading-plan-navigation"><button type="submit" value="save">Save reading plan</button>${goal?'<button type="submit" value="remove" formnovalidate>Remove plan</button>':''}</div>
+        <p data-reading-plan-error role="alert" hidden></p>
+      </form></details>
+  </section>`;
 }
 
 const tierBadges={
@@ -518,7 +572,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
   const addBookend=root.querySelector('#reading-add-bookend'),bookendEditor=root.querySelector('#reading-bookend-editor');
   let selected='',review=false,editingNote='',editingBook=false,filter='all',editingLibraryId='',detailAnchor=null;
   let detailSearchReturn;
-  let collectionId='',editingReread=null,visibleBooks=[],draggedBook='';
+  let collectionId='',editingReread=null,visibleBooks=[],draggedBook='',readingPlanOffset=0;
   const collections=root.querySelector('#reading-collections');
   const collectionToggle=root.querySelector('#reading-collections-toggle');
   const sort=root.querySelector('#reading-sort');
@@ -608,19 +662,17 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
   function bookmarkMarkup(book){
     const {active,last}=book.library?.bookmark||{};
     const maximum=bookPageCount(book)||100000;
-    const fromLog=book.last?.chapter.match(/^(?:page\s+|p\.?\s*)(\d+)$/i)?.[1];
-    const bookmark=currentPageBookmark(book.library?.bookmark);
-    const current=bookmark?.page||Number(fromLog)||1;
+    const {current}=readingPagePosition(book);
     const minutes=last?Math.round(last.duration/60000):0;
     const duration=minutes?minutes+' min':'Less than a minute';
     const {goal,goalType}=annotationContext(getRituals(),readingDay(),book);
     return `<section class="reading-resume reading-bookmark"><h4>Reading bookmark</h4>
-      ${bookmark?`<strong>Resume at page ${bookmark.page}</strong>`:''}
+      ${current?`<strong>Resume at page ${current}</strong>`:''}
       ${goal?`<span>Next reading goal · ${goalType==='page'?'Page':'Chapter'} ${escape(goal)}</span>`:''}
       ${last?`<span>Last sitting · ${duration} · pages ${last.from}–${last.to}</span>`:''}
-      <form id="reading-bookmark-form"><label>${active?'Ending page':'Starting page'}<input name="page" type="number" min="${active?.page||1}" max="${maximum}" value="${Math.min(Math.max(current,active?.page||1),maximum)}" required></label>
+      <form id="reading-bookmark-form"><label>${active?'Ending page':'Page'}<input name="page" type="number" min="${active?.page||1}" max="${maximum}" value="${Math.min(Math.max(current||1,active?.page||1),maximum)}" required></label>
         <button value="${active?'finish':'start'}">${active?'End sitting':'Start sitting'}</button>
-        ${active?'<button value="cancel" formnovalidate>Cancel sitting</button>':''}
+        ${active?'<button value="cancel" formnovalidate>Cancel sitting</button>':'<button value="position">Save page</button>'}
       </form><p role="alert" data-bookmark-error hidden></p></section>`;
   }
 
@@ -760,6 +812,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
       </div></header>
       ${current.finished?'':forecastMarkup(current)}
       ${bookmarkMarkup(current)}
+      ${current.finished?'':readingPlanMarkup(current,readingPlanOffset)}
       ${current.library?.lender?`<div class="reading-resume"><strong>Borrowed from ${escape(current.library.lender)}</strong><span>${current.library.returnBy?(current.library.returnBy<readingDay()?'Overdue since ':'Due ')+formatDay(current.library.returnBy):'No return date'}</span><button type="button" data-shelf-action="return">Mark returned</button></div>`:''}
       <div class="reading-note-actions reading-shelf-actions">
         <button type="button" data-shelf-action="${current.library?.archived?'restore':'archive'}">${current.library?.archived?'Restore to shelf':'Archive book'}</button>
@@ -949,13 +1002,22 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     showDetail(book.dataset.readingBook,book);
   });
   history.addEventListener('submit',event=>{
+    if(event.target.id==='reading-plan-form'){
+      event.preventDefault();
+      const remove=event.submitter?.value==='remove',fields=new FormData(event.target);
+      const result=manageBook(selected,'reading-plan',remove?null:{finishBy:fields.get('finishBy'),days:fields.getAll('day').map(Number)});
+      if(result.error){const error=event.target.querySelector('[data-reading-plan-error]');error.textContent=result.error;error.hidden=false;return;}
+      readingPlanOffset=0;render();history.querySelector('.reading-plan-editor summary')?.focus({preventScroll:true});
+      status.textContent=remove?'Reading plan removed.':'Reading plan saved.';
+      return;
+    }
     if(event.target.id==='reading-bookmark-form'){
       event.preventDefault();
       const action=event.submitter?.value;
       const result=manageBook(selected,'bookmark',{action,page:event.target.elements.page.valueAsNumber});
       if(result.error){const error=history.querySelector('[data-bookmark-error]');error.textContent=result.error;error.hidden=false;return;}
-      render();history.querySelector('#reading-bookmark-form input')?.focus();
-      status.textContent=action==='start'?'Reading sitting started.':action==='finish'?'Reading bookmark saved.':'Reading sitting canceled.';
+      readingPlanOffset=0;render();history.querySelector('#reading-bookmark-form input')?.focus();
+      status.textContent=action==='start'?'Reading sitting started.':action==='cancel'?'Reading sitting canceled.':'Reading bookmark saved.';
       return;
     }
     if(event.target.id==='reading-cutoff'){
@@ -1055,6 +1117,12 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
   history.addEventListener('click',async event=>{
     const button=event.target.closest('button');
     if(!button)return;
+    if('readingPlanPage' in button.dataset){
+      const next=Number(button.dataset.readingPlanPage),direction=next>readingPlanOffset?'last':'first';
+      readingPlanOffset=next;render();
+      const actions=history.querySelectorAll('.reading-plan-navigation [data-reading-plan-page]:enabled');
+      actions[direction==='last'?actions.length-1:0]?.focus({preventScroll:true});return;
+    }
     if(button.dataset.copyChapterReference){
       const note=getNotes().find(item=>item.id===button.dataset.copyChapterReference);
       if(!note)return;
@@ -1127,7 +1195,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     heading.tabIndex=-1;heading.focus({preventScroll:true});
   }
   function showDetail(id,anchor){
-    selected=id;review=!id;editingNote='';editingBook=false;editingReread=null;detailAnchor=anchor;
+    selected=id;review=!id;editingNote='';editingBook=false;editingReread=null;readingPlanOffset=0;detailAnchor=anchor;
     if(!details.open)details.showModal();
     render();details.scrollTop=0;focusDetailTitle();
   }

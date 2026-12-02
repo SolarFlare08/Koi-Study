@@ -214,6 +214,26 @@
 .reading-bookmark form { display:flex; align-items:end; flex-wrap:wrap; gap:8px; }
 .reading-bookmark form label { display:grid; gap:4px; }
 .reading-bookmark input { width:9em; }
+.reading-week-plan { margin-block:14px; padding:12px; border:1px solid var(--surface-line); border-radius:10px; background:var(--surface-field); }
+#reading-history .reading-week-plan h4 { margin-top:0; }
+.reading-plan-deadline { font-weight:650; }
+#reading-history .reading-plan-adjusted { border-inline-start:2px solid var(--surface-accent); padding-inline-start:8px; }
+.reading-plan-targets { list-style:none; display:grid; gap:4px; padding:0; margin:10px 0; }
+.reading-plan-targets li { display:flex; align-items:baseline; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:6px 8px; border-radius:6px; background:var(--surface-raised); }
+.reading-plan-targets strong { font-variant-numeric:tabular-nums; }
+.reading-plan-navigation,.reading-plan-days { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+.reading-plan-navigation { margin-block:8px; }
+.reading-plan-navigation button { padding:5px 8px; border:1px solid var(--surface-line); border-radius:6px; }
+.reading-plan-navigation button:enabled:hover { background:var(--surface-raised); }
+.reading-plan-navigation button:disabled { opacity:.5; }
+.reading-plan-editor summary { cursor:pointer; font-weight:650; }
+.reading-plan-editor form { display:grid; gap:10px; margin-top:10px; }
+.reading-plan-editor form>label { display:grid; gap:4px; justify-items:start; }
+.reading-plan-editor input[type=date],.reading-plan-editor fieldset { min-width:0; max-width:100%; padding:6px; border:1px solid var(--surface-line); border-radius:6px; color:inherit; }
+.reading-plan-editor input[type=date] { background:var(--surface-paper); }
+.reading-plan-days label { display:inline-flex; align-items:center; gap:4px; padding:3px 4px; }
+.reading-plan-days input { accent-color:var(--surface-accent); }
+#reading-history [data-reading-plan-error] { color:var(--surface-danger); }
 .reading-compare-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:10px; }
 .reading-compare-columns article { min-width:0; border:1px solid var(--surface-line); background:var(--surface-field); border-radius:10px; padding:12px; overflow-wrap:anywhere; }
 .reading-compare-columns h5 { font-size:1rem; margin:0 0 5px; }

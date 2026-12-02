@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.14',date:'2026-12-02',title:'Make Reading goals fit the week',changes:[
+    'Choose a finish date and reading days for an unfinished book. See a page range for each sitting and how the deadline compares with your recent pace.',
+    'Update your bookmark to revise the remaining targets. Reading plans and recent bookmark sittings are included in Reading backups.'
+  ]},
   {version:'6.2.13',date:'2026-12-02',title:'Connect stuck questions to their resolutions',changes:[
     'Follow a question from Garden or its task to a single view with the original problem, office-hours answer, and retry history.',
     'Retry with the answer hidden and record what you solved independently or where you got stuck.'

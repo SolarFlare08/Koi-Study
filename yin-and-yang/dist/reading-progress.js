@@ -10,6 +10,57 @@ export function validReadingDay(value){
   return Number.isFinite(+date)&&date.toISOString().slice(0,10)===value;
 }
 
+export const readingWeekdays=[1,2,3,4,5,6,0];
+export function loadReadingPlan(value){
+  if(!validReadingDay(value?.finishBy)||!validReadingDay(value.startedOn)||value.finishBy<value.startedOn)return null;
+  const days=Array.isArray(value.days)?readingWeekdays.filter(day=>value.days.includes(day)):[];
+  if(!days.length)return null;
+  const startPage=Number.isInteger(value.startPage)&&value.startPage>=0&&value.startPage<=100000?value.startPage:0;
+  const pace=Number.isInteger(value.pace)&&value.pace>0&&value.pace<=100000?value.pace:0;
+  return {finishBy:value.finishBy,days,startedOn:value.startedOn,startPage,pace};
+}
+
+const dayMs=86400000;
+const readingIndex=day=>Date.parse(day+'T00:00:00Z')/dayMs;
+const indexedDate=index=>new Date(index*dayMs).toISOString().slice(0,10);
+function readingDayOffsets(start,days){
+  const weekday=new Date(start*dayMs).getUTCDay();
+  return days.map(day=>(day-weekday+7)%7).sort((a,b)=>a-b);
+}
+function countReadingDays(start,end,days){
+  const length=Math.max(0,end-start+1);
+  return Math.floor(length/7)*days.length+readingDayOffsets(start,days).filter(offset=>offset<length%7).length;
+}
+function readingDayAt(start,offsets,index){
+  return indexedDate(start+Math.floor(index/offsets.length)*7+offsets[index%offsets.length]);
+}
+export const readingPlanBatchSize=7;
+export function readingWeekPlan(plan,{current=0,total,pace=0,offset=0},now=new Date()){
+  if(!plan||!total)return null;
+  const today=readingDay(now),start=readingIndex(today),deadline=readingIndex(plan.finishBy);
+  const available=countReadingDays(start,deadline,plan.days),days=readingDayOffsets(start,plan.days);
+  const remaining=Math.max(0,total-current);
+  const baseline=readingIndex(plan.startedOn),originalPages=Math.max(0,total-plan.startPage);
+  const originalDays=countReadingDays(baseline,deadline,plan.days);
+  const originalSittings=Math.min(originalPages,originalDays,plan.pace?Math.ceil(originalPages/plan.pace):Infinity);
+  const elapsed=countReadingDays(baseline,Math.min(start-1,deadline),plan.days);
+  const expected=originalSittings?plan.startPage+Math.ceil(originalPages*Math.min(elapsed,originalSittings)/originalSittings):plan.startPage;
+  const behind=Math.max(0,Math.min(expected,total)-current);
+  const typical=pace?Math.max(1,Math.round(pace)):0;
+  const projectedSittings=typical?Math.ceil(remaining/typical):null;
+  const required=available?Math.ceil(remaining/available):null;
+  const fallback=originalSittings?Math.ceil(originalPages/originalSittings):remaining;
+  const sittings=Math.min(remaining,available?Math.min(available,projectedSittings??available):projectedSittings??Math.ceil(remaining/Math.max(1,fallback)));
+  const first=Math.min(Math.max(0,offset),Math.max(0,Math.floor((sittings-1)/readingPlanBatchSize)*readingPlanBatchSize));
+  const rows=Array.from({length:Math.min(readingPlanBatchSize,Math.max(0,sittings-first))},(_,i)=>{
+    const index=first+i;
+    return {date:readingDayAt(start,days,index),from:current+Math.ceil(remaining*index/sittings)+1,to:current+Math.ceil(remaining*(index+1)/sittings)};
+  });
+  return {today,remaining,behind,typical,required,sittings,rows,offset:first,available,
+    finish:sittings?readingDayAt(start,days,sittings-1):'',
+    atPace:projectedSittings?readingDayAt(start,days,projectedSittings-1):''};
+}
+
 export function borrowedReturnStatus(book,now=new Date()){
   if(!book?.lender||!validReadingDay(book.returnBy))return '';
   const today=readingDay(now),sunday=readingDay(now,(7-now.getDay())%7);
@@ -61,13 +112,15 @@ export function pageBookmark(value){
   const last=value?.last;
   const position=value?.position;
   const bookmark={};
-  if(page(active?.page)&&Number.isSafeInteger(active.startedAt)&&active.startedAt>=0){
+  if(page(active?.page)&&Number.isSafeInteger(active.startedAt)&&active.startedAt>=0&&active.startedAt<=8.64e15){
     bookmark.active={page:active.page,startedAt:active.startedAt};
   }
-  if(page(last?.from)&&page(last.to)&&last.to>=last.from&&Number.isSafeInteger(last.duration)&&last.duration>=0){
-    bookmark.last={from:last.from,to:last.to,duration:last.duration,
-      ...(Number.isSafeInteger(last.finishedAt)&&last.finishedAt>0?{finishedAt:last.finishedAt}:{})};
-  }
+  const sitting=item=>page(item?.from)&&page(item.to)&&item.to>=item.from&&Number.isSafeInteger(item.duration)&&item.duration>=0;
+  const dated=item=>Number.isSafeInteger(item.finishedAt)&&item.finishedAt>0&&item.finishedAt<=8.64e15;
+  if(sitting(last))bookmark.last={from:last.from,to:last.to,duration:last.duration,...(dated(last)?{finishedAt:last.finishedAt}:{})};
+  const sessions=(Array.isArray(value?.sessions)?value.sessions:[]).filter(item=>sitting(item)&&dated(item)&&item.to>item.from)
+    .slice(-5).map(({from,to,duration,finishedAt})=>({from,to,duration,finishedAt}));
+  if(sessions.length)bookmark.sessions=sessions;
   if(page(position?.page)&&Number.isSafeInteger(position.savedAt)&&position.savedAt>0&&position.savedAt<=8.64e15){
     bookmark.position={page:position.page,savedAt:position.savedAt};
   }
@@ -90,7 +143,10 @@ export function updatePageBookmark(value,action,page,maximum,now=Date.now()){
   if(action==='position')return {...bookmark,position:{page,savedAt:now}};
   if(action==='start'&&!bookmark.active)return {...bookmark,active:{page,startedAt:now}};
   if(action==='finish'&&bookmark.active&&page>=bookmark.active.page){
-    return {last:{from:bookmark.active.page,to:page,duration:Math.max(0,now-bookmark.active.startedAt),finishedAt:now}};
+    const last={from:bookmark.active.page,to:page,duration:Math.max(0,now-bookmark.active.startedAt),finishedAt:now};
+    const prior=bookmark.sessions||[bookmark.last].filter(item=>item?.finishedAt&&item.to>item.from);
+    const sessions=(page>last.from?[...prior,last]:prior).slice(-5);
+    return {last,...(sessions.length?{sessions}:{})};
   }
   return null;
 }
