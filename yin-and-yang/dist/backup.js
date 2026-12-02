@@ -1,8 +1,9 @@
 import {CAPTURE_PREFIX,cleanCaptureContext} from './capture.js';
 import {CROCHET_KEY,loadCrochet} from './crochet.js';
 import {JOURNAL_KEY,loadJournal} from './journal.js';
-import {STORAGE_KEY,loadState,reset} from './state.js';
+import {STORAGE_KEY,freshState,loadState,reset} from './state.js';
 import {scratchNoteId} from './sticky-notes.js';
+import {validReadingDay} from './reading-progress.js';
 
 const format='yin-and-yang-backup';
 const version=1;
@@ -12,6 +13,7 @@ const restorePointLimit=5;
 const validCapture=note=>typeof note?.key==='string'&&
   (note.key.startsWith(CAPTURE_PREFIX)||/^native:[a-f0-9]{32}$/.test(note.key))&&
   typeof note.text==='string'&&Number.isFinite(note.createdAt);
+const preferences=['settings','appearance','gardenSchedule','gardenDesign','gardenActivityLayouts','sounds','notifications','intention','spotify','youtube','mediaSource','focusOvertime','focusMode','lastFocusSetupId','replanCutoff','studyCapacity','dayCapacity','planningCooldown','shutdownSteps','shutdownProgress'];
 
 export function createBackup(state,storage,captures,now=new Date()){
   return {
@@ -35,30 +37,17 @@ export function saveRestorePoint(storage,snapshot){
   return point;
 }
 
-export function readBackup(text){
+function backupEnvelope(text){
   let backup;
   try{backup=JSON.parse(text);}catch{throw new Error('Choose a valid Yin and Yang backup file.');}
   if(backup?.format!==format||backup.version!==version)throw new Error('This file is not a supported Yin and Yang backup.');
-  const data=backup.data;
-  if(!Array.isArray(data?.state?.tasks)||!data.state.settings||
-    !Array.isArray(data.journal)||!Array.isArray(data.crochet?.projects)||
-    !Array.isArray(data.crochet.yarn)||!Array.isArray(data.crochet.usage)||
-    (Object.hasOwn(data.crochet,'timeLog')&&!Array.isArray(data.crochet.timeLog))||
-    !Array.isArray(data.captures)||!data.captures.every(validCapture)){
-    throw new Error('This backup is missing data or contains an invalid record.');
-  }
-  const staged=new Map([
-    [STORAGE_KEY,JSON.stringify(data.state)],
-    [JOURNAL_KEY,JSON.stringify(data.journal)],
-    [CROCHET_KEY,JSON.stringify(data.crochet)]
-  ]);
-  const source={getItem:key=>staged.get(key)||null};
+  return backup;
+}
+
+function decodeBackup(data,exportedAt){
+  const parts=new Map([[STORAGE_KEY,data.state],[JOURNAL_KEY,data.journal],[CROCHET_KEY,data.crochet]]);
+  const source={getItem:key=>parts.has(key)?JSON.stringify(parts.get(key)):null};
   const state=loadState(source),journal=loadJournal(source),crochet=loadCrochet(source);
-  if(state.tasks.length!==data.state.tasks.length||journal.length!==data.journal.length||
-    crochet.projects.length!==data.crochet.projects.length||crochet.yarn.length!==data.crochet.yarn.length||
-    crochet.usage.length!==data.crochet.usage.length||crochet.timeLog.length!==(data.crochet.timeLog?.length??0)){
-    throw new Error('This backup contains a damaged record. Your current data is safe.');
-  }
   reset(state,state.timer.mode);
   const captures=new Map();
   for(const {key,text,createdAt,context} of data.captures){
@@ -70,7 +59,26 @@ export function readBackup(text){
       if(!state.processedCaptures.includes(key))state.processedCaptures.push(key);
     }else captures.set(key,note);
   }
-  return {state,journal,crochet,captures,exportedAt:typeof backup.exportedAt==='string'?backup.exportedAt:''};
+  return {state,journal,crochet,captures,exportedAt:typeof exportedAt==='string'?exportedAt:''};
+}
+
+export function readBackup(text){
+  const backup=backupEnvelope(text);
+  const data=backup.data;
+  if(!Array.isArray(data?.state?.tasks)||!data.state.settings||
+    !Array.isArray(data.journal)||!Array.isArray(data.crochet?.projects)||
+    !Array.isArray(data.crochet.yarn)||!Array.isArray(data.crochet.usage)||
+    (Object.hasOwn(data.crochet,'timeLog')&&!Array.isArray(data.crochet.timeLog))||
+    !Array.isArray(data.captures)||!data.captures.every(validCapture)){
+    throw new Error('This backup is missing data or contains an invalid record.');
+  }
+  const parsed=decodeBackup(data,backup.exportedAt),{state,journal,crochet}=parsed;
+  if(state.tasks.length!==data.state.tasks.length||journal.length!==data.journal.length||
+    crochet.projects.length!==data.crochet.projects.length||crochet.yarn.length!==data.crochet.yarn.length||
+    crochet.usage.length!==data.crochet.usage.length||crochet.timeLog.length!==(data.crochet.timeLog?.length??0)){
+    throw new Error('This backup contains a damaged record. Your current data is safe.');
+  }
+  return parsed;
 }
 
 export function restoreBackup(storage,{state,journal,crochet,captures}){
@@ -241,7 +249,7 @@ export function planBackupRestore(storage,current,incoming,sections){
     stateList(apply,'gardenLayouts','Saved Studio layouts');
     stateList(apply,'gardenArrangements','Saved prop arrangements');
     stateList(apply,'postcardViewpoints','Postcard viewpoints');
-    const keys=['settings','appearance','gardenSchedule','gardenDesign','gardenActivityLayouts','sounds','notifications','intention','spotify','youtube','mediaSource','focusOvertime','focusMode','lastFocusSetupId','replanCutoff','studyCapacity','dayCapacity','planningCooldown','shutdownSteps','shutdownProgress'];
+    const keys=preferences;
     const changes=keys.filter(key=>comparable(current[key])!==comparable(incoming.state[key]))
       .map(key=>backupConflict(fieldLabel(key),current[key],incoming.state[key]));
     details.push({label:'Preferences',added:0,replaced:changes.length,unchanged:keys.length-changes.length,changes});
@@ -252,6 +260,113 @@ export function planBackupRestore(storage,current,incoming,sections){
 }
 
 export function applyBackupRestore(storage,plan){writeBackupChanges(storage,plan.writes);}
+
+const plainRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const rehearsalSections={
+  planner:{lists:['tasks','projects','taskTemplates','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles'],
+    fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone']},
+  calendar:{lists:['calendars','hiddenCalendars','calendarEvents','calendarDayTemplates','availability','calendarOpenings','calendarImports'],fields:['calendarTheme','ritualSchedules']},
+  notes:{lists:['stickyNotes','captureArchive','processedCaptures'],fields:['notes']},
+  reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections'],fields:['readingShelfRows'],ritual:'annotate'},
+  journal:{lists:['journalTemplates','weeklyReflections'],ritual:'journal'},
+  stitchbook:{lists:[],ritual:'crochet'},
+  garden:{lists:['history','breakIdeas','routines','gardenGrowth','gardenLooks','soundtracks','focusSetups','gardenLayouts','gardenArrangements','postcardViewpoints'],fields:preferences}
+};
+const emptyBackupData=()=>({state:{},journal:[],crochet:{projects:[],yarn:[],usage:[],timeLog:[]},captures:[]});
+function collectRehearsalData(data,id){
+  const part=emptyBackupData(),source=data.state;
+  const {lists,fields=[],ritual}=rehearsalSections[id];
+  for(const key of [...lists,...fields])if(Object.hasOwn(source,key))part.state[key]=source[key];
+  if(ritual&&plainRecord(source.dailyRituals)){
+    part.state.dailyRituals=Object.fromEntries(Object.entries(source.dailyRituals).filter(([,day])=>day?.[ritual]!==undefined)
+      .map(([date,day])=>[date,{[ritual]:day[ritual]}]));
+  }
+  if(id==='journal')part.journal=data.journal;
+  if(id==='stitchbook')part.crochet=data.crochet;
+  if(id==='notes')part.captures=data.captures;
+  return part;
+}
+
+function unreadableList(raw,loaded,key){
+  if(!Array.isArray(raw)||raw.length>loaded.length)return true;
+  const identity=item=>plainRecord(item)?item.id??item.key:item;
+  const source=raw.map(identity).filter(value=>typeof value==='string');
+  if(new Set(source).size!==source.length)return true;
+  // Book IDs in older backups are re-derived from the title and author.
+  if(['libraryBooks','processedCaptures'].includes(key))return false;
+  const restored=new Set(loaded.map(identity));
+  return source.some(value=>!restored.has(value));
+}
+
+function checkRehearsalPart(data,part,id){
+  const {lists,ritual}=rehearsalSections[id];
+  if(id==='planner'&&!Array.isArray(part.state.tasks))return 'The task list is missing or unreadable.';
+  if(id==='garden'&&!plainRecord(part.state.settings))return 'Saved settings are missing or unreadable.';
+  if(id==='notes'&&(!Array.isArray(part.captures)||!part.captures.every(validCapture)))return 'The captured thoughts list contains unreadable data.';
+  if(id==='journal'&&!Array.isArray(part.journal))return 'The journal entries list is missing or unreadable.';
+  const crochetFields=['projects','yarn','usage','timeLog'];
+  if(id==='stitchbook'&&(!plainRecord(part.crochet)||crochetFields.some(key=>!(key==='timeLog'&&!Object.hasOwn(part.crochet,key))&&!Array.isArray(part.crochet[key]))))
+    return 'The Stitchbook data is missing or unreadable.';
+  if(ritual&&Object.hasOwn(data.state,'dailyRituals')&&!plainRecord(data.state.dailyRituals))return 'The shared daily log is unreadable.';
+  const loaded=decodeBackup(part);
+  const failures=lists.filter(key=>Object.hasOwn(part.state,key)&&unreadableList(part.state[key],loaded.state[key],key));
+  if(failures.length)return `Some records could not load in ${failures.map(fieldLabel).join(', ')}.`;
+  if(ritual&&Object.entries(part.state.dailyRituals||{}).some(([day,entry])=>!validReadingDay(day)||!plainRecord(entry[ritual])||!loaded.state.dailyRituals[day]?.[ritual]))
+    return 'One or more daily records could not load.';
+  if(id==='garden'&&['focus','break','fitMinutes','classBuffer','dailyFocusGoal','taskBoardCollapsed'].some(key=>
+    Object.hasOwn(part.state.settings,key)&&part.state.settings[key]!==loaded.state.settings[key]))return 'One or more saved focus settings could not load.';
+  if(id==='notes'&&loaded.captures.size!==part.captures.length)return 'Some captured thoughts conflict with one another.';
+  if(id==='journal'&&(unreadableList(part.journal,loaded.journal)||part.journal.some(entry=>!validReadingDay(entry?.date))))return 'Some journal entries could not load.';
+  if(id==='stitchbook'&&crochetFields.some(key=>unreadableList(part.crochet[key]||[],loaded.crochet[key])))return 'Some Stitchbook records could not load.';
+  return '';
+}
+
+function loadedRehearsalCounts(parsed){
+  const {state,journal,crochet,captures}=parsed;
+  const entries=Object.values(state.dailyRituals);
+  return {
+    planner:{Tasks:state.tasks.length,Projects:state.projects.length},
+    calendar:{Events:state.calendarEvents.length,Calendars:state.calendars.length},
+    notes:{'Sticky notes':state.stickyNotes.length,'Captured thoughts':captures.size,'Archived thoughts':state.captureArchive.length},
+    reading:{'Library books':state.libraryBooks.length,'Finished books':state.finishedBooks.length,'Annotation logs':entries.filter(day=>day.annotate).length,'Chapter notes':state.readingNotes.length},
+    journal:{Entries:journal.length},
+    stitchbook:{Projects:crochet.projects.length,Yarns:crochet.yarn.length,'Usage logs':crochet.usage.length},
+    garden:{'Focus duration':`${state.settings.focus} min`,'Break duration':`${state.settings.break} min`,'Recorded sessions':state.history.length}
+  };
+}
+
+export function rehearseBackup(text){
+  const {data,exportedAt}=backupEnvelope(text);
+  if(!plainRecord(data?.state))throw new Error('This backup does not contain an app profile.');
+  const prepared=emptyBackupData(),results={};
+  for(const id of Object.keys(rehearsalSections)){
+    const part=collectRehearsalData(data,id),error=checkRehearsalPart(data,part,id);
+    results[id]={error};
+    if(error)continue;
+    const {dailyRituals,...fields}=part.state;
+    Object.assign(prepared.state,fields);
+    for(const [date,day] of Object.entries(dailyRituals||{})){
+      prepared.state.dailyRituals??={};
+      prepared.state.dailyRituals[date]={...prepared.state.dailyRituals[date],...day};
+    }
+    if(id==='journal')prepared.journal=part.journal;
+    if(id==='stitchbook')prepared.crochet=part.crochet;
+    if(id==='notes')prepared.captures=part.captures;
+  }
+  const incoming=decodeBackup(prepared,exportedAt);
+  const healthy=new Set(Object.keys(results).filter(id=>!results[id].error));
+  const records=new Map(),memory={getItem:key=>records.get(key)??null,setItem:(key,value)=>records.set(key,value),removeItem:key=>records.delete(key)};
+  const plan=planBackupRestore(memory,freshState(),incoming,healthy);
+  applyBackupRestore(memory,plan);
+  const staged={state:loadState(memory),journal:loadJournal(memory),crochet:loadCrochet(memory),captures:new Map([...records].filter(([key])=>key.startsWith(CAPTURE_PREFIX)))};
+  const expected=loadedRehearsalCounts(incoming),counts=loadedRehearsalCounts(staged);
+  for(const id of healthy){
+    const failed=rehearsalSections[id].lists.some(key=>unreadableList(incoming.state[key],staged.state[key],key))||
+      Object.entries(expected[id]).some(([key,value])=>typeof value==='number'?counts[id][key]<value:counts[id][key]!==value);
+    results[id]=failed?{error:'Some records did not survive the isolated restore.'}:{error:'',counts:counts[id]};
+  }
+  return {incoming,results};
+}
 
 const importPoints={
   get:id=>importPointRequest('readonly',store=>store.get(id)),
@@ -370,14 +485,20 @@ function backupRecordMarkup(change){
     </table></details></li>`;
 }
 
-function previewMarkup(rows,selected){
-  return rows.map(row=>`<section class="backup-preview-section">
-    <label><input type="checkbox" name="section" value="${row.id}" ${selected.has(row.id)?'checked':''}><strong>${row.label}</strong></label>
+function previewMarkup(rows,selected,rehearsal){
+  return rows.map(row=>{
+    const result=rehearsal[row.id];
+    return `<section class="backup-preview-section">
+    <label><input type="checkbox" name="section" value="${row.id}" ${result.error?'disabled':selected.has(row.id)?'checked':''}><strong>${row.label}</strong>
+      <span class="backup-rehearsal-state" data-state="${result.error?'failed':'ready'}">${result.error?'Couldn’t load':'Loaded'}</span></label>
+    ${result.error?`<p class="backup-rehearsal-error">${escape(result.error)} This section can’t be selected.</p>`:`
+    <dl class="backup-rehearsal-counts">${Object.entries(result.counts).map(([label,count])=>`<div><dt>${escape(label)}</dt><dd>${escape(count)}</dd></div>`).join('')}</dl>
     <p>${row.description}</p>
     ${row.details.length?`<ul>${row.details.map(detail=>`<li>${detail.label} · ${detail.added} added · ${detail.replaced} replaced${detail.unchanged?` · ${detail.unchanged} unchanged`:''}
       ${detail.changes?.length?`<details><summary>Show records</summary><ul>${detail.changes.map(backupRecordMarkup).join('')}
       ${detail.added+detail.replaced>detail.changes.length?'<li>Additional records are included in the counts.</li>':''}</ul></details>`:''}</li>`).join('')}</ul>`:
-      '<p>No records in this backup section.</p>'}</section>`).join('');
+      '<p>No records in this backup section.</p>'}`}</section>`;
+  }).join('');
 }
 
 export function installBackup({dialog,storage,getState,getCaptures,notify,automaticBackup,sandbox=false}){
@@ -427,9 +548,10 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
       <button type="button" id="save-restore-point" class="workspace-primary">Save restore point</button>
       <ul id="restore-points-list"></ul></section>
     <div class="backup-restore">
-      <label for="backup-file">Restore from a backup</label><input type="file" id="backup-file" accept=".json,application/json">
+      <label for="backup-file">Rehearse a backup restore</label><input type="file" id="backup-file" accept=".json,application/json">
       <p id="backup-status" role="status" hidden></p>
       <fieldset id="backup-preview" hidden><legend>Choose sections to restore</legend>
+        <p id="backup-rehearsal-summary"></p>
         <p>Matching records are replaced and new records are added. A recovery point is saved for the affected data before the import.</p>
         <div id="backup-preview-sections"></div></fieldset>
       <button type="submit" id="apply-backup" hidden disabled>Restore selected sections</button>
@@ -483,13 +605,15 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
   const apply=dialog.querySelector('#apply-backup');
   const preview=dialog.querySelector('#backup-preview');
   const sectionList=dialog.querySelector('#backup-preview-sections');
+  const rehearsalSummary=dialog.querySelector('#backup-rehearsal-summary');
   const pointList=dialog.querySelector('#restore-points-list');
   const previous=dialog.querySelector('#backup-previous'),rollback=dialog.querySelector('#backup-rollback');
   const restorePrevious=dialog.querySelector('#restore-previous-backup'),confirmRollback=dialog.querySelector('#confirm-backup-rollback');
   const result=dialog.querySelector('#backup-result'),rollbackStatus=dialog.querySelector('#backup-rollback-status');
   const resultKey=sandbox?'yin-and-yang.sandbox-restore-result':'yin-and-yang.restore-result';
-  let staged,shown,pointsMarkup,revision=0,busy=false;
-  const selected=()=>new Set([...sectionList.querySelectorAll('input:checked')].map(input=>input.value));
+  let staged,shown,rehearsal,pointsMarkup,revision=0,busy=false;
+  const selected=()=>new Set([...sectionList.querySelectorAll('input:checked:not(:disabled)')].map(input=>input.value)
+    .filter(id=>rehearsal?.[id]&&!rehearsal[id].error));
   function setBusy(value){
     busy=value;
     dialog.setAttribute('aria-busy',String(value));
@@ -538,7 +662,7 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
   }
   function clear(){
     revision++;
-    staged=null;
+    staged=null;rehearsal=null;
     file.value='';
     apply.hidden=true;apply.disabled=true;preview.hidden=true;sectionList.replaceChildren();
     report('');
@@ -563,13 +687,16 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
     }).join('')||'<li>No restore points saved yet.</li>';
     if(markup!==pointsMarkup){pointList.innerHTML=markup;pointsMarkup=markup;}
   }
-  function stage(parsed,label){
-    staged=parsed;
+  function stage({incoming,results},label){
+    staged=incoming;rehearsal=results;
     shown=planBackupRestore(storage,getState(),staged,new Set()).preview;
-    sectionList.innerHTML=previewMarkup(shown,new Set());
-    const date=new Date(parsed.exportedAt);
-    report(Number.isFinite(+date)?`${label} from ${date.toLocaleString([],{dateStyle:'medium',timeStyle:'short'})}.`:'Backup ready to preview.');
-    preview.hidden=false;apply.hidden=false;apply.disabled=true;
+    sectionList.innerHTML=previewMarkup(shown,new Set(),rehearsal);
+    const ready=Object.values(results).filter(item=>!item.error).length;
+    const date=new Date(incoming.exportedAt);
+    const source=Number.isFinite(+date)?`${label} from ${formatBackupTime(+date)}.`:`${label} checked.`;
+    report(`${source} Rehearsal complete. ${ready} of ${shown.length} sections loaded.`);
+    rehearsalSummary.textContent='These sections were checked in a temporary profile. Choose what to import into your current profile.';
+    preview.hidden=false;apply.hidden=!ready;apply.disabled=true;
   }
   dialog.querySelector('#save-restore-point').addEventListener('click',()=>{
     try{
@@ -583,19 +710,19 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
     clear();
     const point=[...(automaticBackup?.points()||[]),...loadRestorePoints(storage)].find(item=>item.id===button.dataset.restorePoint);
     if(!point){report('That restore point is no longer available.');renderPoints();return;}
-    try{stage(readBackup(JSON.stringify(point.snapshot)),'Restore point');preview.querySelector('input')?.focus();}
+    try{stage(rehearseBackup(JSON.stringify(point.snapshot)),'Restore point');preview.querySelector('input:enabled')?.focus();}
     catch(error){report(error.message);}
   });
   file.addEventListener('change',async()=>{
     const request=++revision, chosen=file.files[0];
-    staged=null;
+    staged=null;rehearsal=null;
     apply.hidden=true;apply.disabled=true;preview.hidden=true;sectionList.replaceChildren();
     if(!chosen){report('');return;}
-    report('Reading backup…');
+    report('Rehearsing restore…');
     try{
-      const parsed=readBackup(await chosen.text());
+      const text=await chosen.text();
       if(request!==revision||!dialog.open)return;
-      stage(parsed,'Backup');
+      stage(rehearseBackup(text),'Backup');
     }catch(error){if(request===revision)report(error.message);}
   });
   sectionList.addEventListener('change',()=>{apply.disabled=!selected().size;});
@@ -627,7 +754,7 @@ export function installBackup({dialog,storage,getState,getCaptures,notify,automa
       const current=getState(),plan=planBackupRestore(storage,current,staged,choices);
       const chosen=rows=>rows.filter(row=>choices.has(row.id));
       if(comparable(chosen(shown))!==comparable(chosen(plan.preview))){
-        shown=plan.preview;sectionList.innerHTML=previewMarkup(shown,choices);
+        shown=plan.preview;sectionList.innerHTML=previewMarkup(shown,choices,rehearsal);
         report('Your data changed after the preview. Review the updated comparisons before restoring.');return;
       }
       setBusy(true);

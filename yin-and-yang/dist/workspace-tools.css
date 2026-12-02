@@ -192,6 +192,14 @@
 #backup-preview-sections { display: grid; gap: 7px; margin-top: 9px; }
 .backup-preview-section { min-width: 0; border: 1px solid var(--surface-line); border-radius: 8px; padding: 8px 10px; }
 .backup-preview-section label { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+.backup-preview-section label:has(:disabled) { cursor: default; }
+.backup-rehearsal-state { margin-inline-start: auto; padding: 2px 6px; border: 1px solid currentColor; border-radius: 5px; white-space: nowrap; color: var(--surface-accent); font-size: 11px; }
+.backup-rehearsal-state[data-state="failed"],#backup-dialog .backup-rehearsal-error { color: var(--surface-danger); }
+.backup-rehearsal-counts { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0; font-size: 12px; }
+.backup-rehearsal-counts div { display: flex; gap: 4px; }
+.backup-rehearsal-counts dt { color: var(--surface-muted); }
+.backup-rehearsal-counts dd { margin: 0; font-weight: 650; }
+#backup-rehearsal-summary { margin-bottom: 5px; }
 .backup-preview-section p, .backup-preview-section ul { font-size: 12px; }
 .backup-preview-section ul { padding-left: 18px; margin: 4px 0; overflow-wrap: anywhere; }
 .backup-preview-section details { margin: 3px 0 5px; }

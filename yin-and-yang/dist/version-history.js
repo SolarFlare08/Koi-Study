@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.18',date:'2026-12-02',title:'Rehearse a backup restore',changes:[
+    'Load a backup or restore point into a temporary profile and see which sections passed, with counts and settings values.',
+    'Compare the sections that loaded with your current profile, then select what to restore.'
+  ]},
   {version:'6.2.17',date:'2026-12-02',title:'Preview what Recent undo will restore',changes:[
     'Compare dates, times, locations, and deleted items before confirming an undo.',
     'Review each affected calendar block in batch moves, Replan, weekly approvals, and paint strokes.'

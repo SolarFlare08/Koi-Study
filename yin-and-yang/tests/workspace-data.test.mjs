@@ -5,7 +5,7 @@ import {calendarBlocks,calendarEventFromFields} from '../dist/calendar.js';
 import {captureCalendarDay,copyCalendarDay,loadDayTemplates,previewCalendarDay} from '../dist/calendar-day-templates.js';
 import {loadProjectResources} from '../dist/project-planning.js';
 import assert from 'node:assert/strict';
-import {applyBackupRestore,applyProtectedBackupRestore,createBackup,loadRestorePoints,planBackupRestore,readBackup,restoreBackup,restorePreviousImport,saveRestorePoint} from '../dist/backup.js';
+import {applyBackupRestore,applyProtectedBackupRestore,createBackup,loadRestorePoints,planBackupRestore,readBackup,rehearseBackup,restoreBackup,restorePreviousImport,saveRestorePoint} from '../dist/backup.js';
 import {CAPTURE_PREFIX,readCaptures} from '../dist/capture.js';
 import {CROCHET_KEY,loadCrochet,logCrochetTime} from '../dist/crochet.js';
 import {JOURNAL_KEY,loadJournal} from '../dist/journal.js';
@@ -149,6 +149,54 @@ test('selective Planner and Journal backup restores keep bundle and reflection r
   assert.deepEqual(restored.activeBundle,state.activeBundle);
   assert.deepEqual(restored.taskBundles,state.taskBundles);
   assert.deepEqual(restored.weeklyReflections,state.weeklyReflections);
+});
+
+test('restore rehearsal round-trips the backup and leaves the live profile untouched until selected sections are applied',()=>{
+  const state=freshState(),live=freshState(),storage=memoryStorage();
+  state.tasks=[{id:'task',text:'Read Chapter 2',done:false}];
+  state.stickyNotes=[{id:'sticky',title:'Research',body:'Look up the author'}];
+  state.libraryBooks=[{title:'The Lake',author:'Lee',status:'reading'}];
+  state.dailyRituals={'2026-12-02':{annotate:{done:true,title:'The Lake',author:'Lee',chapters:'Chapter 1'}}};
+  state.settings.focus=47;state.settings.break=9;
+  const key=CAPTURE_PREFIX+'thought';
+  live.tasks=[{id:'live',text:'Current task',done:false}];
+  storage.setItem(STORAGE_KEY,JSON.stringify(live));
+  const before=storage.getItem(STORAGE_KEY);
+  const {incoming,results}=rehearseBackup(JSON.stringify(createBackup(state,memoryStorage(),[{key,text:'A thought',createdAt:15}])));
+  assert.equal(Object.values(results).filter(result=>result.error).length,0);
+  assert.equal(results.planner.counts.Tasks,1);
+  assert.equal(results.notes.counts['Sticky notes'],1);
+  assert.equal(results.notes.counts['Captured thoughts'],1);
+  assert.equal(results.reading.counts['Annotation logs'],1);
+  assert.equal(results.garden.counts['Focus duration'],'47 min');
+  assert.equal(storage.getItem(STORAGE_KEY),before);
+  assert.equal(storage.getItem(key),null);
+  applyBackupRestore(storage,planBackupRestore(storage,loadState(storage),incoming,new Set(['reading'])));
+  const restored=loadState(storage);
+  assert.equal(restored.libraryBooks[0].title,'The Lake');
+  assert.deepEqual(restored.tasks.map(task=>task.id),['live']);
+  assert.equal(restored.settings.focus,25);
+  assert.equal(storage.getItem(key),null);
+});
+
+test('restore rehearsal reports damaged sections while retaining readable sections and supporting older exports',()=>{
+  const state=freshState(),backup=createBackup(state,memoryStorage(),[]);
+  state.projects=[{id:'project',name:'Course'}];
+  state.tasks=[{id:'task',text:'Missing completion state'}];
+  state.settings.focus='invalid';
+  state.readingNotes=[{id:'chapter',chapter:'2',kind:'invalid'}];
+  backup.data.captures=[{key:'wrong',text:'A thought',createdAt:1}];
+  backup.data.journal=[{id:'entry',title:'Reading',body:'Made progress',date:'2026-12-02'}];
+  delete backup.data.crochet.timeLog;
+  const {incoming,results}=rehearseBackup(JSON.stringify(backup));
+  assert.match(results.planner.error,/Tasks/);
+  assert.match(results.garden.error,/settings/);
+  assert.match(results.reading.error,/reading notes/i);
+  assert.match(results.notes.error,/thoughts/);
+  assert.equal(results.journal.counts.Entries,1);
+  assert.equal(results.stitchbook.error,'');
+  assert.equal(incoming.journal[0].title,'Reading');
+  assert.throws(()=>rehearseBackup(JSON.stringify({...backup,version:99})),/not a supported/);
 });
 
 test('pre-import recovery restores replaced records and removes additions while keeping unselected edits',async()=>{
