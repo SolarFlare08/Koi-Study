@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.15',date:'2026-12-02',title:'Bring unfinished commitments out of Journal',changes:[
+    'Turn a selected journal passage into a Planner task, a dated follow-up question, or a sticky note.',
+    'Open the original entry from the task, note, or Future questions list.'
+  ]},
   {version:'6.2.14',date:'2026-12-02',title:'Make Reading goals fit the week',changes:[
     'Choose a finish date and reading days for an unfinished book. See a page range for each sitting and how the deadline compares with your recent pace.',
     'Update your bookmark to revise the remaining targets. Reading plans and recent bookmark sittings are included in Reading backups.'

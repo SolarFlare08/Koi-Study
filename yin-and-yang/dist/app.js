@@ -610,6 +610,7 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
     state.weeklyReflections=previous;return false;
   },
   linkedNotes:id=>linkedStickyNotes('journal',id),
+  fileSelection:fileJournalSelection,
   onChange:()=>{if(inSchedule())renderCalendar();}
 });
 const stickyBoard=installStickyNotes({root:$('#notes-workspace'),getNotes:()=>state.stickyNotes,getTasks:gardenTasks,getRelated:relatedNoteTargets,saveNotes:saveStickyNotes,
@@ -978,7 +979,30 @@ function linkedStickyNotes(kind,id){
   return `<div class="related-sticky-notes" role="group" aria-label="Linked sticky notes">
     <strong>Sticky notes</strong>${notes.map(note=>`<button type="button" data-open-sticky="${escape(note.id)}">${escape(note.title||note.body.trim().slice(0,60)||'Untitled note')}</button>`).join('')}</div>`;
 }
+function fileJournalSelection(action,{id,quote},leaveEditor){
+  if(!loadJournal(storage).some(entry=>entry.id===id&&!entry.draft&&entry.body.includes(quote)))return 'The source passage changed. Reopen the entry and select it again.';
+  const title=quote.split(/\r?\n/,1)[0].trim();
+  if(action==='task'){
+    leaveEditor();visitWorkspace('planner');
+    openTaskEditor(null,$('#planner-heading'),{text:title.slice(0,160),description:quote.slice(0,2000),journalEntryIds:[id]});
+    return;
+  }
+  const note={...stickyBoard.newNote(quote,title.slice(0,100)),related:[{kind:'journal',id}]};
+  if(!saveStickyNotes([...state.stickyNotes,note]))return 'Could not save the sticky note. Try again.';
+  leaveEditor();visitWorkspace('notes');stickyBoard.render();stickyBoard.focusNote(note.id);
+  confirmChange('Sticky note created and linked to its journal entry.');
+}
+function openJournalSource(id,trigger){
+  if(!loadJournal(storage).some(entry=>entry.id===id)){
+    trigger.textContent='Journal entry unavailable';trigger.setAttribute('aria-disabled','true');return;
+  }
+  if(confirmTaskEditorLeave(false,()=>openJournalSource(id,trigger)))return;
+  trigger.closest('dialog[open]')?.close();
+  visitWorkspace('journal');journal.openEntry(id);
+}
 document.addEventListener('click',event=>{
+  const source=event.target.closest('[data-open-journal-source]');
+  if(source){openJournalSource(source.dataset.openJournalSource,source);return;}
   const button=event.target.closest('[data-open-sticky]');
   if(!button)return;
   const id=button.dataset.openSticky;
@@ -3942,7 +3966,8 @@ function taskCaptureDraft(form){
   const firstLine=description.split(/\r?\n/,1)[0].trim();
   const thought=description&&(firstLine===text?description:`${text}\n\n${description}`);
   return text?{text,projectId:elements.projectId.value,thought:thought||text,
-    contextTaskId:editor&&taskDraft?.contextTaskId,captureKey:editor&&taskDraft?.captureKey,noteId:editor&&taskDraft?.noteId}:null;
+    contextTaskId:editor&&taskDraft?.contextTaskId,captureKey:editor&&taskDraft?.captureKey,noteId:editor&&taskDraft?.noteId,
+    journalEntryIds:editor&&taskDraft?.journalEntryIds}:null;
 }
 
 function captureNextStep(task,thought){
@@ -3988,7 +4013,9 @@ function attachTaskCapture(task,draft,field){
   if(noteId&&!note||captureKey&&state.processedCaptures.includes(captureKey))return {text:'This thought is no longer available.'};
   const next=captureNextStep(task,thought);
   if(field==='resumeNote'&&next.length>500)return {text:'The combined next step is too long. Use Add comment.'};
-  const capture=captureTaskChange(task,[field]);
+  const journalEntries=draft.journalEntryIds;
+  const capture=captureTaskChange(task,journalEntries?.length?[field,'journalEntryIds']:[field]);
+  if(journalEntries?.length)task.journalEntryIds=[...new Set([...(task.journalEntryIds||[]),...journalEntries])];
   if(field==='resumeNote')task.resumeNote=next;
   else task.comments=[...(task.comments||[]),{id:crypto.randomUUID(),text:thought,at:Date.now()}];
   const undo=capture(),previousCaptures=state.processedCaptures,previousNotes=state.stickyNotes;
@@ -4610,6 +4637,14 @@ function taskOfficeQuestions(id){
     ${questions.slice().reverse().map(q=>`<button type="button" class="text-button" data-office-question="${escape(q.id)}">${escape(q.question)}</button>`).join('')}
   </details>`;
 }
+function taskJournalSources(ids){
+  if(!ids?.length)return '';
+  const entries=new Map(loadJournal(storage).filter(entry=>!entry.draft).map(entry=>[entry.id,entry]));
+  return `<div class="related-sticky-notes task-journal-sources"><strong>Journal source</strong>${ids.map(id=>{
+    const entry=entries.get(id);
+    return entry?`<button type="button" data-open-journal-source="${escape(id)}">${escape(entry.title)} · ${shortScheduleDate(entry.date)}</button>`:'<small>Journal entry unavailable</small>';
+  }).join('')}</div>`;
+}
 function taskEditor(){
   const task=state.tasks.find(item=>item.id===editingTaskId);
   const values=task||taskDraft||{};
@@ -4649,6 +4684,7 @@ function taskEditor(){
           ${taskTemplateFields(!task)}
           <label class="field-label" for="task-description">Description</label>
           <textarea id="task-description" name="description" rows="3" maxlength="2000" placeholder="Add a description…">${escape(values.description)}</textarea>
+          ${taskJournalSources(values.journalEntryIds)}
           <label class="field-label" for="task-resume">Next step</label><textarea id="task-resume" name="resumeNote" rows="2" maxlength="500" placeholder="Pick up here next time…">${escape(values.resumeNote)}</textarea>
           ${handoffFields(values)}
           ${task?`<button class="text-button task-mistake-link" type="button" data-task-mistakes aria-haspopup="dialog">${retryCount?`Mistake notebook · ${retryCount} to retry`:'Mistake notebook'}</button>`:''}
@@ -10028,6 +10064,7 @@ root.addEventListener('submit',e=>{
     if(comment)comments.push({id:crypto.randomUUID(),text:comment,at:Date.now()});
     const task={
       id, text, prerequisiteIds,snoozedUntil:fields.get('snoozedUntil'),waitingFor,flexibility,
+      ...(!existing&&taskDraft?.journalEntryIds?.length?{journalEntryIds:taskDraft.journalEntryIds}:{}),
       description:fields.get('description').trim(),
       ...handoff,
       date:fields.get('date')||(repeat!=='none'||fields.get('time')?dayKey():''),
@@ -10106,6 +10143,7 @@ root.addEventListener('submit',e=>{
     const when=scheduled?` to ${shortScheduleDate(task.date)}${task.time?` at ${timeLabel(timeMinutes(task.time))}`:''}`:'';
     if(move)confirmChange('Task moved.',restoreActiveTask(move,before,state.activeTask),`Moved ${task.text}${when}`,scheduled);
     else if(linkedNote)confirmChange('Task created and linked to its note.',undefined,undefined,scheduled);
+    else if(!existing&&task.journalEntryIds?.length)confirmChange('Task created and linked to its journal entry.',undefined,undefined,scheduled);
     else if(scheduled)confirmChange('Task scheduled.',undefined,undefined,scheduled);
     else announce(existing?'Task updated.':'Task added.');
     returnToSearch?.();

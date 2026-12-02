@@ -285,6 +285,18 @@ test('a reading plan uses selected days and redistributes missed pages from the 
   assert.deepEqual(longer.rows,[{date:'2026-12-26',from:243,to:270}]);
 });
 
+test('journal commitments keep their source links and follow-up dates in a backup',()=>{
+  const state=freshState(),storage=memoryStorage(),id='journal-entry',quote='Read the next chapter.';
+  const followUp={id:'question',quote,question:'What should I annotate?',revisit:'2026-12-04'};
+  state.tasks=[{id:'task',text:quote,done:false,journalEntryIds:[id,id,null]}];
+  state.stickyNotes=[{id:'note',title:'Next chapter',body:quote,related:[{kind:'journal',id}]}];
+  storage.setItem(JOURNAL_KEY,JSON.stringify([{id,title:'Study recap',body:quote,date:'2026-12-02',futureQuestions:[followUp]}]));
+  const restored=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  assert.deepEqual(restored.state.tasks[0].journalEntryIds,[id]);
+  assert.deepEqual(restored.state.stickyNotes[0].related,[{kind:'journal',id}]);
+  assert.deepEqual(restored.journal[0].futureQuestions,[followUp]);
+});
+
 test('reading plans and bookmark pace survive a Reading-only backup and avoid counting the same log twice',()=>{
   const state=freshState(),title='The Lake',storage=memoryStorage();
   Object.assign(state,saveLibraryBook(state,null,{title,totalPages:180}).changes);

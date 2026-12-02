@@ -28,6 +28,14 @@ export function noteTaskIds(note){
   return [...new Set([note.taskId,...(note.taskIds||[])].filter(id=>typeof id==='string'&&id))];
 }
 
+function journalNoteLinks(note,name=()=>null){
+  const entries=noteRelatedItems(note).filter(item=>item.kind==='journal');
+  return entries.map(({id},index)=>{
+    const title=name(id);
+    return `<button type="button" class="sticky-source-link" data-open-journal-source="${escape(id)}" ${title?`title="${escape(title)}"`:''}>${title?`Open ${escape(title)}`:`Open journal entry${entries.length>1?' '+(index+1):''}`}</button>`;
+  }).join('');
+}
+
 export function selectedNoteText(value,start,end){
   const first=value.lastIndexOf('\n',start-1)+1;
   const next=value.indexOf('\n',start);
@@ -107,7 +115,7 @@ function stackPager(container,{getNotes,saveNotes,onEdit,onSpread}){
     if(group?.id!==selected){selected=group?.id||'';index=0;}
     index=Math.max(0,Math.min(index,notes.length-1));
     const note=notes[index];
-    const nextKey=JSON.stringify([groups.map(g=>[g.id,g.name]),selected,index,note?.id,notes.length]);
+    const nextKey=JSON.stringify([groups.map(g=>[g.id,g.name]),selected,index,note?.id,note?.related,notes.length]);
     if(key!==nextKey){
       key=nextKey;
       container.innerHTML=note?`<label>Stack<select data-stack-select>${groups.map(g=>`<option value="${escape(g.id)}" ${g.id===selected?'selected':''}>${escape(g.name)}</option>`).join('')}</select></label>
@@ -115,7 +123,7 @@ function stackPager(container,{getNotes,saveNotes,onEdit,onSpread}){
         <span>${index+1} of ${notes.length}</span><button type="button" data-stack-step="1" ${index===notes.length-1?'disabled':''}>Next</button></div>
         <label>Title<input data-stack-field="title" maxlength="100" value="${escape(note.title)}"></label>
         <label>Note<textarea data-stack-field="body" rows="6">\n${escape(note.body)}</textarea></label>
-        <details class="sticky-stack-edit-info"><summary>Note options</summary><p>Last edited <span data-note-edited></span></p></details>
+        <details class="sticky-stack-edit-info"><summary>Note options</summary><p>Last edited <span data-note-edited></span></p>${journalNoteLinks(note)}</details>
         ${onSpread?'<button type="button" data-spread>Spread out on board</button>':''}`:'<p>No note stacks yet.</p>';
     }else if(note){
       for(const field of container.querySelectorAll('[data-stack-field]')){
@@ -267,7 +275,7 @@ export function installStickyNotes({root,getNotes,getTasks,getRelated=()=>[],sav
       <header>${control('move','Move note (arrow keys)')}${group?`<button type="button" data-note-action="open-stack">${escape(group.name)} · ${group.notes.length}</button>`:
         `<input type="text" aria-label="Note title" data-note-field="title" maxlength="100" placeholder="Untitled note" value="${escape(note.title)}">`}
         <details class="sticky-note-menu"><summary title="Note options" aria-label="Note options">⋯</summary>
-          <div class="sticky-note-options"><p>Last edited <span data-note-edited></span></p>${group?'':control('delete','Delete note')}</div>
+          <div class="sticky-note-options"><p>Last edited <span data-note-edited></span></p>${group?'':control('delete','Delete note')}${journalNoteLinks(note,id=>targetNames.get(JSON.stringify(['journal',id])))}</div>
         </details></header>
       <textarea aria-label="Note text" data-note-field="body" placeholder="Write something here…" spellcheck="true">
 ${escape(note.body)}</textarea>

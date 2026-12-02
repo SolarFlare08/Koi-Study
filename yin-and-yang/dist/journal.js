@@ -27,7 +27,7 @@ export function loadJournal(storage){
         ...(item.tags===undefined?{}:{tags:journalLabels(item.tags)}),...(item.themes===undefined?{}:{themes:journalLabels(item.themes)})})):[];
   }catch{return [];}
 }
-export function installJournal({root,storage,storageEvent=key=>key,projects,notify,onChange,getTemplates=()=>[],saveTemplates=()=>false,linkedNotes=()=>'',getReflections,saveReflection}){
+export function installJournal({root,storage,storageEvent=key=>key,projects,notify,onChange,getTemplates=()=>[],saveTemplates=()=>false,linkedNotes=()=>'',getReflections,saveReflection,fileSelection}){
   let entries=loadJournal(storage),query='',view='entries',week=journalWeek(dayKey()),editingReflection=false;
   const filters={mood:'',tags:'',themes:''}, facetTitles={mood:'Mood',tags:'Tag',themes:'Theme'};
   root.innerHTML=`<div class="journal-wrap"><header class="journal-hero"><div><span class="journal-kicker">THE QUIET COAST</span><h2 id="journal-heading">Journal</h2><p>Daily reflections, study notes, and crochet progress.</p></div><button id="journal-add" type="button"><span aria-hidden="true">+</span> New entry</button></header>
@@ -61,7 +61,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
         `<article class="journal-entry"><div><time datetime="${esc(q.revisit)}">${q.revisit<=today?'Ready to revisit':'Revisit '+journalDate(q.revisit)}</time></div>
           <h4>${esc(q.question)}</h4><p>${esc(q.quote)}</p><button type="button" data-journal-edit="${esc(entry.id)}">Open ${esc(entry.title)}</button>
           ${q.revisit<=today?`<button type="button" data-future-entry="${esc(entry.id)}" data-future-answer="${esc(q.id)}">Answer as margin note</button>`:''}</article>`).join('')||
-        '<p class="journal-empty">Select a line in a completed entry, then use Margin notes to set a revisit date.</p>';
+        '<p class="journal-empty">Select text in a completed entry and choose Turn selection into… to schedule a follow-up question.</p>';
       return;
     }
     if(view==='patterns'){if(!editingReflection)renderPatterns();return;}
@@ -200,7 +200,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
         <details><summary>Save as template</summary><label>Template name<input id="journal-template-name" maxlength="80"></label>
           <button type="button" data-journal-template="save">Save current text as template</button></details></div>`}</div>
       <label class="journal-writing"><span class="sr-only">Entry</span><textarea name="body" placeholder="What stayed with you today?" required></textarea></label>
-      <div><p id="journal-error" role="alert" hidden></p><footer><div class="journal-editor-status"><span id="journal-word-count"></span><span id="journal-draft-status" role="status"></span></div>${entryId?'<button type="button" data-margin>Margin notes</button>':''}<button type="submit" value="save">${entryId?'Save completed entry':'Mark complete'}</button><button type="submit" value="delete" formnovalidate ${item?'':'hidden'}>${item?.draft?'Discard draft':'Delete entry'}</button></footer></div></form>`;
+      <div><p id="journal-error" role="alert" hidden></p><footer><div class="journal-editor-status"><span id="journal-word-count"></span><span id="journal-draft-status" role="status"></span></div>${entryId?'<button type="button" data-journal-file>Turn selection into…</button><button type="button" data-margin>Margin notes</button>':''}<button type="submit" value="save">${entryId?'Save completed entry':'Mark complete'}</button><button type="submit" value="delete" formnovalidate ${item?'':'hidden'}>${item?.draft?'Discard draft':'Delete entry'}</button></footer></div></form>`;
     const body=dialog.querySelector('[name="body"]');
     const status=dialog.querySelector('#journal-draft-status');
     body.value=item?.body??'';
@@ -328,8 +328,56 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     dialog.querySelector('[data-journal-template="apply"]').disabled=!id;
     dialog.querySelector('[data-journal-template="remove"]').hidden=!getTemplates().some(template=>template.id===id);
   }
+  function saveFollowUp(id,quote,question,revisit){
+    const latest=loadJournal(storage),entry=latest.find(item=>item.id===id&&!item.draft);
+    if(!entry?.body.includes(quote))return 'Select text from the saved entry.';
+    if(!question||!validReadingDay(revisit)||revisit<dayKey())return 'Enter a question and a revisit date.';
+    entry.futureQuestions=[...(entry.futureQuestions||[]),{id:crypto.randomUUID(),quote,question,revisit}];
+    if(!save(latest,false))return 'Could not save this question.';
+    render();return '';
+  }
+  function openSelectionActions(trigger){
+    const form=dialog.querySelector('form'),field=form.elements.body,id=form.dataset.entryId;
+    const quote=field.value.slice(field.selectionStart,field.selectionEnd).trim();
+    const error=dialog.querySelector('#journal-error');
+    const entry=loadJournal(storage).find(item=>item.id===id&&!item.draft);
+    if(!quote||!entry?.body.includes(quote)){
+      error.textContent=quote?'Save the entry before using newly written text.':'Select the sentence you want to follow up on.';
+      error.hidden=false;field.focus();return;
+    }
+    error.hidden=true;
+    const panel=document.createElement('dialog');
+    panel.className='workspace-dialog study-companion journal-selection-actions';
+    panel.setAttribute('aria-labelledby','journal-selection-title');
+    panel.innerHTML=`<header><h2 id="journal-selection-title">Follow up on this passage</h2><button type="button" data-close aria-label="Close">×</button></header>
+      <blockquote></blockquote><div class="companion-actions"><button type="button" data-file="task">Create Planner task</button><button type="button" data-file="note">Make sticky note</button></div>
+      <details><summary>Schedule follow-up question</summary><form><label>Question<textarea name="question" required maxlength="500"></textarea></label>
+        <label>Revisit on<input name="revisit" type="date" min="${dayKey()}" required></label><button class="workspace-primary">Schedule question</button></form></details>
+      <p role="status"></p>`;
+    panel.querySelector('blockquote').textContent=quote;
+    panel.querySelector('textarea').value=quote.slice(0,500);
+    const status=panel.querySelector('[role=status]');
+    panel.onclick=event=>{
+      const button=event.target.closest('button');
+      if(button?.hasAttribute('data-close')){panel.close();return;}
+      if(!button?.dataset.file)return;
+      status.textContent=fileSelection(button.dataset.file,{id,quote},()=>{
+        returnFocus=()=>{};
+        panel.close();dialog.close();
+      })||'';
+    };
+    panel.querySelector('form').onsubmit=event=>{
+      event.preventDefault();const {question,revisit}=event.target.elements;
+      status.textContent=saveFollowUp(id,quote,question.value.trim(),revisit.value);
+      if(!status.textContent){panel.close();dialog.querySelector('#journal-draft-status').textContent='Follow-up scheduled for '+journalDate(revisit.value)+'.';}
+    };
+    panel.onclose=()=>{panel.remove();if(dialog.open)trigger.focus({preventScroll:true});};
+    document.body.append(panel);panel.showModal();
+  }
   dialog.addEventListener('change',event=>{if(event.target.id==='journal-template')updateTemplateControls();});
   dialog.addEventListener('click',event=>{
+    const followUp=event.target.closest('[data-journal-file]');
+    if(followUp){openSelectionActions(followUp);return;}
     if(event.target.closest('[data-margin]')){
       const form=dialog.querySelector('form'),field=form.elements.body;
       const quote=field.value.slice(field.selectionStart,field.selectionEnd).trim(),id=form.dataset.entryId;
@@ -352,12 +400,9 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       if(quote)panel.querySelector('#journal-future-form').onsubmit=e=>{
         e.preventDefault();
         const question=e.target.querySelector('textarea').value.trim(),revisit=e.target.querySelector('input').value;
-        const latest=loadJournal(storage),entry=latest.find(item=>item.id===id);
         const status=panel.querySelector('[role=status]');
-        if(!entry||!entry.body.includes(quote)){status.textContent='Select a sentence from the saved entry.';return;}
-        if(!question||!validReadingDay(revisit)||revisit<dayKey()){status.textContent='Enter a question and a revisit date.';return;}
-        entry.futureQuestions=[...(entry.futureQuestions||[]),{id:crypto.randomUUID(),quote,question,revisit}];
-        if(save(latest,false)){render();panel.close();notify('Question scheduled for '+journalDate(revisit)+'.');}
+        status.textContent=saveFollowUp(id,quote,question,revisit);
+        if(!status.textContent){panel.close();notify('Question scheduled for '+journalDate(revisit)+'.');}
       };
       return;
     }

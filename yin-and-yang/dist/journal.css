@@ -107,6 +107,12 @@
 #journal-dialog::backdrop { background: #0b1320a6; }
 #journal-dialog form { display: grid; height: 100%; grid-template-rows: auto auto minmax(155px,1fr) auto; gap: 12px; }
 #journal-dialog :is(header,footer) { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#journal-dialog footer { flex-wrap: wrap; }
+#journal-dialog [data-journal-file] { border: 1px solid var(--journal-line); border-radius: 7px; padding: 5px 8px; }
+.journal-selection-actions blockquote { max-height: 14rem; overflow: auto; overflow-wrap: anywhere; }
+.journal-selection-actions :is(blockquote,.companion-actions,details) { margin-block: 12px; }
+.journal-selection-actions summary { cursor: pointer; }
+.journal-selection-actions form { margin-top: 8px; }
 #journal-dialog label { display: grid; min-width: 0; gap: 5px; color: var(--journal-muted); font-size: 13px; }
 .journal-title-field { flex: 1; }
 #journal-dialog input.journal-title { padding: 7px 10px; background: transparent; border-color: transparent; font: clamp(19px,2.5vw,29px) Georgia,serif; }

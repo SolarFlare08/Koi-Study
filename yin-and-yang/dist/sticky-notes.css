@@ -62,6 +62,9 @@
 .sticky-note-options { position: absolute; inset-inline-end: 0; top: calc(100% + 3px); display: flex; align-items: center; gap: 6px; width: max-content; max-width: 184px; padding: 6px 8px; border: 1px solid var(--note-edge); border-radius: 8px; background: var(--note-paper); box-shadow: 0 8px 16px #0c1f2a55; }
 .sticky-note-options p { margin: 0; font-size: 11px; line-height: 1.35; color: var(--note-muted); }
 .sticky-note-options [data-note-edited] { display: block; color: var(--note-ink); }
+.sticky-note-options:has(.sticky-source-link) { flex-wrap: wrap; }
+.sticky-source-link { max-width: 100%; text-align: start; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 2px; }
+.sticky-note-options .sticky-source-link { flex: 0 0 100%; border-radius: 4px; font-size: 11px; line-height: 1.4; white-space: normal; }
 .sticky-layer { display: flex; }
 .sticky-note [data-note-action="move"] { cursor: grab; touch-action: none; }
 .sticky-note [data-note-action="resize"] { cursor: nwse-resize; touch-action: none; }

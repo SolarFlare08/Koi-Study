@@ -160,6 +160,7 @@ function loadTask(task) {
   return {
     id:task.id, text:task.text, done:task.done,
     description:typeof task.description === 'string' ? task.description : '',
+    ...(Array.isArray(task.journalEntryIds)?{journalEntryIds:[...new Set(task.journalEntryIds.filter(id=>typeof id==='string'&&id))]}:{}),
     resumeNote:typeof task.resumeNote==='string'?task.resumeNote.slice(0,500):'',
     resumeLocation:typeof task.resumeLocation==='string'?task.resumeLocation.trim().slice(0,240):'',
     resumeResource:handoffLink(task.resumeResource),
