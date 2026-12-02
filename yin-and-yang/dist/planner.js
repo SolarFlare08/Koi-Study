@@ -48,7 +48,7 @@ const plainDate=key=>shortDay(parseDay(key));
 const scheduledTime=value=>timeLabel(timeMinutes(value));
 const blankId=()=>crypto.randomUUID();
 
-export function installPlanner({root,getState,commit,setDayCapacity,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,isActualCalendar,bundleStatus,startBundle,stopBundle,editBundle}) {
+export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,isActualCalendar,bundleStatus,startBundle,stopBundle,editBundle}) {
   const $=selector=>root.querySelector(selector);
   const sidebar=$('#planner-sidebar'), content=$('#planner-content'), dialog=$('#planner-dialog');
   const sidebarToggle=$('#planner-toggle-sidebar'), smallScreen=matchMedia('(max-width: 680px)');
@@ -198,11 +198,12 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
   function quickForm(key,defaults) {
     if (quick?.key!==key) return `<button class="planner-column-add" type="button" data-planner-add data-key="${escape(key)}" data-date="${escape(defaults.date)}" data-section="${escape(defaults.sectionId)}">${icon('plus')} Add task</button>`;
     const {preview,hint}=quickScheduling();
-    return `<form class="planner-quick-form" data-quick-form><label class="sr-only" for="planner-quick-name">Task name</label><input id="planner-quick-name" name="name" placeholder="Task name" maxlength="300" required value="${escape(quick.draft)}">
+    return `<form class="planner-quick-form" data-quick-form data-capture-project="${escape(quick.defaults.projectId)}"><label class="sr-only" for="planner-quick-name">Task name</label><input id="planner-quick-name" name="name" placeholder="Task name" maxlength="300" required value="${escape(quick.draft)}">
       <div class="planner-quick-meta">${escape(state().projects.find(project=>project.id===quick.defaults.projectId)?.name||'Inbox')}${quick.defaults.date?` · ${plainDate(quick.defaults.date)}`:''}</div>
       <small>Try “Read chapter tomorrow at 4pm p1 %reading”</small>
       <div class="schedule-preview" aria-live="polite" ${preview?'':'hidden'}>${preview?.markup||''}</div>
       <p class="estimate-suggestion" ${hint?'':'hidden'}>${hint||''}</p>
+      <section class="task-capture-matches" data-task-capture-matches aria-live="polite" hidden></section>
       <div class="planner-quick-actions"><button type="button" data-quick-details>More details</button><button type="button" data-quick-cancel>Cancel</button><button class="planner-primary" type="submit">${preview?.overlaps.length?'Add with overlap':'Add task'}</button></div></form>`;
   }
 
@@ -622,6 +623,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     else if (layout==='list'&&view==='inbox') content.innerHTML=inboxMarkup(tasks);
     else if (layout==='list'&&view==='today') content.innerHTML=todayMarkup(tasks);
     else content.innerHTML=boardMarkup(tasks);
+    updateTaskCaptureMatches(content.querySelector('[data-quick-form]'));
     content.scrollLeft=left;
     content.scrollTop=top;
     content.querySelectorAll('.planner-column-body').forEach((column,index)=>{column.scrollTop=columns[index]||0;});
@@ -1286,6 +1288,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
       setView('filter',filter.id);return;
     }
     if (!button) return;
+    if(handleTaskCaptureClick(button))return;
     const data=button.dataset;
     if(data.workloadCapacity){
       if(setDayCapacity(data.workloadCapacity)){
@@ -1438,6 +1441,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     event.preventDefault();
     const task=quickTask(form.elements.name.value,quick.defaults,state().projects);
     if (!task) { form.elements.name.setCustomValidity('Enter a task name.'); form.elements.name.reportValidity(); return; }
+    if(!reviewTaskCapture(form,event.submitter))return;
     state().tasks.push(task);
     if (!state().activeTask&&taskStatus(task)==='todo') state().activeTask=task.id;
     quick.draft=''; commit(); $('#planner-quick-name')?.focus({preventScroll:true}); notify('Task added.');
@@ -1455,6 +1459,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
       const estimate=input.form.querySelector('.estimate-suggestion');
       estimate.hidden=!hint;estimate.textContent=hint||'';
       input.form.querySelector('button[type="submit"]').textContent=preview?.overlaps.length?'Add with overlap':'Add task';
+      updateTaskCaptureMatches(input.form);
     }
     if (input.closest('[data-manage-form]')) input.setCustomValidity?.('');
   });

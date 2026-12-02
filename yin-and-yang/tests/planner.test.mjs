@@ -1,11 +1,27 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {importTodoistProject,matchesPlannerQuery,nextTaskDate,quickTask} from '../dist/planner-data.js';
+import {importTodoistProject,likelyTaskMatches,matchesPlannerQuery,nextTaskDate,quickTask} from '../dist/planner-data.js';
 import {calendarBlocks} from '../dist/calendar.js';
 import {completeTask,freshState,loadState,recordTaskCompletion,settle,skipPhase,startPause,taskStatus} from '../dist/state.js';
 import {deadlinePace,estimateAccuracy,estimateReportDays,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics} from '../dist/planner-report.js';
 import {blockingScheduleUndo,captureTaskChange,restoreActiveTask,restoreDeletedTask} from '../dist/task-undo.js';
 import {markWaitingTaskReady,waitingForRecord} from '../dist/task-readiness.js';
+
+test('task capture matches titles and small typos inside one project while keeping numbered work distinct',()=>{
+  const tasks=[
+    {id:'exact',text:'Review chapter 4',projectId:'course'},
+    {id:'typo',text:'Review chpater 4 notes',projectId:'course'},
+    {id:'other',text:'Review chapter 5',projectId:'course'},
+    {id:'done',text:'Review chapter 4',projectId:'course',done:true},
+    {id:'different-project',text:'Review chapter 4',projectId:'second'},
+    {id:'context',text:'Lab report',projectId:'course'},
+    {id:'inbox',text:'Review chapter 4'}
+  ];
+  const ids=draft=>likelyTaskMatches(tasks,draft).map(task=>task.id);
+  assert.deepEqual(ids({text:'review CHAPTER 4!',projectId:'course'}),['exact','typo']);
+  assert.deepEqual(ids({text:'Review chapter 4'}),['inbox']);
+  assert.deepEqual(ids({text:'Add the citation',projectId:'course',contextTaskId:'context'}),['context']);
+});
 
 test('clearing a waiting hold preserves dependencies and can be undone after reloading the task',()=>{
   const hold=waitingForRecord({subject:'Professor reply',followUp:'2026-12-01',decisionOn:'2026-12-02',fallback:'Use dataset B'});

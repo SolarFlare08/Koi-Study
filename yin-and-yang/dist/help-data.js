@@ -17,6 +17,11 @@ export const helpTopics = [
     'Write one action, such as “Open the rubric and list the sections.” Choose 5, 10, or 15 minutes and press Enter or select Save and start setup. The step goes to the top of the task’s checklist and the countdown begins immediately.',
     'Select the Setup step beside the timer to open its checklist and check it off when you finish. The timer ends at the chosen time and prepares a short break. An unchecked step stays on the task so you can pick up there later.'
   ],related:['garden-home','focus-subtasks','resume']},
+  {id:'duplicate-task-capture',group:'Tasks & projects',title:'Review possible duplicates before saving a task',summary:'Add the thought to an existing task or create a separate one.',steps:[
+    'Type a task name in a quick capture or task editor. Possible matches come from the selected project or Inbox. A captured thought can also suggest the task it was captured during.',
+    'Choose Use as next step, Append to next step, or Add comment beside a match. If the combined next step is too long, add the full thought as a comment. You can undo the attachment from the confirmation.',
+    'Choose Create separate task when the match is different work. Prompt shows the same choices after task add.'
+  ],related:['projects','focus-subtasks','garden-home']},
   {id:'day-capacity',group:'Calendar & planning',title:'Set today’s capacity to Light, Normal, or Full',summary:'Get a shorter list of realistic work and see what can wait.',steps:[
     'Choose Light, Normal, or Full in the Garden brief below the timer or in Planner → Workload. Light uses half your Normal daily capacity and prefers lighter tasks at the same priority. Full uses one and a half times the Normal budget. The choice resets at midnight.',
     'Garden subtracts focus time already logged today. Its suggestion makes room for protected work, prep time, and any timer breaks. It prioritizes near deadlines and can suggest a useful first step if the task has a minimum useful time.',

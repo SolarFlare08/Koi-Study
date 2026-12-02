@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.12',date:'2026-12-02',title:'Catch duplicate work at capture time',changes:[
+    'Review likely matches from the same project before creating a task.',
+    'Put a captured thought on the existing task as a next step or comment, or confirm that it should be separate.'
+  ]},
   {version:'6.2.11',date:'2026-12-02',title:'See when imported calendars may be out of date',changes:[
     'Calendar shows the last successful import and flags calendars that may need refreshing.',
     'Preview new, changed, and canceled events before applying an updated .ics file.'

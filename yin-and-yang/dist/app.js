@@ -30,7 +30,7 @@ import {installAutomaticBackup} from './automatic-backup.js';
 import {installFocusCompass,focusCompass,focusWeek} from './focus-compass.js';
 import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,wrapUpMinutes} from './state.js';
 import {calendarBlockDurationChange,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerExtensionConflicts} from './calendar.js';
-import {quickTask} from './planner-data.js';
+import {likelyTaskMatches,quickTask} from './planner-data.js';
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
@@ -401,6 +401,7 @@ function applyConfirmedUndo(entry){
   }
   refreshTasks();
   stickyBoard.render();
+  renderCaptures();
   if(activePanel==='task-editor')updateTaskCompletionButton();
   if(activePanel==='plan-tomorrow')syncTomorrowPinStatus($('#plan-tomorrow-form'));
   forgetUndo(entry.undo);
@@ -544,6 +545,7 @@ const bundleEditor=installBundleEditor({dialog:$('#bundle-dialog'),tasks:gardenT
 const planner=installPlanner({
   root:calendarPanel,getState:()=>state,commit:()=>{const saved=persist();refreshTasks();return saved;},
   setDayCapacity,
+  reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,
   editTask:openTaskEditor,openBlock:openCalendarBlock,taskMenu:openTaskMenu,
   linkedNotes:id=>linkedStickyNotes('project',id),
   nextProjectTask, resumeProject, openResources:openProjectResources, projectTimerLocked,
@@ -1614,6 +1616,19 @@ function previewPromptTask(line){
   const task=quickTask(line,{},state.projects);
   if(!task)return {text:'Enter a task title to preview.'};
   const project=state.projects.find(item=>item.id===task.projectId);
+  const matches=likelyTaskMatches(state.tasks,task);
+  const signature=JSON.stringify(matches.map(item=>item.id));
+  function save(){
+    if(task.projectId&&!state.projects.some(item=>item.id===task.projectId&&!item.archived)){
+      return {text:'The project is no longer available. Run task add again to review the destination.'};
+    }
+    if(signature!==JSON.stringify(likelyTaskMatches(state.tasks,task).map(item=>item.id)))return previewPromptTask(line);
+    if(!saveQuickTask(task))return {text:'Could not save the task on this device.'};
+    refreshTasks();
+    const message=`Added ${task.text}.`;
+    rememberPromptEdit(message,`adding ${task.text}`,captureAddedTask(task,state.tasks.length-1));
+    return {text:message};
+  }
   return {
     text:[`Add task · ${task.text}`,
       `Date: ${task.date?shortScheduleDate(task.date):'No date set'}${task.time?` at ${timeLabel(timeMinutes(task.time))}`:''}`,
@@ -1622,19 +1637,19 @@ function previewPromptTask(line){
       ...(task.deadline?[`Deadline: ${shortScheduleDate(task.deadline)}`]:[]),
       ...(task.repeat!=='none'?[`Repeats: ${task.repeat==='interval'?`Every ${task.repeatEvery} days`:taskFrequencies[task.repeat]}`]:[]),
       ...(task.priority?[`Priority: P${task.priorityLevel}`]:[]),
-      ...(task.labels.length?[`Labels: ${task.labels.join(', ')}`]:[])
+      ...(task.labels.length?[`Labels: ${task.labels.join(', ')}`]:[]),
+      ...matches.map(item=>`Possible match · ${item.text}`)
     ].join('\n'),
     label:'Add task',
-    confirm:()=>{
-      if(task.projectId&&!state.projects.some(item=>item.id===task.projectId&&!item.archived)){
-        return {text:'The project is no longer available. Run task add again to review the destination.'};
-      }
-      if(!saveQuickTask(task))return {text:'Could not save the task on this device.'};
-      refreshTasks();
-      const message=`Added ${task.text}.`;
-      rememberPromptEdit(message,`adding ${task.text}`,captureAddedTask(task,state.tasks.length-1));
-      return {text:message};
-    }
+    ...(matches.length?{choices:[...matches.flatMap(item=>
+      [['resumeNote','Use as next step on'],['comments','Add comment to']].filter(([field])=>field!=='resumeNote'||captureNextStep(item,task.text).length<=500)
+        .map(([field,label])=>({label:`${label} ${item.text}`,run:()=>{
+          const current=likelyTaskMatches(state.tasks,task).find(candidate=>candidate.id===item.id);
+          if(!current)return previewPromptTask(line);
+          const result=attachTaskCapture(current,task,field);
+          if(result.undo){refreshTasks();rememberPromptEdit(result.text,result.text,result.undo);}
+          return {text:result.text};
+        }}))),{label:'Create separate task',run:save}]}:{confirm:save})
   };
 }
 function promptChecklistLines(items){
@@ -3883,13 +3898,14 @@ function quickTaskCapture(){
     <form id="quick-task-capture-form"><label class="field-label" for="quick-task-line">Task in one line</label>
       <input id="quick-task-line" name="line" maxlength="300" placeholder="Review chapter 4 tomorrow for 30m" required>
       <div id="quick-task-details" class="calendar-resume-context" aria-live="polite" hidden></div>
+      ${taskCaptureMatchRegion()}
       <div class="panel-actions"><button class="panel-primary" disabled>Add task</button></div>
     </form>`;
 }
 function updateQuickTask(form){
   const task=quickTask(form.elements.line.value,{},state.projects),preview=form.querySelector('#quick-task-details');
   preview.hidden=!task;
-  form.querySelector('button').disabled=!task;
+  form.querySelector('.panel-actions .panel-primary').disabled=!task;
   preview.innerHTML=task?`<h3>${escape(task.text)}</h3><p>${[
     task.date&&shortScheduleDate(task.date),task.time&&timeLabel(timeMinutes(task.time)),
     task.estimate&&minutesLabel(task.estimate),task.repeat!=='none'&&taskFrequencies[task.repeat],
@@ -3903,6 +3919,121 @@ function saveQuickTask(task){
   state.tasks=[...previous,task];
   if(persist())return true;
   state.tasks=previous;return false;
+}
+
+const taskCaptureMatchRegion=()=>'<section class="task-capture-matches" data-task-capture-matches aria-live="polite" hidden></section>';
+const taskCaptureDecision=new WeakMap();
+
+function taskCaptureDraft(form){
+  const {elements}=form;
+  if(form.matches('[data-quick-form]')){
+    return quickTask(elements.name.value,{projectId:form.dataset.captureProject||''},state.projects);
+  }
+  if(form.id==='quick-task-capture-form')return quickTask(elements.line.value,{},state.projects);
+  const editor=form.id==='task-editor-form'&&!editingTaskId;
+  const calendar=form.id==='calendar-event-form'&&!form.dataset.eventId&&!form.dataset.sourceTask&&elements.entryType.value==='task';
+  if(!editor&&!calendar)return null;
+  const text=elements.title.value.replace(/\s*\n\s*/g,' ').trim();
+  const description=elements.description.value.trim();
+  const firstLine=description.split(/\r?\n/,1)[0].trim();
+  const thought=description&&(firstLine===text?description:`${text}\n\n${description}`);
+  return text?{text,projectId:elements.projectId.value,thought:thought||text,
+    contextTaskId:editor&&taskDraft?.contextTaskId,captureKey:editor&&taskDraft?.captureKey,noteId:editor&&taskDraft?.noteId}:null;
+}
+
+function captureNextStep(task,thought){
+  return [task.resumeNote?.trim(),thought].filter(Boolean).join('\n\n');
+}
+function updateTaskCaptureMatches(form){
+  const region=form?.querySelector('[data-task-capture-matches]');
+  if(!region)return [];
+  const draft=taskCaptureDraft(form);
+  const matches=draft?likelyTaskMatches(state.tasks,draft):[];
+  const data=matches.length?JSON.stringify([draft.text,draft.projectId,matches.map(task=>task.id)]):'';
+  region.dataset.matchSignature=data;
+  region.hidden=!matches.length;
+  const message=matches.length?`<h3 tabindex="-1">Possible matches in ${escape(state.projects.find(item=>item.id===draft.projectId)?.name||'Inbox')}</h3>
+    <ul>${matches.map(task=>{
+      const next=captureNextStep(task,draft.thought||draft.text);
+      return `<li><strong>${escape(task.text)}</strong>${task.id===draft.contextTaskId?'<small>Captured during this task</small>':''}<div>
+        <button type="button" data-attach-capture="resumeNote" data-existing-task="${escape(task.id)}"
+          ${next.length>500?'disabled title="The combined next step is too long. Use Add comment."':''}>${task.resumeNote?.trim()?'Append to next step':'Use as next step'}</button>
+        <button type="button" data-attach-capture="comments" data-existing-task="${escape(task.id)}">Add comment</button>
+      </div></li>`;
+    }).join('')}</ul><button type="button" class="text-button" data-create-separate-task>Create separate task</button>`:'';
+  if(region.innerHTML!==message)region.innerHTML=message;
+  return matches;
+}
+
+function reviewTaskCapture(form,submitter){
+  const matches=updateTaskCaptureMatches(form);
+  const reviewed=taskCaptureDecision.get(form);
+  taskCaptureDecision.delete(form);
+  if(!matches.length)return true;
+  const region=form.querySelector('[data-task-capture-matches]');
+  if(reviewed?.approved===region.dataset.matchSignature)return true;
+  taskCaptureDecision.set(form,{submitter});
+  region.querySelector('h3').focus();
+  return false;
+}
+
+function attachTaskCapture(task,draft,field){
+  const thought=draft.thought||draft.text;
+  const {captureKey,noteId}=draft;
+  const note=noteId&&state.stickyNotes.find(item=>item.id===noteId);
+  if(noteId&&!note||captureKey&&state.processedCaptures.includes(captureKey))return {text:'This thought is no longer available.'};
+  const next=captureNextStep(task,thought);
+  if(field==='resumeNote'&&next.length>500)return {text:'The combined next step is too long. Use Add comment.'};
+  const capture=captureTaskChange(task,[field]);
+  if(field==='resumeNote')task.resumeNote=next;
+  else task.comments=[...(task.comments||[]),{id:crypto.randomUUID(),text:thought,at:Date.now()}];
+  const undo=capture(),previousCaptures=state.processedCaptures,previousNotes=state.stickyNotes;
+  if(captureKey)state.processedCaptures=[...previousCaptures,captureKey];
+  const ids=note?[...new Set([...noteTaskIds(note),task.id])]:[];
+  if(note)state.stickyNotes=previousNotes.map(item=>item===note?{...note,taskId:ids[0],taskIds:ids.slice(1)}:item);
+  if(!persist()){
+    undo(state);state.processedCaptures=previousCaptures;state.stickyNotes=previousNotes;
+    return {text:'Could not save this thought on this device.'};
+  }
+  const restore=captureKey||note?latest=>{
+    const linked=note&&latest.stickyNotes.find(item=>item.id===note.id);
+    if(note&&(!linked||JSON.stringify(noteTaskIds(linked))!==JSON.stringify(ids)))return false;
+    if(!undo(latest))return false;
+    if(captureKey)latest.processedCaptures=latest.processedCaptures.filter(key=>key!==captureKey);
+    if(linked)Object.assign(linked,{taskId:note.taskId,taskIds:note.taskIds});
+    return true;
+  }:undo;
+  return {text:`${field==='resumeNote'?'Next step saved on':'Comment added to'} ${task.text}.`,undo:restore};
+}
+
+function useTaskCaptureMatch(button){
+  const form=button.form,draft=taskCaptureDraft(form);
+  const task=draft&&likelyTaskMatches(state.tasks,draft).find(item=>item.id===button.dataset.existingTask);
+  if(!task){updateTaskCaptureMatches(form);announce('The matches changed. Review the updated list.');return;}
+  const result=attachTaskCapture(task,draft,button.dataset.attachCapture);
+  if(!result.undo){confirmChange(result.text);return;}
+  const plannerQuick=form.matches('[data-quick-form]');
+  const restoreSelection=draft.noteId&&taskDraft?.noteSelection;
+  if(plannerQuick){
+    form.elements.name.value='';form.elements.name.dispatchEvent(new Event('input',{bubbles:true}));
+  }else closePanel(!returnToCaptureInbox,true);
+  refreshTasks();renderCaptures();
+  if(plannerQuick)$('#planner-quick-name')?.focus({preventScroll:true});
+  if(draft.noteId){stickyBoard.render();stickyBoard.restoreSelection(draft.noteId,restoreSelection);}
+  if(draft.captureKey&&returnToCaptureInbox)finishCaptureFiling(result.text,result.undo);
+  else confirmChange(result.text,result.undo);
+}
+
+function handleTaskCaptureClick(button){
+  if(['resumeNote','comments'].includes(button.dataset.attachCapture)){
+    useTaskCaptureMatch(button);return true;
+  }
+  if(!button.hasAttribute('data-create-separate-task'))return false;
+  const form=button.form,submitter=taskCaptureDecision.get(form)?.submitter;
+  taskCaptureDecision.set(form,{approved:button.closest('[data-task-capture-matches]').dataset.matchSignature});
+  form.requestSubmit(submitter?.isConnected?submitter:form.querySelector('button[type="submit"],.panel-actions button.panel-primary'));
+  taskCaptureDecision.delete(form);
+  return true;
 }
 function saveSubtaskDone(subtask,done){
   const before=subtask.done;
@@ -4278,7 +4409,9 @@ function actOnCapturedThought(note,action,anchor,fromInbox=false){
   if(action==='task'){
     returnToCaptureInbox=fromInbox;
     const context=captureContextText(note.context);
-    openTaskEditor(null,anchor,{text:note.text.split(/\r?\n/)[0].slice(0,160),description:context?`${note.text}\n\nCaptured during ${context}`:note.text,captureKey:key});
+    const source=state.tasks.find(task=>task.id===note.context?.taskId);
+    const projectId=state.projects.some(project=>project.id===source?.projectId&&!project.archived)?source.projectId:'';
+    openTaskEditor(null,anchor,{text:note.text.split(/\r?\n/)[0].slice(0,160),description:context?`${note.text}\n\nCaptured during ${context}`:note.text,captureKey:key,projectId,contextTaskId:source?.id});
     return 'Opened the task editor.';
   }
   if(action==='project'||action==='link'){
@@ -4330,12 +4463,12 @@ function captureInboxShortcut(event){
   }
   event.preventDefault();return true;
 }
-function finishCaptureFiling(message){
+function finishCaptureFiling(message,undo){
   const reopen=returnToCaptureInbox;
   returnToCaptureInbox=false;
   if(reopen){openCaptureInbox(false);captureInboxFocus();}
   else closePanel();
-  confirmChange(message);
+  confirmChange(message,undo);
 }
 function normalizeNativeCaptures(notes){
   return notes.filter(note=>note&&typeof note.text==='string'&&Number.isFinite(note.createdAt)&&/^[a-f0-9]{32}$/.test(note.id))
@@ -4493,7 +4626,7 @@ function taskEditor(){
             <label class="sr-only" for="task-title">Task name</label>
             <textarea id="task-title" name="title" rows="2" maxlength="${Math.max(300,values.text?.length||0)}" placeholder="Task name" required>${escape(values.text)}</textarea>
           </div>
-          ${task?gardenTaskReadiness(task,project?.archived):''}
+          ${task?gardenTaskReadiness(task,project?.archived):taskCaptureMatchRegion()}
           <div class="task-calendar-options">
             <label class="task-important"><input type="checkbox" id="task-important" name="important" ${taskPriority(values)===1?'checked':''}> Important</label>
             <label class="task-calendar-color" for="task-calendar-color">Task color
@@ -5647,6 +5780,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='capture')captureDraft=bindCaptureDraft(panel.querySelector('#capture-text'),storage);
   const scheduleForm=panel.querySelector('#task-editor-form,#block-editor-form');
   if(scheduleForm)updateScheduleEditor(scheduleForm);
+  updateTaskCaptureMatches(panel.querySelector('#task-editor-form,#calendar-event-form'));
   const followingForm=panel.querySelector('#following-task-form');
   if(followingForm)refreshFollowingTask(followingForm);
   const eventForm=panel.querySelector('#calendar-event-form');
@@ -8279,6 +8413,7 @@ function calendarEventEditor(){
       <label class="event-field">Notes <textarea name="description" rows="2" maxlength="3000" placeholder="Optional">${escape(event?.description??source?.description)}</textarea></label>
       <details class="event-advanced" data-event-planning ${type==='task'?'hidden':''}><summary>Planning options</summary>${eventBufferFields(event,allDay)}${flexibilityFields(event?.flexibility)}</details>
       <p class="event-error" role="alert" hidden></p>
+      ${!event&&!source?taskCaptureMatchRegion():''}
       ${following?'<div class="series-preview" data-series-preview aria-live="polite"></div>':''}
       <div class="panel-actions">
         ${event&&!following&&lastAnchor?.dataset.eventDay?`<button type="button" class="text-button" data-cancel-calendar-date>${repeats(event)?'Cancel this date':'Cancel this event'}</button>`:''}
@@ -8339,7 +8474,7 @@ function canConvertCalendarTask(task){
     state.tomorrowPlan?.taskId===id||
     state.timer.calendarBlock?.taskId===id||state.activeTask===id&&state.timer.status!=='idle');
 }
-function saveCalendarEntry(form){
+function saveCalendarEntry(form,submitter){
   const fields=Object.fromEntries(new FormData(form)),{eventId,sourceTask}=form.dataset;
   const previousEvents=state.calendarEvents,previousTasks=state.tasks,previousActive=state.activeTask;
   const existingEvent=previousEvents.find(item=>item.manual&&item.id===eventId);
@@ -8347,6 +8482,7 @@ function saveCalendarEntry(form){
   if(eventId&&!existingEvent||sourceTask&&!existingTask)return;
   const followingDay=eventDraft?.scope==='following'?eventDraft.occurrenceDay:null;
   const taskMode=!followingDay&&fields.entryType==='task',allDay=Object.hasOwn(fields,'allDay');
+  if(taskMode&&!existingTask&&!existingEvent&&!reviewTaskCapture(form,submitter))return;
   const error=form.querySelector('.event-error');
   const reject=message=>{error.textContent=message;error.hidden=false;};
   const occurrenceDay=eventDraft?.scope==='occurrence'?eventDraft.occurrenceDay:null;
@@ -9018,6 +9154,7 @@ root.addEventListener('click',e=>{
     persist();
   }
   const btn=e.target.closest('button');if(!btn)return;
+  if(handleTaskCaptureClick(btn))return;
   if(btn.dataset.openingChoice&&activePanel==='schedule-opening'){applyOpeningChoice(btn.dataset.openingChoice);return;}
   if(btn.hasAttribute('data-cancel-calendar-date')&&lastAnchor?.dataset.calendarEvent){
     skipCalendarDate(null,lastAnchor);return;
@@ -9289,6 +9426,7 @@ root.addEventListener('input',e=>{
     $('#fit-results').innerHTML=fitTaskResults(minutes);
   }
   if(e.target.id==='quick-task-line')updateQuickTask(e.target.form);
+  if(e.target.form&&['title','line','description','name'].includes(e.target.name))updateTaskCaptureMatches(e.target.form);
   if(e.target.id==='prerequisite-search'){
     const query=e.target.value.trim().toLowerCase();
     let matches=0;
@@ -9338,6 +9476,7 @@ root.addEventListener('pointerup',event=>endFocusQueueDrag(event,true));
 root.addEventListener('pointercancel',event=>endFocusQueueDrag(event,false));
 root.addEventListener('lostpointercapture',event=>endFocusQueueDrag(event,false));
 root.addEventListener('change',event=>{
+  if(event.target.form&&['projectId','entryType'].includes(event.target.name))updateTaskCaptureMatches(event.target.form);
   if(event.target.id==='opening-picker'){
     selectedOpening=event.target.value;
     refreshPanel();$('#opening-picker')?.focus();return;
@@ -9657,7 +9796,7 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='plan-tomorrow-form'){saveTomorrowPlan(e.target);return;}
   if(e.target.id==='quick-task-capture-form'){
     const task=quickTask(e.target.elements.line.value,{},state.projects);
-    if(!task||!saveQuickTask(task))return;
+    if(!task||!reviewTaskCapture(e.target,e.submitter)||!saveQuickTask(task))return;
     closePanel();refreshTasks();confirmChange(`Added ${task.text}.`);return;
   }
   if(e.target.id==='focus-setup-form'){
@@ -9713,7 +9852,7 @@ root.addEventListener('submit',e=>{
   }
   if(e.target.id==='ritual-schedules-form'){saveRitualSchedules(e.target);return;}
   if(e.target.id==='calendar-list-form'){saveCalendarList(e.target);return;}
-  if(e.target.id==='calendar-event-form'){saveCalendarEntry(e.target);return;}
+  if(e.target.id==='calendar-event-form'){saveCalendarEntry(e.target,e.submitter);return;}
   if(e.target.id==='following-task-form'){saveFollowingTask(e.target);return;}
   if(e.target.id==='event-buffer-form'){
     const form=e.target,prior=state.calendarEvents;
@@ -9803,6 +9942,7 @@ root.addEventListener('submit',e=>{
     persist();render();toast('Your rhythm is saved.');closePanel();
   }
   if(e.target.id==='task-editor-form'){
+    if(!editingTaskId&&!reviewTaskCapture(e.target,e.submitter))return;
     const {estimate,cautiousEstimate}=e.target.elements;
     if(cautiousEstimate.value&&!validCautiousEstimate(estimate.valueAsNumber,cautiousEstimate.valueAsNumber)){
       updateScheduleEditor(e.target);cautiousEstimate.reportValidity();return;

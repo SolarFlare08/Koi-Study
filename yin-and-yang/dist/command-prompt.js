@@ -484,6 +484,9 @@ export function installCommandPrompt({root,getEntries,getNoteEntries,openWorkspa
     if(result.confirm){
       const confirm=(output,location)=>showPreview(output,result.confirm(location),cancelled);
       offerPreview(entry,[{label:result.label,run:confirm}],confirm,cancelled,result.stoppingPoint);
+    }else if(result.choices){
+      const choices=result.choices.map(({label,run})=>({label,run:(output,location)=>showPreview(output,run(output,location),cancelled)}));
+      offerPreview(entry,choices,undefined,cancelled,result.stoppingPoint);
     }
     return '';
   }

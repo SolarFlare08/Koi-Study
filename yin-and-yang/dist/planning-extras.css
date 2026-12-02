@@ -5,6 +5,14 @@
 .weekly-print-controls { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .weekly-print-controls label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .weekly-print-controls input { margin: 0; accent-color: var(--planner-accent); }
+.task-capture-matches { margin-block: 8px; padding: 9px 10px; border: 1px solid var(--planner-line,var(--surface-line)); border-radius: 8px; background: var(--planner-sidebar,var(--surface-raised)); }
+.task-capture-matches h3 { margin: 0 0 5px; font-size: 13px; }
+.task-capture-matches ul { margin: 0; padding: 0; list-style: none; }
+.task-capture-matches li { padding-block: 6px; border-top: 1px solid var(--planner-line,var(--surface-line)); overflow-wrap: anywhere; }
+.task-capture-matches small { display: block; color: var(--planner-muted,var(--surface-muted)); }
+.task-capture-matches li div { display: flex; flex-wrap: wrap; gap: 4px 9px; margin-top: 4px; }
+.task-capture-matches button { min-height: 25px; color: var(--planner-ink,var(--surface-ink)); font-size: 11px; text-decoration: underline; text-underline-offset: 2px; }
+.task-capture-matches button:disabled { text-decoration: none; }
 .weekly-time { --time-intended: var(--planner-accent); --time-other: #c89262; --time-unused: #8996a0; margin: 14px 0; padding: 12px; border: 1px solid var(--planner-line); border-radius: 10px; }
 .weekly-time header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: baseline; }
 .weekly-time :is(h3,h4,p,ul) { margin: 0; }

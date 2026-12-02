@@ -32,6 +32,48 @@ export function overdueTaskDate(task, now = new Date()) {
   return due < dayKey(now) ? due : '';
 }
 
+const titleWords=value=>value.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+const smallWords=new Set(['a','an','the','my','to','of','for','and']);
+
+function closeTitleWord(left,right){
+  if(left===right)return true;
+  if(Math.min(left.length,right.length)<5||Math.abs(left.length-right.length)>1||/\p{N}/u.test(left+right))return false;
+  const [short,long]=left.length<=right.length?[left,right]:[right,left];
+  let index=0;
+  while(short[index]===long[index])index++;
+  if(short.length!==long.length)return short.slice(index)===long.slice(index+1);
+  return short.slice(index+1)===long.slice(index+1)||
+    short[index]===long[index+1]&&short[index+1]===long[index]&&short.slice(index+2)===long.slice(index+2);
+}
+
+export function likelyTaskMatches(tasks,{text,projectId='',contextTaskId},limit=3){
+  const title=titleWords(text||'').join(' ');
+  if(!title)return [];
+  const words=[...new Set(titleWords(text).filter(word=>!smallWords.has(word)))];
+  const numbers=items=>items.filter(word=>/\p{N}/u.test(word)).sort().join('|');
+  const identifiers=numbers(words);
+  return tasks.flatMap(task=>{
+    if(task.done||(task.projectId||'')!==projectId)return [];
+    if(task.id===contextTaskId)return [{task,score:3}];
+    const candidate=titleWords(task.text);
+    if(candidate.join(' ')===title)return [{task,score:2}];
+    const terms=[...new Set(candidate.filter(word=>!smallWords.has(word)))];
+    if(words.length<2||terms.length<2||numbers(terms)!==identifiers)return [];
+    const unused=new Set(terms),unmatched=[];
+    let shared=0;
+    for(const word of words){
+      if(unused.delete(word))shared++;
+      else unmatched.push(word);
+    }
+    for(const word of unmatched){
+      const match=[...unused].find(term=>closeTitleWord(word,term));
+      if(match){unused.delete(match);shared++;}
+    }
+    const score=shared/Math.max(words.length,terms.length);
+    return shared>=2&&score>=.75?[{task,score}]:[];
+  }).sort((a,b)=>b.score-a.score||taskPriority(a.task)-taskPriority(b.task)).slice(0,limit).map(({task})=>task);
+}
+
 export function quickTask(input, defaults = {}, projects = [], now = new Date()) {
   let date = defaults.date || '', time = '', estimate = null, repeat = 'none', repeatEvery = 2;
   let projectId = defaults.projectId || '', sectionId = defaults.sectionId || '', priorityLevel = 4, deadline = '';
