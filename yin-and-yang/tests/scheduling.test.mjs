@@ -208,6 +208,9 @@ test('trade-offs name distinct future bookings and preserve deadlines and worked
   assert.deepEqual(options.map(item=>item.move?.taskId),['a']);
   assert.deepEqual(options[0].parts,[{start:570,minutes:60}]);
   assert.equal(options[0].move.day,'2026-11-14');
+  a.pinnedOccurrences=[day];
+  assert.deepEqual(todayTradeoffs(args,date(13,9,30)),[]);
+  a.pinnedOccurrences=[];
   applyCalendarReplan(a,day,options[0].move);
   assert.equal(a.date,'2026-11-14');
   assert.equal(a.time,'09:00');

@@ -1,4 +1,4 @@
-import {blockProgressLabels,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
+import {blockProgressLabels,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport} from './calendar-import.js';
 import {summarizeWeek,weeklyProjectProgress,weeklyStudySummary} from './weekly-planning.js';
 import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskStatus,unfinishedPrerequisites} from './state.js';
@@ -1000,7 +1000,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
       title=id?'Edit label':'Add label'; fields=`<label>Label name<input name="name" maxlength="40" required value="${escape(id)}"></label>`;
       if (id) extra='<button type="submit" value="remove" formnovalidate>Remove label</button>';
     } else {
-      title='Reschedule overdue tasks'; fields=`<label>New date<input name="date" type="date" required min="${dayKey()}" value="${dayKey()}"></label>
+      title='Reschedule overdue tasks'; fields=`<label>New date<input name="date" type="date" required min="${dayKey()}" value="${dayKey()}"></label><p>Pinned study blocks stay in place.</p>
         <button type="button" class="schedule-tomorrow" data-planner-tomorrow>Tomorrow</button>`;
     }
     dialog.innerHTML=`<form data-manage-form="${type}" data-value="${escape(id)}"><header><h3 id="planner-dialog-title">${title}</h3><button type="button" data-dialog-close aria-label="Close dialog">×</button></header>${fields}<footer>${extra}<button class="planner-primary" type="submit" value="save">${type==='reschedule'?'Reschedule':type==='calendar-export'?'Download .ics':type.endsWith('import')?'Import':'Save'}</button></footer></form>`;
@@ -1172,7 +1172,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     } else {
       const now=new Date(), target=fields.get('date');
       for (const task of activeTasks()) {
-        if (!overdueDate(task,now)) continue;
+        if (!overdueDate(task,now)||changesPinnedSchedule(task,{...task,date:target})) continue;
         const finishUndo=captureTaskChange(task,['date']);
         task.date=target;
         const undo=finishUndo();
@@ -1259,6 +1259,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     if(data.reviewCarry){
       const task=state().tasks.find(item=>item.id===data.reviewCarry);
       if(!task)return;
+      if(changesPinnedSchedule(task,{...task,date:dayKey()}))return notify('Use Edit block in Calendar to move a pinned block.');
       const finish=captureTaskChange(task,['date']);
       task.date=dayKey();commit();$('#planner-heading').focus({preventScroll:true});return notify('Task moved to today.',finish());
     }
@@ -1411,6 +1412,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     if (column.dataset.boardDay) {
       const target=parseDay(column.dataset.boardDay);
       if (task.repeat==='weekdays'&&[0,6].includes(target.getDay())) { notify('Choose a weekday for this repeating task.'); return; }
+      if(changesPinnedSchedule(task,{...task,date:column.dataset.boardDay}))return notify('Use Edit block in Calendar to move a pinned block.');
       task.date=column.dataset.boardDay;
     } else {
       task.projectId=selection; task.sectionId=column.dataset.boardSection;

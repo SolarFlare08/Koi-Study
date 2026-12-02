@@ -3,7 +3,7 @@ import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveni
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, blockProgressLabels, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusTotals, calendarPlanningBuffers, calendarTaskBlock, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, blockProgressLabels, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusTotals, calendarPlanningBuffers, calendarTaskBlock, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
 import {addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {currentFocusPause,editFocusPause} from './focus-replay.js';
@@ -72,6 +72,7 @@ const icons={
   left:'<path d="m14 6-6 6 6 6"/>',right:'<path d="m10 6 6 6-6 6"/>',
   calendar:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4m8-4v4m-8 7h2m4 0h2"/>',
   list:'<path d="m4 7 1 1 2-2m-3 6 1 1 2-2m-3 6 1 1 2-2M10 7h10m-10 5h10m-10 5h10"/>',
+  pin:'<path d="m9 3 12 12m-2-2-5 2-2 4-7-7 4-2 2-5m-2 10-5 5"/>',
   sidebar:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m-3-9h.1m-.1 4h.1"/>',
   journal:'<rect x="5" y="3" width="15" height="18" rx="2"/><path d="M8 3v18m3-12h6m-6 4h6"/>',
   terminal:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
@@ -2073,6 +2074,7 @@ function previewPromptMove(source,destination,reviewed){
   const tasks=promptPlanningTasks(),task=tasks.find(item=>item.id===taskId);
   const slot=task&&calendarTaskBlock(task,blockId,occurrence);
   if(!slot||!openFocusBlock({task,occurrence,taskDay:slot.taskDay}))return {text:'That block is no longer open or scheduled.'};
+  if(slot.pinned)return {text:'This block is pinned. Open it in Calendar and choose Edit block to move it.'};
   const active=state.timer.block||state.timer.calendarBlock;
   if(state.timer.id&&active?.occurrence===occurrence&&(active.blockId||null)===blockId&&
     (active.taskId||state.timer.taskSnapshot?.id)===taskId)return {text:'Finish the active session before moving its block.'};
@@ -3370,6 +3372,7 @@ function returnToRecap(place){
 }
 function recapTomorrowMove(item,today){
   const {task,slot,blockId,occurrence}=item;
+  if(slot?.pinned)return {error:'This block is pinned. Open it in Calendar and choose Edit block to move it.'};
   const date=shiftDay(new Date(today+'T12:00:00'),1),day=dayKey(date);
   const active=state.timer.block||state.timer.calendarBlock;
   const activeTask=active?.taskId||state.timer.taskSnapshot?.id||focusedTask()?.id;
@@ -3676,6 +3679,8 @@ function blockEditor(){
       <input id="block-minutes" name="minutes" type="number" min="1" max="1440" value="${block?.minutes||blockDraft?.minutes||task.estimate||60}" required>
       <div class="estimate-suggestion" data-estimate-suggestion hidden></div>
       ${schedulePreviewRegion()}
+      <label class="block-pin-override" hidden><input type="checkbox" name="overridePin" disabled> Move this pinned block and keep it pinned</label>
+      <p class="event-error" id="block-pin-error" role="alert" hidden></p>
       ${blockDraft?.originalOccurrence?'':flexibilityFields(block?.flexibility)}
       <div class="panel-actions"><button class="panel-primary" type="submit">Save block</button>${block?'<button type="button" class="text-button" id="delete-block">Remove block</button>':''}</div>
     </form>`;
@@ -4636,6 +4641,7 @@ function calendarBlockPreview(){
   const source=focusedTask(),sessionId=source&&currentHandoffSession(source.id);
   return `${header('CALENDAR BLOCK',escape(task?.text||'Task unavailable'))}
     ${slot?`<p class="block-scheduled-time">${calendarBlockTimeLabel({task,blockId,occurrence},slot)}</p>`:''}
+    ${slot?.pinned?`<p class="study-block-pin-status">${icon('pin')} <strong>Pinned</strong> · Kept in place by planning tools</p>`:''}
     <p id="block-focus-time"></p>
     <p id="block-actual-focus"></p>
     <p class="task-waiting" id="block-prerequisites" hidden></p>
@@ -4648,10 +4654,23 @@ function calendarBlockPreview(){
       ${stoppingPointField(source,{named:true})}<p class="event-error" role="alert" hidden></p></div>`:''}
     <div class="panel-actions calendar-block-actions">
       <button class="panel-primary" type="button" id="start-block-focus">${icon('play')} ${resume?'Resume focus':'Start focus'}</button>
-      <button type="button" class="text-button" id="edit-calendar-block">${lastAnchor.dataset.block?'Edit block':'Edit task'}</button>
+      <button type="button" class="text-button" id="edit-calendar-block">${blockId||slot?.pinned?'Edit block':'Edit task'}</button>
+      ${slot?`<button type="button" class="text-button" id="toggle-study-block-pin">${slot.pinned?'Unpin block':'Pin block'}</button>`:''}
       ${lastAnchor.dataset.block?'<button type="button" class="text-button" id="edit-calendar-task">Edit task</button>':''}
     </div>
     ${task?taskColorPicker(task):''}`;
+}
+function toggleStudyBlockPin(){
+  const {task:id,block,occurrence}=lastAnchor.dataset;
+  const task=state.tasks.find(item=>item.id===id),slot=task&&calendarTaskBlock(task,block,occurrence);
+  if(!slot)return;
+  const capture=captureTaskChange(task,block?['blocks']:['pinnedOccurrences']);
+  const pinned=!slot.pinned;
+  setStudyBlockPin(task,block,occurrence,pinned);
+  const undo=capture();
+  if(!persist()){undo?.(state);return;}
+  finishCalendarEdit();
+  confirmChange(pinned?'Study block pinned.':'Study block unpinned.',undo);
 }
 function extensionTime(timestamp){
   return new Date(timestamp).toLocaleString([],{
@@ -5818,9 +5837,9 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const name=block.event?block.event.title:task.text;
   const overlap=timeline&&block.overlapping?', overlaps another block':'';
   const density=mini?` data-agenda-density="${length<14?'marker':length<28?'compact':'full'}"`:
-    timeline?timelineBlockAttributes(length,name,time,block.overlapping):'';
+    timeline?timelineBlockAttributes(length,slot?.pinned&&!block.event?`${name} · Pinned`:name,time,block.overlapping):'';
   let handles='';
-  if(slot&&!mini&&workspace==='calendar'&&(!block.event||block.event.manual)){
+  if(slot&&!slot.pinned&&!mini&&workspace==='calendar'&&(!block.event||block.event.manual)){
     const finish=new Date(slot.end);
     const endsHere=dayKey(finish)===dayKey(date)||visibleEnd===1440&&+finish===+shiftDay(date,1);
     handles=`${continues?'':'<span data-resize-edge="start" aria-hidden="true"></span>'}
@@ -5831,8 +5850,9 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const done=!openFocusBlock(block);
   const {status}=progressForBlock(block);
   const important=taskPriority(task)===1;
-  const label=`Open ${escape(title)}${important?', important':''}${done?', done':''}${overlap}`;
-  return `<button type="button" draggable="true" class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(task.calendarColor,placement)}${density} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-block-label="${label}" aria-label="${label}${status?`, ${blockProgressLabels[status]}`:''}" aria-haspopup="dialog" title="${escape(title)}${overlap}"><strong>${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span><span class="calendar-block-state" ${status?'':'hidden'}>${blockProgressLabels[status]||''}</span>${handles}</button>`;
+  const pinned=slot?.pinned?', pinned':'';
+  const label=`Open ${escape(title)}${important?', important':''}${done?', done':''}${pinned}${overlap}`;
+  return `<button type="button" draggable="${!pinned}" class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(task.calendarColor,placement)}${density} ${pinned?'data-study-pinned':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-block-label="${label}" aria-label="${label}${status?`, ${blockProgressLabels[status]}`:''}" aria-haspopup="dialog" title="${escape(title)}${pinned}${overlap}"><strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span><span class="calendar-block-state" ${status?'':'hidden'}>${blockProgressLabels[status]||''}</span>${handles}</button>`;
 }
 
 function renderCalendar(){
@@ -6642,6 +6662,9 @@ taskMenu.addEventListener('click',async event=>{
     message=done?'Task completed.':'Task reopened.';
   }
   if(action==='unschedule'||action==='remove-block'){
+    if(action==='unschedule'&&changesPinnedSchedule(task,{...task,time:''})){
+      toast('Unpin the block in Calendar before removing its scheduled time.');return;
+    }
     const scheduleUndo=captureTaskChange(task,['time','blocks','occurrenceTimes']);
     if(action==='unschedule'){task.time='';task.occurrenceTimes={};}
     else task.blocks=task.blocks.filter(block=>block.id!==anchor.dataset.block);
@@ -6686,6 +6709,7 @@ for(const surface of [taskSidebar,calendarPanel]){
   surface.addEventListener('dragstart',event=>{
     const card=event.target.closest('[data-task][draggable]');
     if(!card||!event.dataTransfer)return;
+    if(card.hasAttribute('data-study-pinned')){event.preventDefault();return;}
     closeTaskMenu(false);
     event.dataTransfer.setData(calendarDragType,JSON.stringify({task:card.dataset.task,move:card.classList.contains('calendar-block'),block:card.dataset.block||null,occurrence:card.dataset.occurrence}));
     event.dataTransfer.effectAllowed='move';
@@ -6725,6 +6749,7 @@ let pendingDrop;
 function dropPlacement(task,drag,date,start){
   const block=drag.block&&task.blocks?.find(item=>item.id===drag.block);
   if(drag.block&&!block)return null;
+  if(drag.move&&calendarTaskBlock(task,drag.block,drag.occurrence)?.pinned)return null;
   const replacing=drag.move||drag.block?{taskId:task.id,blockId:drag.block||null}:null;
   return {date,start,minutes:block?.minutes||task.estimate||60,replacing};
 }
@@ -6782,13 +6807,17 @@ function onCalendarDrop(event){
 }
 function rescheduleTaskOccurrence(task,original,date,minute,minutes){
   moveTimedTaskBlock(task,original,null,date,[{to:minute,minutes}]);
-  if(date===original){
+  if(date===original||!repeats(task)){
     task.occurrenceMinutes={...task.occurrenceMinutes,[original]:minutes};
     return null;
   }
   return task.blocks.at(-1).id;
 }
 function commitCalendarDrop(task,drag,date,minute,scope){
+  if(drag.move&&(calendarTaskBlock(task,drag.block,drag.occurrence)?.pinned||
+    scope==='series'&&changesPinnedSchedule(task,{...task,date,time:timeValue(minute)}))){
+    toast('Use Edit block in Calendar to move a pinned block.');return;
+  }
   const recurringSlot=drag.move&&!drag.block&&repeats(task)&&calendarTaskBlock(task,null,drag.occurrence);
   if(recurringSlot&&!scope){
     chooseCalendarEditScope(drag.occurrence,choice=>{
@@ -6912,7 +6941,8 @@ function updateScheduleEditor(form){
   }
   let preview=null;
   if(fields.time.value&&date){
-    const replacing=task&&(isTask||editingBlockId)?{taskId:task.id,blockId:isTask?null:editingBlockId}:null;
+    const replacing=task&&(isTask||editingBlockId||blockDraft?.originalOccurrence)?
+      {taskId:task.id,blockId:isTask?null:editingBlockId||null,...(!isTask&&blockDraft?.originalOccurrence?{occurrence:blockDraft.originalOccurrence}:{})}:null;
     preview=isTask
       ?previewTaskSchedule({date,time:fields.time.value,estimate:minutes,repeat:fields.repeat.value,repeatEvery:Number(fields.repeatEvery.value)},replacing)
       :schedulePreview({date,start:timeMinutes(fields.time.value),minutes,replacing});
@@ -6936,8 +6966,21 @@ function updateScheduleEditor(form){
     if(warning.textContent!==warningText)warning.textContent=warningText;
     $('#task-plan-deadline').hidden=Boolean(fields.waitingFor.value.trim())||!canPlanDeadline({done:task?.done,estimate:Number(fields.estimate.value),deadline:fields.deadline.value,repeat:fields.repeat.value});
   }else{
+    const moving=timingOverridesStudyPin(task,date,fields.time.value,minutes);
+    const override=fields.overridePin;
+    override.disabled=!moving;override.closest('label').hidden=!moving;
+    const signature=moving?JSON.stringify([date,fields.time.value,minutes,preview?.overlaps]):'';
+    if(!moving||override.dataset.placement!==signature)override.checked=false;
+    override.dataset.placement=signature;
+    form.querySelector('#block-pin-error').hidden=true;
     form.querySelector('button[type="submit"]').textContent=preview?.overlaps.length?'Save with overlap':'Save block';
   }
+}
+
+function timingOverridesStudyPin(task,date,time,minutes){
+  const original=blockDraft?.originalOccurrence||task?.blocks?.find(block=>block.id===editingBlockId)?.date;
+  const slot=task&&original&&calendarTaskBlock(task,editingBlockId,original);
+  return Boolean(slot?.pinned&&(original!==date||timeValue(slot.start.getHours()*60+slot.start.getMinutes())!==time||slot.minutes!==minutes));
 }
 
 let deadlineTaskId=null,deadlinePreview=null;
@@ -7385,7 +7428,7 @@ function applyTradeoff(index){
   confirmChange(option.move?`Scheduled ${task.text} and moved ${option.move.title}.`:`Scheduled ${task.text}.`,undo);
 }
 function replanMarkup(){
-  const {day,moves,unplaced,lostFrom,lostUntil}=replanPreview;
+  const {day,moves,unplaced,pinned=[],lostFrom,lostUntil}=replanPreview;
   const date=new Date(day+'T12:00:00').toLocaleDateString([],{dateStyle:'long'});
   const proposed=moves.map((move,index)=>`<li><label>
     <input type="checkbox" name="move" value="${index}" checked>
@@ -7408,7 +7451,8 @@ function replanMarkup(){
     ${moves.length?'<p>Choose which missed blocks to move. Each keeps its original duration.</p>':''}
     ${moves.length?`<form id="replan-form"><ul class="replan-moves">${proposed}</ul><div class="panel-actions"><button type="submit" class="panel-primary">Apply selected moves</button></div></form>`:''}
     ${unplaced.length?`<div class="replan-unplaced"><h3>Couldn’t fit these blocks</h3><ul>${noRoom}</ul></div>`:''}
-    ${!moves.length&&!unplaced.length?`<p>${lostFrom===undefined?'No missed blocks for unfinished tasks today.':'No unfinished blocks to move in this window.'}</p>`:''}`;
+    ${pinned.length?`<div class="replan-pinned"><h3>Pinned in place</h3><ul>${pinned.map(block=>`<li>${escape(block.title)} · ${timeLabel(block.from)}</li>`).join('')}</ul></div>`:''}
+    ${!moves.length&&!unplaced.length?`<p>${pinned.length?'No other missed blocks to move.':lostFrom===undefined?'No missed blocks for unfinished tasks today.':'No unfinished blocks to move in this window.'}</p>`:''}`;
 }
 function updateReplanApply(){
   const form=$('#replan-form'),settings=$('#replan-cutoff-form');
@@ -8056,6 +8100,9 @@ function saveCalendarEntry(form){
       done:recurrence.repeat==='none'&&existingTask?.done===true,
       completedOn:keepCompletion?existingTask.completedOn||'':'',completions:keepCompletion?existingTask.completions||[]:[]};
     if(existingTask&&['date','time','repeat','repeatEvery'].some(key=>task[key]!==existingTask[key]))task.occurrenceTimes={};
+    if(existingTask&&changesPinnedSchedule(existingTask,task)){
+      reject('Use Edit block in Calendar to move a pinned block.');return;
+    }
     state.tasks=existingTask?previousTasks.map(item=>item===existingTask?task:item):[...previousTasks,task];
     if(existingEvent)state.calendarEvents=previousEvents.filter(item=>item!==existingEvent);
   }else{
@@ -8736,6 +8783,7 @@ root.addEventListener('click',e=>{
     return;
   }
   if(btn.id==='edit-calendar-task'){openTaskEditor(lastAnchor.dataset.task,lastAnchor);return;}
+  if(btn.id==='toggle-study-block-pin'&&activePanel==='calendar-block'){toggleStudyBlockPin();return;}
   if(btn.id==='confirm-block-extension'&&activePanel==='calendar-extension'){
     checkCompletion();
     const now=Date.now(),plan=planRunningBlockExtension(state,blockExtensionMinutes,now);
@@ -8755,7 +8803,12 @@ root.addEventListener('click',e=>{
     const anchor=lastAnchor,{task:id,block,occurrence,taskDay}=anchor.dataset;
     const task=state.tasks.find(item=>item.id===id);
     const slot=task&&calendarTaskBlock(task,block,occurrence);
-    if(slot&&repeats(task)&&(!block||taskDay)){
+    if(slot?.pinned){
+      openBlockEditor(id,anchor,block||null,block?null:{
+        originalOccurrence:occurrence,date:occurrence,time:scheduledTaskTime(task,occurrence),minutes:slot.minutes,
+        ...(repeats(task)?{scopeDay:occurrence}:{})
+      });
+    }else if(slot&&repeats(task)&&(!block||taskDay)){
       chooseCalendarEditScope(occurrence,scope=>{
         if(scope==='series')openTaskEditor(id,anchor,{seriesOccurrence:occurrence});
         else openBlockEditor(id,anchor,block||null,{
@@ -9531,6 +9584,9 @@ root.addEventListener('submit',e=>{
     };
     if(existing&&(taskDraft?.seriesOccurrence?['date','repeat','repeatEvery']:['date','time','repeat','repeatEvery'])
       .some(key=>task[key]!==existing[key]))task.occurrenceTimes={};
+    if(existing&&changesPinnedSchedule(existing,{...existing,...task})){
+      toast('Use Edit block in Calendar to move a pinned block.');announce('Use Edit block in Calendar to move a pinned block.');return;
+    }
     const captureKey=!existing&&taskDraft?.captureKey;
     const noteId=!existing&&taskDraft?.noteId;
     const noteSelection=taskDraft?.noteSelection;
@@ -9595,15 +9651,27 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='block-editor-form'){
     const task=state.tasks.find(item=>item.id===editingTaskId);
     if(!task)return;
+    const {date:dayField,time:timeField,minutes:durationField,overridePin}=e.target.elements;
+    const date=dayField.value,time=timeField.value,minutes=durationField.valueAsNumber;
+    if(timingOverridesStudyPin(task,date,time,minutes)){
+      updateScheduleEditor(e.target);
+      if(!overridePin.checked){
+        const error=e.target.querySelector('#block-pin-error');
+        error.textContent='Review the overlaps and confirm you want to move this pinned block.';error.hidden=false;
+        overridePin.focus();return;
+      }
+    }
     const fields=new FormData(e.target);
-    const date=fields.get('date'),time=fields.get('time'),minutes=Number(fields.get('minutes'));
     const original=blockDraft?.originalOccurrence;
     if(original){
-      if(!repeats(task)||!calendarTaskBlock(task,null,original)){
+      const slot=calendarTaskBlock(task,null,original);
+      if(!slot){
         toast('This occurrence changed. Reopen the block to edit it.');return;
       }
-      const capture=captureTaskChange(task,['occurrenceTimes','occurrenceMinutes','blocks']);
+      const capture=captureTaskChange(task,['date','time','occurrenceTimes','occurrenceMinutes','blocks','pinnedOccurrences']);
+      if(slot.pinned&&date!==original)setStudyBlockPin(task,null,original,false);
       const blockId=rescheduleTaskOccurrence(task,original,date,timeMinutes(time),minutes);
+      if(slot.pinned&&date!==original)setStudyBlockPin(task,blockId,date,true);
       const undo=capture();
       if(!persist()){undo?.(state);return;}
       finishCalendarEdit();

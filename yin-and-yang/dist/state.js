@@ -155,6 +155,7 @@ function loadTask(task) {
     time:isTime(task.time) ? task.time : '',
     occurrenceTimes:Object.fromEntries(Object.entries(task.occurrenceTimes||{}).filter(([day,time])=>isDay(day)&&(time===''||isTime(time)))),
     occurrenceMinutes:Object.fromEntries(Object.entries(task.occurrenceMinutes||{}).filter(([day,minutes])=>isDay(day)&&Number.isInteger(minutes)&&minutes>0&&minutes<=1440)),
+    ...(Array.isArray(task.pinnedOccurrences)?{pinnedOccurrences:[...new Set(task.pinnedOccurrences.filter(isDay))]}:{}),
     ...(Array.isArray(task.excludedDays)?{excludedDays:task.excludedDays.filter(isDay)}:{}),
     estimate:Number.isInteger(task.estimate) && task.estimate > 0 && task.estimate <= 1440 ? task.estimate : null,
     cautiousEstimate:validCautiousEstimate(task.estimate,task.cautiousEstimate),

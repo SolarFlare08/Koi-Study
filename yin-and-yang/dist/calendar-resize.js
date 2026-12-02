@@ -20,7 +20,7 @@ export function resizeSource(state,target){
   }
   const task=state.tasks.find(item=>item.id===target.taskId);
   const slot=task&&calendarTaskBlock(task,target.blockId,date);
-  return slot?{...target,task,start:minute(slot.start),end:minute(slot.start)+slot.minutes}:null;
+  return slot&&!slot.pinned?{...target,task,start:minute(slot.start),end:minute(slot.start)+slot.minutes}:null;
 }
 
 export function resizePlacement(source,edge,columnDay,minuteInColumn){

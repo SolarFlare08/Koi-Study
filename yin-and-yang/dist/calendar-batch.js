@@ -9,12 +9,20 @@ export function batchChoices(tasks,events,day){
   return calendarBlocks(tasks,dateOf(day),events).filter(b=>!b.continues&&(b.event?b.event.manual:openFocusBlock(b))).map(b=>{
     const slot=b.event||calendarTaskBlock(b.task,b.blockId,b.occurrence);
     const minutes=b.event?(slot.end-slot.start)/60000:slot.minutes;
-    return {key:identify(b),title:b.event?.title||b.task.text,start:b.start,minutes,taskId:b.task?.id,blockId:b.blockId,eventId:b.event?.id};
+    return {key:identify(b),title:b.event?.title||b.task.text,start:b.start,minutes,taskId:b.task?.id,blockId:b.blockId,eventId:b.event?.id,pinned:slot.pinned===true&&!b.event};
   });
 }
+function includesPinned(tasks,source,rows){
+  return rows.some(row=>{
+    const task=row.taskId&&tasks.find(item=>item.id===row.taskId);
+    return task&&calendarTaskBlock(task,row.blockId,source)?.pinned;
+  });
+}
+
 export function batchPreview(tasks,events,source,target,offset,rows){
   if(!target||!Number.isFinite(+dateOf(target))||!Number.isInteger(offset)||!rows.length)return {error:'Choose blocks, a destination day, and a shift in minutes.'};
   if(target===source&&!offset)return {error:'Choose a new day or shift the start times.'};
+  if(includesPinned(tasks,source,rows))return {error:'A selected block is pinned. Update your selection before moving the group.'};
   const moved=new Set(rows.map(row=>row.key));
   const busy=calendarBlocks(tasks,dateOf(target),events).filter(block=>!moved.has(identify(block)));
   const allDay=allDayEvents(events,dateOf(target)).map(e=>e.title);
@@ -33,6 +41,7 @@ export function batchPreview(tasks,events,source,target,offset,rows){
   return {moves};
 }
 export function applyBatch(tasks,events,source,target,moves){
+  if(includesPinned(tasks,source,moves))return {tasks,calendarEvents:events};
   const taskIds=new Set(moves.map(move=>move.taskId)),eventIds=new Set(moves.map(move=>move.eventId));
   tasks=tasks.map(task=>taskIds.has(task.id)?structuredClone(task):task);
   events=events.map(event=>eventIds.has(event.id)?{...event}:event);
@@ -68,10 +77,12 @@ export function installBatchMove({button,getState,visibleTasks,visibleEvents,sta
     list.replaceChildren();
     for(const row of choices){
       const label=document.createElement('label'),check=document.createElement('input');
-      check.type='checkbox';check.value=row.key;label.append(check,timeLabel(row.start)+' · '+row.title);list.append(label);
+      check.type='checkbox';check.value=row.key;check.disabled=row.pinned;
+      label.append(check,timeLabel(row.start)+' · '+row.title+(row.pinned?' · Pinned':''));
+      list.append(label);
     }
     if(!choices.length)list.textContent='No timed tasks or editable events on this day.';
-    find('#batch-afternoon').disabled=!choices.some(row=>row.start>=720&&row.start<1080);
+    find('#batch-afternoon').disabled=!choices.some(row=>!row.pinned&&row.start>=720&&row.start<1080);
     render();
   }
   function calculate(){
@@ -95,7 +106,7 @@ export function installBatchMove({button,getState,visibleTasks,visibleEvents,sta
   button.onclick=()=>{source.value=target.value=dayKey(startDay());offset.value='30';populate();dialog.showModal();};
   find('header button').onclick=()=>dialog.close();
   find('#batch-afternoon').onclick=()=>{
-    const afternoon=new Set(choices.filter(row=>row.start>=720&&row.start<1080).map(row=>row.key));
+    const afternoon=new Set(choices.filter(row=>!row.pinned&&row.start>=720&&row.start<1080).map(row=>row.key));
     for(const check of list.querySelectorAll('input'))check.checked=afternoon.has(check.value);
     render();
   };

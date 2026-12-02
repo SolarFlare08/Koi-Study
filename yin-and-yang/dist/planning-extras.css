@@ -1094,6 +1094,16 @@ button.project-context-item:hover { color: var(--planner-accent); }
   padding: 5px var(--calendar-inset,clamp(11px,3vw,32px)); color: var(--planner-muted); font-size: 11px;
 }
 #calendar-timeline-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.study-block-pin-icon { display: inline-flex; vertical-align: -2px; margin-inline-end: 3px; }
+.study-block-pin-icon svg, .study-block-pin-status svg { width: 12px; height: 12px; }
+#calendar-timeline-legend .study-block-pin-icon { margin: 0; }
+.calendar-block[data-study-pinned][data-timeline-density="marker"] { border-inline-start: 4px solid currentColor; }
+.study-block-pin-status { display: flex; align-items: center; gap: 5px; color: var(--surface-muted); }
+.block-pin-override { display: flex; align-items: baseline; gap: 7px; margin: 8px 0; font-size: 12px; }
+.block-pin-override input { accent-color: var(--surface-accent); }
+.replan-pinned { margin-block: 10px; padding: 8px 10px; border: 1px solid var(--surface-line); border-radius: 8px; }
+.replan-pinned h3, .replan-pinned ul { margin: 3px 0; font-size: 12px; }
+.replan-pinned ul { padding-inline-start: 18px; }
 .calendar-overlap-symbol, .calendar-block[data-overlap]::before {
   width: 8px; height: 8px; background: var(--timeline-overlap);
   clip-path: polygon(0 0,100% 0,100% 100%);

@@ -184,7 +184,7 @@ export function todayTradeoffs({task,tasks,events,availability,focus,locked,cuto
       focus.get(calendarFocusKey(other.id,occurrence,blockId)))continue;
     const booking=calendarTaskBlock(other,blockId,occurrence);
     const length=end-start;
-    if(!booking||booking.minutes!==length||booking.flexibility?.mode==='fixed'||other.deadline&&other.deadline<today)continue;
+    if(!booking||booking.pinned||booking.minutes!==length||booking.flexibility?.mode==='fixed'||other.deadline&&other.deadline<today)continue;
     const policy=booking.flexibility;
     const fitMoved=ranges=>find(ranges.map(range=>({start:Math.max(range.start,policy?.earliest?timeMinutes(policy.earliest):0),
       end:Math.min(range.end,policy?.latest?timeMinutes(policy.latest):dayMinutes)})),length);
@@ -462,7 +462,7 @@ export function forecastDeadline(task,tasks,events,history,now,cutoff,dailyCapac
     }else if(day>task.deadline&&!move&&booked.beforeDeadline<remaining){
       for(const block of own){
         const slot=calendarTaskBlock(task,block.blockId,block.occurrence);
-        if(!slot||block.continues||slot.minutes!==block.end-block.start||slot.flexibility?.mode==='fixed'||
+        if(!slot||slot.pinned||block.continues||slot.minutes!==block.end-block.start||slot.flexibility?.mode==='fixed'||
           slot.flexibility?.mode==='flexible'&&!slot.flexibility.tomorrow)continue;
         const earliest=slot.flexibility?.earliest?timeMinutes(slot.flexibility.earliest):0;
         const latest=slot.flexibility?.latest?timeMinutes(slot.flexibility.latest):dayMinutes;

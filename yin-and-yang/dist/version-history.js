@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.7',date:'2026-12-01',title:'Protect important study blocks',changes:[
+    'Pin a timed task block or one recurring occurrence. Replanning, bulk moves, and trade-off suggestions keep it in place.',
+    'Review overlaps before deliberately moving a pinned block. The pin stays with the block at its new time.'
+  ]},
   {version:'6.2.6',date:'2026-12-01',title:'Plan with estimate ranges',changes:[
     'Save a likely estimate and an optional cautious estimate on a task or reusable task template.',
     'Weekly drafts show where higher estimates would use spare study time and which deadlines need more room.'

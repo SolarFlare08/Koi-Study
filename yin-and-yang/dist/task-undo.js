@@ -1,6 +1,6 @@
 const snapshot=(task,fields)=>Object.fromEntries(fields.map(key=>[key,structuredClone(task[key])]));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const scheduleFields=new Set(['date','time','estimate','blocks','occurrenceTimes','occurrenceMinutes','projectId','sectionId']);
+const scheduleFields=new Set(['date','time','estimate','blocks','occurrenceTimes','occurrenceMinutes','pinnedOccurrences','projectId','sectionId']);
 
 export function captureTaskChange(task,fields) {
   const before=snapshot(task,fields);

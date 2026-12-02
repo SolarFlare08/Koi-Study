@@ -137,7 +137,29 @@ export function calendarTaskBlock(task,blockId,occurrence){
   const start = new Date(`${occurrence}T${time}`);
   const end = new Date(date);
   end.setMinutes(timeMinutes(time) + minutes);
-  return {start,end,minutes,taskDay:entry.taskDay||occurrence,...(entry.flexibility?{flexibility:entry.flexibility}:{})};
+  const pinned=blockId?entry.pinned===true:task.pinnedOccurrences?.includes(occurrence);
+  return {start,end,minutes,taskDay:entry.taskDay||occurrence,...(entry.flexibility?{flexibility:entry.flexibility}:{}),...(pinned?{pinned:true}:{})};
+}
+
+export function setStudyBlockPin(task,blockId,occurrence,pinned){
+  if(!calendarTaskBlock(task,blockId,occurrence))return false;
+  if(blockId){
+    task.blocks=task.blocks.map(block=>block.id===blockId?{...block,pinned}:block);
+  }else{
+    const days=new Set(task.pinnedOccurrences||[]);
+    if(pinned)days.add(occurrence);else days.delete(occurrence);
+    task.pinnedOccurrences=[...days];
+  }
+  return true;
+}
+
+export function changesPinnedSchedule(before,after){
+  return Boolean(before.pinnedOccurrences?.some(day=>{
+    const prior=calendarTaskBlock(before,null,day);
+    if(!prior)return false;
+    const updated=calendarTaskBlock(after,null,day);
+    return !updated||+prior.start!==+updated.start||prior.minutes!==updated.minutes;
+  }));
 }
 
 export function blockFocusTiming(task, blockId, occurrence, now = Date.now()) {
@@ -483,13 +505,15 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     return missedTime&&!block.task.waitingFor&&!block.continues&&block.task.id!==lockedTaskId&&openFocusBlock(block)&&
       !focus.get(calendarFocusKey(block.task.id,block.occurrence,block.blockId));
   });
-  const moves=[], unplaced=[];
+  const moves=[], unplaced=[], pinned=[];
   for(const block of missed){
     const {task,blockId,start}=block;
     const booking=calendarTaskBlock(task,blockId,block.occurrence);
-    if(!booking||booking.flexibility?.mode==='fixed')continue;
+    if(!booking)continue;
     const {minutes,flexibility}=booking;
     const details={taskId:task.id,blockId:blockId||null,title:task.text,from:start,minutes};
+    if(booking.pinned){pinned.push(details);continue;}
+    if(flexibility?.mode==='fixed')continue;
     const earliest=flexibility?.earliest?timeMinutes(flexibility.earliest):0;
     const latest=flexibility?.latest?Math.min(cutoff,timeMinutes(flexibility.latest)):cutoff;
     // Keep other original bookings occupied so applying a subset of the draft stays safe.
@@ -508,7 +532,7 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     reserved.push(...withCooldown(parts.map(part=>({start:part.to,end:part.to+part.minutes})),cooldown));
     reserved.sort((a,b)=>a.start-b.start);
   }
-  return {day,moves,unplaced,...(lostFrom===null?{}:{lostFrom,lostUntil:Math.floor(elapsed)})};
+  return {day,moves,unplaced,...(pinned.length?{pinned}:{}),...(lostFrom===null?{}:{lostFrom,lostUntil:Math.floor(elapsed)})};
 }
 
 export function applyCalendarReplan(task,sourceDay,move){
