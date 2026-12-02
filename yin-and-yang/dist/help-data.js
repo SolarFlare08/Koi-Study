@@ -1026,9 +1026,18 @@ export const helpTopics = [
     id:'shopping-list', group:'Stitchbook', title:'Work out what yarn to buy',
     summary:'See yarn shortages by colorway across planned and in-progress projects.',
     steps:['In Stitchbook, add yarn to the stash. Enter zero grams on hand for a colorway you still need to buy.',
-      'Edit a planned or in-progress project. Link its yarn and enter the total grams needed for each yarn.',
-      'Open `Shopping list` to see what to buy. The list credits yarn already logged as used and combines on-hand grams for matching yarn names, colorways, and weights.'],
-    action:'crochet', actionLabel:'Open Stitchbook', related:['crochet-projects','yarn','yarn-substitution']
+      'Edit a planned or in-progress project and link its yarn. Log measured yarn use to forecast demand, or enter the pattern’s total grams needed.',
+      'Open `Shopping list` to see what to buy. It combines demand and stash across matching yarn names, colorways, and weights. Measured forecasts replace entered estimates for their colorway. Otherwise the list credits grams already used against the entered total.'],
+    action:'crochet', actionLabel:'Open Stitchbook', related:['crochet-projects','yarn','yarn-forecast','yarn-substitution']
+  },
+  {
+    id:'yarn-forecast', group:'Stitchbook', title:'Predict when yarn will run out',
+    summary:'Estimate grams still needed, when the stash may run out, and how reliable the estimate is.',
+    steps:['Link yarn and set a Row goal in Edit project. To forecast by pieces, add a named counter such as Squares, give it a goal, and select it under Yarn forecast uses in Edit project.',
+      'After updating your count, choose Log use beside the yarn on your project, or choose the project when logging from Yarn stash. Enter grams used and the starting and ending counts covered. For rows 1–10, enter 0 and 10. Leave the starting count empty to log grams only.',
+      'Read Yarn forecast on the project card. Confidence rises when more measured intervals agree and cover more of your progress. Older grams-only logs can give a rough estimate for project rows. Resetting the tracked counter starts a fresh set of measurements.',
+      'Open Shopping list to see combined shortages by colorway. Its numbers use measured forecasts when available. Check the project’s observed range before buying if consumption has varied.'],
+    action:'crochet',actionLabel:'Open Stitchbook',related:['crochet-projects','shopping-list','backup']
   },
   {
     id:'yarn-substitution', group:'Stitchbook', title:'Calculate skeins for a yarn substitution',
@@ -1049,7 +1058,7 @@ export const helpTopics = [
       'Edit a project to link yarn from your stash.',
       'In Yarn stash, choose `Log use`, enter grams used, and optionally choose a linked project. Logging use reduces stock and adds to the project’s grams used.'],
     tip:'You cannot log more grams than are available. Removing a yarn also unlinks it from projects.',
-    action:'crochet', actionLabel:'Open Stitchbook', related:['crochet-projects','backup']
+    action:'crochet', actionLabel:'Open Stitchbook', related:['crochet-projects','yarn-forecast','backup']
   },
   {
     id:'appearance', group:'Make it yours', title:'Lighting, seasons, weather, and saved looks',

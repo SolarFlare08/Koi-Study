@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {CROCHET_KEY,crochetResumeDetails,loadCrochet,logYarnUse,yarnShoppingList,yarnStashYards,yarnSubstitution} from '../dist/crochet.js';
+import {CROCHET_KEY,crochetResumeDetails,loadCrochet,logYarnUse,projectYarnForecast,yarnShoppingList,yarnStashYards,yarnSubstitution} from '../dist/crochet.js';
 import {createBackup,readBackup} from '../dist/backup.js';
 import {loadCheckpointPhotos} from '../dist/checkpoint-photos.js';
 import {freshState} from '../dist/state.js';
@@ -51,6 +51,47 @@ test('yarn use updates the stash and linked project together across reloads',()=
   assert.equal(saved.projects[0].rows,6);
   assert.equal(saved.usage[0].projectId,'swatch');
   assert.equal(saved.usage[0].grams,25);
+});
+
+test('measured yarn intervals combine matching lots and update shopping without counting the rows twice',()=>{
+  const storage=data=>({getItem:key=>key===CROCHET_KEY?JSON.stringify(data):null});
+  const data=loadCrochet(storage({
+    yarn:[{id:'a',name:'Merino',colorway:'Fern',grams:38},{id:'b',name:'Merino',colorway:'Fern',grams:22}],
+    projects:[{id:'p',name:'Cardigan',status:'making',rows:15,goal:40,yarnIds:['a','b'],yarnNeeds:{a:100}},
+      {id:'q',name:'Hat',status:'planned',yarnIds:['b'],yarnNeeds:{b:10}}]
+  }));
+  const record=(yarnId,grams,from,to)=>logYarnUse(data,{yarnId,projectId:'p',grams,sample:{basis:'',from,to}},1000);
+  assert.equal(record('a',6,0,5),true);
+  assert.equal(record('b',4,0,5),true);
+  assert.equal(record('a',11,5,10),true);
+  assert.equal(record('b',9,10,15),true);
+  assert.equal(record('a',5,4,8),false);
+  const backup=readBackup(JSON.stringify(createBackup(freshState(),storage(data),[]))).crochet;
+  const [{forecast,onHand}]=projectYarnForecast(backup,backup.projects[0]);
+  assert.deepEqual(forecast,{remaining:25,rate:2,grams:50,range:[45,55],runout:15,confidence:'high',samples:3,units:15});
+  assert.equal(onHand,30);
+  const [shopping]=yarnShoppingList(backup);
+  assert.equal(shopping.shortage,30);
+  assert.deepEqual(shopping.projects,[{name:'Cardigan',grams:50,confidence:'high'},{name:'Hat',grams:10}]);
+});
+
+test('a piece counter forecasts from its own measurements and starts fresh after a reset',()=>{
+  const data=loadCrochet({getItem:()=>JSON.stringify({
+    yarn:[{id:'w',name:'Cotton',grams:100}],
+    projects:[{id:'p',name:'Blanket',rows:30,goal:60,yarnIds:['w'],yarnForecastCounterId:'square',
+      counters:[{id:'square',name:'Squares',count:2,goal:6}]}],
+    usage:[{id:'old',yarnId:'w',projectId:'p',grams:30,at:50,sample:{basis:'',from:0,to:30}}]
+  })});
+  const [project]=data.projects;
+  assert.equal(projectYarnForecast(data,project)[0].forecast,null);
+  assert.equal(logYarnUse(data,{yarnId:'w',projectId:'p',grams:24,sample:{basis:'square',from:0,to:2}},100),true);
+  const [{forecast}]=projectYarnForecast(data,project);
+  assert.equal(forecast.grams,48);
+  assert.equal(forecast.confidence,'low');
+  project.counters[0].yarnResetAt=101;
+  assert.equal(projectYarnForecast(data,project)[0].forecast,null);
+  assert.equal(logYarnUse(data,{yarnId:'w',projectId:'p',grams:30,sample:{basis:'square',from:0,to:2}},105),true);
+  assert.equal(projectYarnForecast(data,project)[0].forecast.grams,60);
 });
 
 test('row instructions keep their target numbers through Stitchbook backup and restore',()=>{

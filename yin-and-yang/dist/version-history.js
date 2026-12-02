@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.16',date:'2026-12-02',title:'Predict when Stitchbook will run out of yarn',changes:[
+    'Log grams against rows or a named counter and check the remaining yarn, possible runout point, and confidence on the project.',
+    'Shopping list uses measured forecasts by colorway, and Stitchbook backups retain measured intervals and counter goals.'
+  ]},
   {version:'6.2.15',date:'2026-12-02',title:'Bring unfinished commitments out of Journal',changes:[
     'Turn a selected journal passage into a Planner task, a dated follow-up question, or a sticky note.',
     'Open the original entry from the task, note, or Future questions list.'

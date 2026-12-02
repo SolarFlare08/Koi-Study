@@ -7,6 +7,11 @@ const weights=['Lace','Fingering','Sport','DK','Worsted','Aran','Bulky','Super b
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const clean=(value,limit)=>typeof value==='string'?value.trim().slice(0,limit):'';
 const whole=(value,max=100000)=>Math.min(max,Math.max(0,Math.trunc(Number(value)||0)));
+const validStamp=value=>Number.isSafeInteger(value)&&value>0&&value<=8.64e15;
+function cleanYarnSample(sample){
+  const {basis,from,to}=sample||{};
+  return typeof basis==='string'&&Number.isInteger(from)&&Number.isInteger(to)&&from>=0&&to>from&&to<=100000?{basis,from,to}:null;
+}
 function counterCheckpoint(project,counter){
   if(!counter){
     const point=project.checkpoints.findLast(item=>!item.counterId);
@@ -53,7 +58,8 @@ function cleanProject(item){
   const counters=Array.isArray(item.counters)?item.counters.filter(counter=>typeof counter?.id==='string'&&clean(counter.name,60))
     .map(counter=>{
       const count=whole(counter.count),instruction=rowInstruction(counter.instruction,count);
-      return {id:counter.id,name:clean(counter.name,60),count,...(instruction&&{instruction})};
+      return {id:counter.id,name:clean(counter.name,60),count,...(instruction&&{instruction}),
+        ...(whole(counter.goal)?{goal:whole(counter.goal)}:{}),...(validStamp(counter.yarnResetAt)?{yarnResetAt:counter.yarnResetAt}:{})};
     }):[];
   const instruction=rowInstruction(item.rowInstruction,rows);
   const checkpoints=Array.isArray(item.checkpoints)?item.checkpoints.filter(point=>typeof point?.id==='string'&&Number.isFinite(point.at)&&clean(point.note,1000))
@@ -68,6 +74,8 @@ function cleanProject(item){
   const yarnIds=Array.isArray(item.yarnIds)?[...new Set(item.yarnIds.filter(id=>typeof id==='string'))]:[];
   return {id:item.id,name:clean(item.name,100),status:Object.hasOwn(statuses,item.status)?item.status:'planned',
     rows,...(instruction&&{rowInstruction:instruction}),goal:whole(item.goal),hook:clean(item.hook,40),pattern:patternUrl(clean(item.pattern,1000)),
+    ...(counters.some(counter=>counter.id===item.yarnForecastCounterId)?{yarnForecastCounterId:item.yarnForecastCounterId}:{}),
+    ...(validStamp(item.yarnResetAt)?{yarnResetAt:item.yarnResetAt}:{}),
     notes:clean(item.notes,3000),counters,checkpoints,patternChanges,yarnIds,
     yarnNeeds:Object.fromEntries(Object.entries(item.yarnNeeds||{}).filter(([id,grams])=>yarnIds.includes(id)&&Number.isInteger(grams)&&grams>0&&grams<=1000000))};
 }
@@ -88,7 +96,11 @@ export function loadCrochet(storage){
     const yarnIds=new Set(yarn.map(item=>item.id));
     const projects=records('projects').map(cleanProject).filter(item=>item.name);
     for (const project of projects) project.yarnIds=project.yarnIds.filter(id=>yarnIds.has(id));
-    const usage=records('usage').filter(item=>typeof item.yarnId==='string'&&Number.isInteger(item.grams)&&item.grams>0&&Number.isFinite(item.at));
+    const usage=records('usage').filter(item=>typeof item.yarnId==='string'&&Number.isInteger(item.grams)&&item.grams>0&&Number.isFinite(item.at))
+      .map(({id,yarnId,projectId,grams,at,sample})=>{
+        const measured=cleanYarnSample(sample);
+        return {id,yarnId,projectId,grams,at,...(measured?{sample:measured}:{})};
+      });
     const projectIds=new Set(projects.map(item=>item.id));
     const timeLog=records('timeLog').filter(item=>projectIds.has(item.projectId)&&validTimeLog(item))
       .map(({id,projectId,date,minutes})=>({id,projectId,date,minutes}));
@@ -100,12 +112,20 @@ export function logCrochetTime(data,{projectId,date,minutes}){
   (data.timeLog??=[]).unshift({id:crypto.randomUUID(),projectId,date,minutes});
   return true;
 }
-export function logYarnUse(data,{yarnId,projectId='',grams},now=Date.now()){
+export function logYarnUse(data,{yarnId,projectId='',grams,sample},now=Date.now()){
   const yarn=data.yarn.find(item=>item.id===yarnId);
   const project=data.projects.find(item=>item.id===projectId);
   if (!yarn||!Number.isInteger(grams)||grams<1||grams>yarn.grams||projectId&&!project?.yarnIds.includes(yarnId)) return false;
+  const measurement=cleanYarnSample(sample);
+  if(sample){
+    const progress=project&&forecastProgress(project);
+    if(!measurement||!progress||measurement.basis!==progress.basis||measurement.to>progress.count||now<progress.since)return false;
+    const uses=projectYarnUse(data,project,yarnKey(yarn));
+    if(sampledYarnUse(uses,progress).some(({sample:prior})=>prior.from<measurement.to&&prior.to>measurement.from&&
+      (prior.from!==measurement.from||prior.to!==measurement.to)))return false;
+  }
   yarn.grams-=grams;
-  data.usage.push({id:crypto.randomUUID(),yarnId,projectId,grams,at:now});
+  data.usage.push({id:crypto.randomUUID(),yarnId,projectId,grams,at:now,...(measurement?{sample:measurement}:{})});
   return true;
 }
 
@@ -125,29 +145,65 @@ export function yarnSubstitution(totalYards,yardsPerSkein,stashYards=0){
   return {totalSkeins:skeins(totalYards),remainingYards,toBuy:skeins(remainingYards)};
 }
 
+const yarnKey=yarn=>JSON.stringify([yarn.name,yarn.colorway,yarn.weight].map(value=>String(value||'').trim().replace(/\s+/g,' ').toLowerCase()));
+function forecastProgress(project){
+  const counter=project.counters?.find(item=>item.id===project.yarnForecastCounterId);
+  return {basis:counter?.id||'',name:counter?.name||'Rows',count:counter?.count??project.rows,
+    goal:counter?counter.goal||0:project.goal,since:(counter||project).yarnResetAt||0};
+}
+function projectYarnUse(data,project,key){
+  const matchingIds=new Set(data.yarn.filter(yarn=>yarnKey(yarn)===key).map(yarn=>yarn.id));
+  return data.usage.filter(use=>use.projectId===project.id&&matchingIds.has(use.yarnId));
+}
+function sampledYarnUse(uses,progress){
+  return uses.filter(use=>use.sample?.basis===progress.basis&&use.at>=progress.since&&use.sample.to<=progress.count);
+}
+export function projectYarnForecast(data,project){
+  const linked=data.yarn.filter(yarn=>project.yarnIds.includes(yarn.id));
+  const progress=forecastProgress(project),remaining=Math.max(0,progress.goal-progress.count);
+  return [...new Map(linked.map(yarn=>[yarnKey(yarn),yarn])).entries()].map(([key,yarn])=>{
+    const uses=projectYarnUse(data,project,key),intervals=new Map();
+    for(const {sample,grams} of sampledYarnUse(uses,progress)){
+      const id=`${sample.from}:${sample.to}`;
+      const interval=intervals.get(id)||{from:sample.from,to:sample.to,units:sample.to-sample.from,grams:0};
+      interval.grams+=grams;intervals.set(id,interval);
+    }
+    let end=0;
+    const samples=[...intervals.values()].sort((a,b)=>a.from-b.from||a.to-b.to).filter(sample=>{
+      if(sample.from<end)return false;
+      end=sample.to;return true;
+    });
+    const tally=samples.reduce((sum,item)=>sum+item.grams,0),units=samples.reduce((sum,item)=>sum+item.units,0);
+    const used=uses.reduce((sum,use)=>sum+use.grams,0);
+    const onHand=data.yarn.reduce((sum,item)=>sum+(yarnKey(item)===key?item.grams:0),0);
+    const manual=linked.reduce((sum,item)=>sum+(yarnKey(item)===key?(project.yarnNeeds?.[item.id]||0):0),0);
+    const legacy=!samples.length&&!progress.basis&&!progress.since&&progress.count>0&&used>0&&!uses.some(use=>use.sample);
+    const rate=units?tally/units:legacy?used/progress.count:0;
+    let forecast=null;
+    if(progress.goal&&rate){
+      const rates=samples.map(item=>item.grams/item.units),low=Math.min(rate,...rates),high=Math.max(rate,...rates);
+      const stable=high<=low*1.25,covered=units>=progress.count/2;
+      const confidence=samples.length>=3&&stable&&covered?'high':samples.length>=2&&high<=low*1.75?'medium':'low';
+      forecast={remaining,rate,grams:Math.ceil(remaining*rate-1e-9),
+        range:[Math.ceil(remaining*low-1e-9),Math.ceil(remaining*high-1e-9)],
+        runout:Math.floor(onHand/rate+1e-9),confidence,samples:samples.length,units};
+    }
+    return {key,yarn,progress,onHand,forecast,manual:manual?Math.max(0,manual-used):null};
+  });
+}
 export function yarnShoppingList(data){
-  const normalized=value=>String(value||'').trim().replace(/\s+/g,' ').toLowerCase();
-  const key=yarn=>JSON.stringify([yarn.name,yarn.colorway,yarn.weight].map(normalized));
-  const stock=new Map(), yarnById=new Map(data.yarn.map(yarn=>[yarn.id,yarn]));
+  const stock=new Map();
   for(const yarn of data.yarn){
-    const id=key(yarn), row=stock.get(id)||{name:yarn.name,colorway:yarn.colorway,weight:yarn.weight,color:yarn.color,onHand:0,needed:0,projects:[]};
+    const id=yarnKey(yarn), row=stock.get(id)||{name:yarn.name,colorway:yarn.colorway,weight:yarn.weight,color:yarn.color,onHand:0,needed:0,projects:[]};
     row.onHand+=yarn.grams;stock.set(id,row);
   }
   for(const project of data.projects){
     if(project.status!=='planned'&&project.status!=='making')continue;
-    const targets=new Map();
-    for(const yarnId of project.yarnIds){
-      const yarn=yarnById.get(yarnId), grams=project.yarnNeeds?.[yarnId];
-      if(!yarn||!grams)continue;
-      const id=key(yarn);targets.set(id,(targets.get(id)||0)+grams);
-    }
-    for(const use of data.usage){
-      const yarn=yarnById.get(use.yarnId);
-      if(use.projectId===project.id&&yarn&&targets.has(key(yarn)))targets.set(key(yarn),targets.get(key(yarn))-use.grams);
-    }
-    for(const [id,grams] of targets){
+    for(const {key,forecast,manual} of projectYarnForecast(data,project)){
+      const prediction=forecast&&(forecast.samples||manual===null)?forecast:null;
+      const grams=prediction?.grams??manual??0;
       if(grams<=0)continue;
-      const row=stock.get(id);row.needed+=grams;row.projects.push({name:project.name,grams});
+      const row=stock.get(key);row.needed+=grams;row.projects.push({name:project.name,grams,...(prediction?{confidence:prediction.confidence}:{})});
     }
   }
   return [...stock.values()].filter(row=>row.needed>row.onHand).map(row=>({...row,shortage:row.needed-row.onHand}))
@@ -203,6 +259,29 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       <label>Row number<input name="instructionRow" type="number" min="1" max="100000" step="1" value="${instruction?.row||''}" placeholder="Defaults to the next row"></label>
       <label>Instruction<textarea name="instructionText" rows="2" maxlength="500" placeholder="e.g. Decrease at both ends">${escape(instruction?.text)}</textarea></label></fieldset>`;
   }
+  const confidenceLabel={low:'Low confidence',medium:'Moderate confidence',high:'High confidence'};
+  function forecastMarkup(project){
+    if(project.status==='finished'||!project.yarnIds.length)return '';
+    const items=projectYarnForecast(data,project);
+    if(!items.length)return '';
+    const {goal,name,count,basis}=items[0].progress;
+    const unit=basis?'counts':'rows';
+    return `<h4>Yarn forecast</h4><p>${escape(name)} · ${number(count)}${goal?` of ${number(goal)}`:''}</p>
+      ${goal?`<ul>${items.map(({yarn,forecast,manual,onHand})=>{
+        const shortage=forecast&&forecast.grams>onHand,range=forecast?.range;
+        return `<li><strong>${escape(yarn.colorway||yarn.name)}</strong>${forecast?` <small data-yarn-confidence="${forecast.confidence}">${confidenceLabel[forecast.confidence]}</small>
+          <p>${forecast.remaining?`About ${number(forecast.grams)} g needed · ${number(onHand)} g in matching stash`:'Progress goal reached.'}</p>
+          ${shortage?`<p class="crochet-forecast-shortage">${forecast.runout?`May run out after about ${number(forecast.runout)} more ${forecast.runout===1?unit.slice(0,-1):unit}, at ${basis?escape(name)+' count':'row'} ${number(count+forecast.runout)}.`:'May run out before finishing the next '+(basis?'count.':'row.')}</p>`:
+            range[1]>onHand?'<p class="crochet-forecast-shortage">Stash may fall short if the remaining work uses yarn at the higher observed rate.</p>':''}
+          ${forecast.samples?`<p>${forecast.samples} measured ${forecast.samples===1?'interval':'intervals'} across ${number(forecast.units)} ${forecast.units===1?unit.slice(0,-1):unit}${range[0]!==range[1]?` · ${number(range[0])}–${number(range[1])} g at the observed rates`:''}</p>`:
+            `<p>Based on all project usage divided by the current row count.${manual!==null?' Shopping still uses your entered total until you log an interval.':''}</p>`}`:
+          '<p>Log yarn use with a starting and ending count to get an estimate.</p>'}</li>`;
+      }).join('')}</ul>`:`<p>${basis?'Set a goal in the selected counter’s editor.':'Set a row goal in Edit project, or choose a counter with a goal.'}</p>`}`;
+  }
+  function refreshProjectForecast(card,project){
+    const container=card.querySelector('[data-yarn-forecast]');
+    container.innerHTML=forecastMarkup(project);container.hidden=!container.childElementCount;
+  }
   function projectCard(project){
     const yarn=project.yarnIds.flatMap(id=>data.yarn.find(item=>item.id===id)||[]);
     const used=data.usage.filter(item=>item.projectId===project.id).reduce((sum,item)=>sum+item.grams,0);
@@ -218,7 +297,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       ${checkpointMarkup(counterCheckpoint(project))}
       ${percent===null?'':`<progress aria-label="Row goal progress for ${escape(project.name)}" max="100" value="${percent}"></progress>`}
       <div class="crochet-counters">${project.counters.map(counter=>`<div data-counter-id="${escape(counter.id)}"><div class="crochet-counter">
-        <div><span>${escape(counter.name)}</span><output aria-label="${escape(counter.name)} count">${number(counter.count)}</output></div>
+        <div><span>${escape(counter.name)}</span><output aria-label="${escape(counter.name)} count">${number(counter.count)}${counter.goal?` <small>/ ${number(counter.goal)}</small>`:''}</output></div>
         <div class="crochet-counter-buttons"><button type="button" data-counter-step="-1" aria-label="Decrease ${escape(counter.name)}" ${counter.count?'':'disabled'}>−</button>
         <button type="button" data-counter-step="1" aria-label="Increase ${escape(counter.name)}" ${counter.count>=100000?'disabled':''}>+</button></div>
         <button type="button" class="crochet-link" data-crochet-counter aria-label="Edit ${escape(counter.name)} counter">Edit</button>
@@ -231,7 +310,8 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       <div class="crochet-worked"><span>Pattern changes <strong>${project.patternChanges.length}</strong></span>
         <button type="button" class="crochet-link" data-crochet-pattern>Log pattern change</button></div>
       ${change?`<p class="crochet-pattern-latest"><strong>Row ${number(change.row)}</strong> · ${escape(change.note)}</p>`:''}
-      ${yarn.length?`<ul class="crochet-project-yarn">${yarn.map(item=>`<li><i style="--swatch:${item.color}"></i>${escape(item.colorway||item.name)}</li>`).join('')}</ul>`:''}
+      ${yarn.length?`<ul class="crochet-project-yarn">${yarn.map(item=>`<li><i style="--swatch:${item.color}"></i>${escape(item.colorway||item.name)}<button type="button" class="crochet-link" data-crochet-use="${escape(item.id)}" ${item.grams?'':'disabled'} aria-label="Log use of ${escape(item.colorway||item.name)} for ${escape(project.name)}">Log use</button></li>`).join('')}</ul>`:''}
+      <section class="crochet-yarn-forecast" data-yarn-forecast ${yarn.length&&project.status!=='finished'?'':'hidden'}>${forecastMarkup(project)}</section>
       ${project.notes?`<p class="crochet-project-notes">${escape(project.notes)}</p>`:''}
     </article>`;
   }
@@ -253,8 +333,8 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
         ${rows.length?`<ul class="crochet-yarn-list shopping-shortages">${rows.map(row=>`<li>
           <h3>${escape(row.colorway||row.name)}</h3><p>${escape([row.colorway?row.name:'',row.weight].filter(Boolean).join(' · '))}</p>
           <strong>${number(row.shortage)} g to buy</strong><p>${number(row.needed)} g still needed · ${number(row.onHand)} g on hand</p>
-          <ul>${row.projects.map(project=>`<li>${escape(project.name)} · ${number(project.grams)} g</li>`).join('')}</ul></li>`).join('')}</ul>`:
-          '<div class="crochet-empty"><h3>No yarn shortages</h3><p>In a project, link yarn and enter its total grams needed to calculate what to buy.</p></div>'}`;
+          <ul>${row.projects.map(project=>`<li>${escape(project.name)} · ${number(project.grams)} g · ${project.confidence?confidenceLabel[project.confidence]:'Entered estimate'}</li>`).join('')}</ul></li>`).join('')}</ul>`:
+          '<div class="crochet-empty"><h3>No shortages calculated</h3><p>Link yarn to a project and log use against its progress goal, or enter total grams needed, to see what to buy.</p></div>'}`;
     }else if (view==='projects') {
       const items=data.projects.filter(item=>statusFilter==='all'||item.status===statusFilter);
       const open=data.projects.filter(item=>item.status==='making').length;
@@ -309,6 +389,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       <div class="crochet-fields"><label>Status<select name="status">${Object.entries(statuses).map(([key,name])=>`<option value="${key}" ${item?.status===key?'selected':''}>${name}</option>`).join('')}</select></label><label>Hook size<input name="hook" maxlength="40" value="${escape(item?.hook)}" placeholder="e.g. 4 mm"></label>
       <label>Rows worked<input name="rows" type="number" min="0" max="100000" step="1" value="${item?.rows??0}"></label><label>Row goal (optional)<input name="goal" type="number" min="1" max="100000" step="1" value="${item?.goal||''}"></label></div>
       ${instructionFields(item?.rowInstruction)}
+      ${item?.counters.length?`<label>Yarn forecast uses<select name="yarnForecastCounterId"><option value="">Project rows</option>${item.counters.map(counter=>`<option value="${escape(counter.id)}" ${item.yarnForecastCounterId===counter.id?'selected':''}>${escape(counter.name)}</option>`).join('')}</select></label>`:''}
       <label>Pattern link<input name="pattern" type="url" maxlength="1000" value="${escape(item?.pattern)}" placeholder="https://…"></label>
       <fieldset><legend>Yarn for this project</legend>${yarn?`<div class="crochet-yarn-choices">${yarn}</div>`:'<small>Add yarn to your stash to link it here.</small>'}</fieldset>
       <label>Project notes<textarea name="notes" maxlength="3000" rows="3" placeholder="Changes to the pattern, next steps…">${escape(item?.notes)}</textarea></label>`;
@@ -323,6 +404,19 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
         <label>Yards per skein<input name="skeinYards" type="number" min="0.01" max="1000000" step="any" inputmode="decimal" value="${item?.skeinYards||''}"></label>
         <label>Grams per skein<input name="skeinGrams" type="number" min="0.01" max="1000000" step="any" inputmode="decimal" value="${item?.skeinGrams||''}"></label></div>
         <small>Enter both values to estimate usable yards from grams on hand.</small></fieldset>`;
+  }
+  function measurementFields(projectId,yarnId){
+    const project=data.projects.find(item=>item.id===projectId),yarn=data.yarn.find(item=>item.id===yarnId);
+    if(!project||!yarn)return '';
+    const progress=forecastProgress(project);
+    if(!progress.count)return '<p class="crochet-use-context">Update the project counter after working to log a measured interval.</p>';
+    const recorded=sampledYarnUse(projectYarnUse(data,project,yarnKey(yarn)),progress);
+    const previous=recorded.reduce((end,use)=>Math.max(end,use.sample.to),0);
+    return `<fieldset><legend>Progress covered (optional) · ${escape(progress.name)}</legend><div class="crochet-fields">
+      <input type="hidden" name="forecastBasis" value="${escape(progress.basis)}">
+      <label>Starting count<input name="sampleFrom" type="number" min="0" max="${progress.count-1}" step="1" placeholder="e.g. ${number(previous<progress.count?previous:0)}"></label>
+      <label>Ending count<input name="sampleTo" type="number" min="1" max="${progress.count}" step="1" value="${progress.count}"></label></div>
+      <small>For rows 1–10, enter 0 and 10. Leave the starting count blank to log grams only.</small></fieldset>`;
   }
   function timeFields(project){
     const today=dayKey();
@@ -360,7 +454,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       ${project.patternChanges.length?`<h4>Change history</h4><ul class="crochet-checkpoint-history">${[...project.patternChanges].reverse().map(change=>
         `<li><small>${escape(new Date(change.at).toLocaleDateString())} · Row ${number(change.row)}</small><p>${escape(change.note)}</p></li>`).join('')}</ul>`:''}`;
   }
-  function openEditor(kind,id,trigger,checkpointId){
+  function openEditor(kind,id,trigger,checkpointId,usageProject=''){
     if(dialog.open&&editor?.saving)return;
     const item=data[['projects','time','counter','checkpoint','pattern-change'].includes(kind)?'projects':'yarn'].find(record=>record.id===id);
     if(!['projects','yarn'].includes(kind)&&!item)return;
@@ -368,14 +462,15 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     const counter=item?.counters?.find(record=>record.id===counterId);
     const point=item?.checkpoints?.find(record=>record.id===checkpointId);
     if(checkpointId&&!point)return;
-    editor={kind,id,counterId,checkpointId,initialPhotos:point?.photos||[]};
+    editor={kind,id,counterId,checkpointId,usageProject,initialPhotos:point?.photos||[]};
     if(!dialog.open)anchor=trigger;
     const title=kind==='pattern-change'?'Pattern changes':kind==='counter'?(counter?'Edit counter':'Add counter'):kind==='checkpoint'?(point?'Checkpoint photos':'Checkpoints'):kind==='time'?'Log crochet time':kind==='use'?'Log yarn used':kind==='projects'?(item?'Edit project':'New project'):(item?'Edit yarn':'Add yarn');
     const linked=kind==='use'?data.projects.filter(project=>project.yarnIds.includes(id)):[];
-    const fields=kind==='counter'?`<label>Counter name<input name="name" maxlength="60" value="${escape(counter?.name)}" required></label><label>Count<input name="count" type="number" min="0" max="100000" required value="${counter?.count??0}"></label>${instructionFields(counter?.instruction)}`:
+    const fields=kind==='counter'?`<label>Counter name<input name="name" maxlength="60" value="${escape(counter?.name)}" required></label><div class="crochet-fields"><label>Count<input name="count" type="number" min="0" max="100000" required value="${counter?.count??0}"></label><label>Goal (optional)<input name="counterGoal" type="number" min="1" max="100000" value="${counter?.goal||''}"></label></div>${instructionFields(counter?.instruction)}`:
       kind==='pattern-change'?patternChangeFields(item):kind==='checkpoint'?checkpointFields(item,point):kind==='time'?timeFields(item):kind==='projects'?projectFields(item):kind==='yarn'?yarnFields(item):
       `<p class="crochet-use-context">${escape(item.name)} · ${number(item.grams)} g on hand</p><label>Grams used<input name="grams" type="number" min="1" max="${item.grams}" required step="1"></label>
-      <label>Project (optional)<select name="projectId"><option value="">Stash only</option>${linked.map(project=>`<option value="${escape(project.id)}">${escape(project.name)}</option>`).join('')}</select></label>`;
+      <label>Project (optional)<select name="projectId"><option value="">Stash only</option>${linked.map(project=>`<option value="${escape(project.id)}" ${project.id===usageProject?'selected':''}>${escape(project.name)}</option>`).join('')}</select></label>
+      <div data-yarn-measurement>${measurementFields(usageProject,id)}</div>`;
     const removable=counter||item&&(kind==='projects'||kind==='yarn');
     dialog.innerHTML=`<form><header><h3 id="crochet-dialog-title">${title}</h3><button type="button" data-crochet-close aria-label="Close dialog">×</button></header><div class="crochet-dialog-fields">${fields}<p role="alert" id="crochet-form-error" hidden></p></div>
       <footer>${point?`<button type="button" class="crochet-link" data-checkpoint-list>Back to checkpoints</button>`:''}${removable?'<button type="button" class="crochet-delete" data-crochet-delete>Delete</button>':''}<button class="crochet-primary" type="submit" value="save">${kind==='pattern-change'?'Save change':kind==='checkpoint'?(point?'Save photos':'Save checkpoint'):kind==='time'?'Log time':kind==='use'?'Log use':'Save'}</button></footer></form>`;
@@ -412,6 +507,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       return;
     }
     if(counter)counter.count=0;else project.rows=0;
+    (counter||project).yarnResetAt=Date.now();
     if(!commit(next)){
       const error=$('#crochet-form-error');
       error.textContent='The reset could not be saved on this device.';
@@ -426,8 +522,8 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
   }
 
   function saveEditor(form,remove,photos=[],fields=new FormData(form)){
-    const {kind,id,counterId,checkpointId,initialPhotos}=editor;
-    const next=structuredClone(data);
+    const {kind,id,counterId,checkpointId,usageProject,initialPhotos}=editor;
+    const next=kind==='use'?loadCrochet(storage):structuredClone(data);
     const readInstruction=count=>rowInstruction({text:fields.get('instructionText'),row:fields.get('instructionRow')},count);
     const error=$('#crochet-form-error');
     const fail=message=>{error.hidden=false;error.textContent=message;};
@@ -454,19 +550,27 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       }else{
         const index=project.counters.findIndex(item=>item.id===counterId);
         if(counterId&&index<0)return fail('This counter was removed in another tab.');
-        if(remove)project.counters.splice(index,1);
+        if(remove){
+          project.counters.splice(index,1);
+          if(project.yarnForecastCounterId===counterId)delete project.yarnForecastCounterId;
+        }
         else{
           const name=clean(fields.get('name'),60);
           if(!name)return fail('Enter a counter name.');
           const count=whole(fields.get('count')),instruction=readInstruction(count);
-          const counter={id:counterId||crypto.randomUUID(),name,count,...(instruction&&{instruction})};
+          const prior=project.counters[index],goal=whole(fields.get('counterGoal'));
+          const yarnResetAt=prior?.count&&!count?Date.now():prior?.yarnResetAt;
+          const counter={id:counterId||crypto.randomUUID(),name,count,...(instruction&&{instruction}),...(goal?{goal}:{}),...(yarnResetAt?{yarnResetAt}:{})};
           if(index<0)project.counters.push(counter);else project.counters[index]=counter;
         }
       }
     }else if(kind==='time'){
       if(!logCrochetTime(next,{projectId:id,date:fields.get('date'),minutes:Number(fields.get('minutes'))}))return fail('Choose a past or current date and enter the minutes worked.');
     } else if (kind==='use') {
-      if (!logYarnUse(next,{yarnId:id,projectId:fields.get('projectId'),grams:Number(fields.get('grams'))})) return fail('Check the amount remaining and the linked project.');
+      const from=fields.get('sampleFrom'),to=fields.get('sampleTo');
+      const sample=from?{basis:fields.get('forecastBasis'),from:Number(from),to:to?Number(to):NaN}:undefined;
+      if(!logYarnUse(next,{yarnId:id,projectId:fields.get('projectId'),grams:Number(fields.get('grams')),sample}))return fail(sample?
+        'Check the grams and current count. Use a measured interval that does not overlap a different saved interval.' : 'Check the amount remaining and the linked project.');
     } else if (remove) {
       next[kind]=next[kind].filter(item=>item.id!==id);
       if (kind==='yarn') for (const project of next.projects) project.yarnIds=project.yarnIds.filter(yarnId=>yarnId!==id);
@@ -479,6 +583,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       const yarnIds=fields.getAll('yarnIds').filter(yarnId=>next.yarn.some(item=>item.id===yarnId));
       const index=next[kind].findIndex(record=>record.id===id);
       if (id&&index<0) return fail('This item was removed in another tab.');
+      if(kind==='projects'&&next.projects[index]?.rows&&!whole(values.rows))values.yarnResetAt=Date.now();
       const yarnNeeds=Object.fromEntries(yarnIds.map(id=>[id,Number(fields.get(`need:${id}`))]));
       const item=kind==='projects'?cleanProject({...next.projects[index],...values,yarnIds,yarnNeeds,rowInstruction:readInstruction(whole(values.rows))}):cleanYarn(values);
       if (index<0) next[kind].unshift(item); else next[kind][index]=item;
@@ -486,6 +591,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     if (!commit(next)) return fail(photos.length?'Could not save these photos. This browser may be low on storage. Try fewer photos or remove an older photo.':'Changes could not be saved on this device.');
     if (kind==='projects'&&!remove&&statusFilter!=='all'&&fields.get('status')!==statusFilter) statusFilter='all';
     render();
+    if(kind==='use')anchor=usageProject?content.querySelector(`[data-crochet-id="${CSS.escape(usageProject)}"] [data-crochet-use="${CSS.escape(id)}"]`):content.querySelector(`[data-crochet-id="${CSS.escape(id)}"] [data-crochet-use]`);
     if(kind==='time')anchor=content.querySelector(`[data-crochet-id="${CSS.escape(id)}"] [data-crochet-time]`);
     if(kind==='pattern-change')anchor=content.querySelector(`[data-crochet-id="${CSS.escape(id)}"] [data-crochet-pattern]`);
     if(kind==='counter'||kind==='checkpoint'){
@@ -502,6 +608,9 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       event.target.closest('.crochet-yarn-need').querySelector('[name="yarnIds"]').checked=true;
     }
   });
+  dialog.addEventListener('change',event=>{
+    if(editor?.kind==='use'&&event.target.name==='projectId')dialog.querySelector('[data-yarn-measurement]').innerHTML=measurementFields(event.target.value,editor.id);
+  });
   root.addEventListener('click',event=>{
     const button=event.target.closest('button');
     if (!button) return;
@@ -510,7 +619,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     if (action.crochetView) { view=action.crochetView; render(); }
     if (button===add) openEditor(view==='projects'?'projects':'yarn',null,button);
     if (action.crochetEdit) openEditor(action.crochetEdit,id,button);
-    if ('crochetUse' in action) openEditor('use',id,button);
+    if ('crochetUse' in action) openEditor('use',action.crochetUse||id,button,undefined,action.crochetUse?id:'');
     if ('crochetTime' in action) openEditor('time',id,button);
     if ('crochetCounter' in action) openEditor('counter',id,button);
     if ('counterReset' in action) return openCounterReset(id,button);
@@ -528,14 +637,15 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     }
     if(action.counterStep){
       const row=button.closest('[data-counter-id]');
-      const {counter}=changeCounter(data,id,row.dataset.counterId,Number(action.counterStep));
+      const {project,counter}=changeCounter(data,id,row.dataset.counterId,Number(action.counterStep));
       if(!counter)return;
-      row.querySelector('output').textContent=number(counter.count);
+      row.querySelector('output').innerHTML=`${number(counter.count)}${counter.goal?` <small>/ ${number(counter.goal)}</small>`:''}`;
       if(counter.instruction)row.querySelector('[data-instruction-done]').hidden=counter.count<counter.instruction.row;
       row.querySelector('[data-counter-step="-1"]').disabled=counter.count===0;
       row.querySelector('[data-counter-step="1"]').disabled=counter.count>=100000;
       row.querySelector('[data-counter-reset]').disabled=counter.count===0;
       if(button.disabled)row.querySelector('[data-counter-step]:not(:disabled)')?.focus();
+      refreshProjectForecast(button.closest('[data-crochet-id]'),project);
     }
     if (action.rowStep) {
       const {project}=changeCounter(data,id,null,Number(action.rowStep));
@@ -549,6 +659,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       card.querySelector('[data-row-step="1"]').disabled=project.rows>=100000;
       card.querySelector('[data-counter-reset]').disabled=project.rows===0;
       if (button.disabled) card.querySelector('[data-row-step]:not(:disabled)')?.focus();
+      refreshProjectForecast(card,project);
     }
   });
   content.addEventListener('input',event=>{
