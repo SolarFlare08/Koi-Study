@@ -1,6 +1,7 @@
 export const releases = [
   {version:'6.2.20',date:'2026-12-02',title:'Read related releases together',changes:[
-    'Version History groups patches by release series and shows their notes together, newest first.'
+    'Version History groups patches by release series and shows their notes together, newest first.',
+    'Open a major release such as 6.x.x to read all of its series in one view.'
   ]},
   {version:'6.2.19',date:'2026-12-02',title:'A faster everyday workflow',changes:[
     'Calendar renders the blocks near the visible dates. Notes reuses existing cards and batches writes while you type.',
@@ -855,11 +856,13 @@ export const releases = [
 
 export const appVersion=releases[0].version;
 const releaseSeries=version=>version.split('.').slice(0,2).join('.');
+const majorVersion=version=>version.split('.')[0];
+const releaseCount=count=>`${count} ${count===1?'release':'releases'}`;
 
 export function installVersionHistory(dialog){
   const [latest]=releases;
   const currentSeries=releaseSeries(latest.version);
-  const majors=[...new Set(releases.map(release=>release.version.split('.')[0]))];
+  const majors=[...new Set(releases.map(release=>majorVersion(release.version)))];
   const formatDate=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'UTC'});
   const date=value=>value?`<time datetime="${value}">${formatDate.format(new Date(value))}</time>`:'';
   const items=changes=>`<ul>${changes.map(change=>`<li>${change}</li>`).join('')}</ul>`;
@@ -868,42 +871,50 @@ export function installVersionHistory(dialog){
     </div></div><button type="button" class="version-close" aria-label="Close version history">×</button></header>
     <div class="version-filters">
       <label><span class="sr-only">Search releases</span><input type="search" placeholder="Search releases" autofocus></label>
-      <label><span class="sr-only">Filter versions</span><select><option value="">All versions</option><option value="${currentSeries}">${currentSeries}.x only</option>${majors.map(major=>`<option value="${major}">${major}.x</option>`).join('')}</select></label>
+      <label><span class="sr-only">Filter versions</span><select><option value="">All versions</option><option value="${currentSeries}">${currentSeries}.x only</option>${majors.map(major=>`<option value="${major}">${major}.x.x</option>`).join('')}</select></label>
     </div>
     <div class="version-layout">
-      <div class="version-index"><div class="version-index-top"><p class="version-count" role="status"></p><button type="button" class="version-latest">Latest release</button></div><nav aria-label="Release series"></nav></div>
+      <div class="version-index"><div class="version-index-top"><p class="version-count" role="status"></p><button type="button" class="version-latest">Latest release</button></div><nav aria-label="Major releases and series"></nav></div>
       <article class="version-notes" aria-label="Release notes" tabindex="0"></article>
     </div>`;
   const search=dialog.querySelector('input'),filter=dialog.querySelector('select'),list=dialog.querySelector('nav');
   const notes=dialog.querySelector('.version-notes'),count=dialog.querySelector('.version-count');
-  let selected=currentSeries,groups=new Map();
+  let selected=currentSeries,groups=new Map(),majorGroups=new Map();
 
-  function show(series){
-    selected=series;
+  function patchList(entries,level=4){
+    return `<ol class="version-release-list">${entries.map(release=>`<li class="version-release" data-release="${release.version}">
+      <div class="version-release-meta"><span class="version-number">v${release.version}</span>${release===latest?'<span class="version-chip">Latest</span>':''}${date(release.date)}</div>
+      <h${level} class="version-release-title">${release.title}</h${level}>
+      ${release.changes.length?items(release.changes):''}
+      ${(release.history||[]).map(day=>`<section><h${level+1} class="version-release-day">${date(day.date)}</h${level+1}>${items(day.changes)}</section>`).join('')}
+    </li>`).join('')}</ol>`;
+  }
+  const buttonGroup=button=>button.dataset.series??button.dataset.major;
+  function show(group){
+    selected=group;
     for(const button of list.querySelectorAll('button')){
-      const current=button.dataset.series===series;
+      const current=buttonGroup(button)===group;
       button.tabIndex=current?0:-1;
       if(current)button.setAttribute('aria-current','true');
       else button.removeAttribute('aria-current');
     }
-    const entries=groups.get(series);
-    notes.innerHTML=entries?`<h3 class="version-series-heading">${series}.x <small>${entries.length} ${entries.length===1?'release':'releases'}</small></h3>
-      <ol class="version-release-list">${entries.map(release=>`<li class="version-release" data-release="${release.version}">
-        <div class="version-release-meta"><span class="version-number">v${release.version}</span>${release===latest?'<span class="version-chip">Latest</span>':''}${date(release.date)}</div>
-        <h4>${release.title}</h4>
-        ${release.changes.length?items(release.changes):''}
-        ${(release.history||[]).map(day=>`<section><h5>${date(day.date)}</h5>${items(day.changes)}</section>`).join('')}
-      </li>`).join('')}</ol>`:
+    const entries=groups.get(group),major=majorGroups.get(group);
+    const heading=(label,total)=>`<h3 class="version-series-heading">${label} <small>${releaseCount(total)}</small></h3>`;
+    notes.innerHTML=entries?heading(`${group}.x`,entries.length)+patchList(entries):major?
+      heading(`${group}.x.x`,major.total)+major.series.map(series=>`<section class="version-major-series" aria-label="${series}.x">
+        <h4>${series}.x <small>${releaseCount(groups.get(series).length)}</small></h4>${patchList(groups.get(series),5)}</section>`).join(''):
       '<div class="version-empty"><h3>No matching releases</h3><p>Try another search or version series.</p><button type="button">Clear filters</button></div>';
     notes.scrollTop=0;
   }
   function update(){
     const query=search.value.trim().toLowerCase();
     const terms=query.split(/\s+/),exactVersion=/^v?\d+\.\d+\.\d+$/.test(query)?query.replace(/^v/,''):'';
+    const exactMajor=/^v?(\d+)\.x(?:\.x)?$/.exec(query)?.[1];
     const matches=releases.filter(release=>{
       if(filter.value&&!release.version.startsWith(filter.value+'.'))return false;
       if(exactVersion)return release.version===exactVersion;
-      const content=[`v${release.version}`,`${releaseSeries(release.version)}.x`,release.title,release.date,...release.changes,
+      if(exactMajor)return majorVersion(release.version)===exactMajor;
+      const content=[`v${release.version}`,`${releaseSeries(release.version)}.x`,`${majorVersion(release.version)}.x.x`,release.title,release.date,...release.changes,
         ...(release.history||[]).flatMap(day=>[day.date,...day.changes])].join(' ').toLowerCase();
       return terms.every(term=>content.includes(term));
     });
@@ -913,11 +924,19 @@ export function installVersionHistory(dialog){
       if(!groups.has(series))groups.set(series,[]);
       groups.get(series).push(release);
     }
+    majorGroups=new Map();
+    for(const [series,entries] of groups){
+      const version=majorVersion(series),major=majorGroups.get(version)||{series:[],total:0};
+      major.series.push(series);major.total+=entries.length;majorGroups.set(version,major);
+    }
     count.textContent=`${groups.size} series · ${matches.length} ${matches.length===1?'release':'releases'}`;
-    list.innerHTML=[...groups].map(([series,entries])=>`<button type="button" data-series="${series}" aria-label="${series}.x, ${entries.length} ${entries.length===1?'release':'releases'}">
-      <span class="version-number">${series}.x</span><span class="version-series-count">${entries.length}</span></button>`).join('');
+    const navButton=(kind,id,label,total)=>`<button type="button" data-${kind}="${id}" aria-label="${label}, ${releaseCount(total)}">
+      <span class="version-number">${label}</span><span class="version-series-count">${total}</span></button>`;
+    list.innerHTML=[...majorGroups].map(([id,{series,total}])=>`<div class="version-major-group" role="group" aria-label="Version ${id}.x.x">
+      ${navButton('major',id,`${id}.x.x`,total)}<div class="version-series-links">${series.map(value=>navButton('series',value,`${value}.x`,groups.get(value).length)).join('')}</div></div>`).join('');
     list.scrollTop=0;list.scrollLeft=0;
-    show(groups.has(selected)?selected:groups.keys().next().value);
+    const requested=exactMajor||exactVersion&&releaseSeries(exactVersion)||selected;
+    show(groups.has(requested)||majorGroups.has(requested)?requested:groups.keys().next().value);
     list.querySelector('[aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   const copyStatus=dialog.querySelector('.version-copy-status'),buildNumber=dialog.querySelector('.version-build-number');
@@ -941,8 +960,8 @@ export function installVersionHistory(dialog){
     selected=currentSeries;search.value='';filter.value='';update();list.querySelector('[aria-current]')?.focus();
   };
   list.onclick=event=>{
-    const button=event.target.closest('[data-series]');
-    if(button)show(button.dataset.series);
+    const button=event.target.closest('[data-series],[data-major]');
+    if(button)show(buttonGroup(button));
   };
   list.addEventListener('keydown',event=>{
     const directions={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1};
@@ -951,14 +970,14 @@ export function installVersionHistory(dialog){
     if(index<0)return;
     event.preventDefault();
     const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,index+directions[event.key]));
-    show(buttons[next].dataset.series);buttons[next].focus();
+    show(buttonGroup(buttons[next]));buttons[next].focus();
   });
   notes.onclick=event=>{
     if(!event.target.closest('.version-empty button'))return;
     search.value='';filter.value='';update();search.focus();
   };
   search.addEventListener('input',update);
-  filter.addEventListener('change',update);
+  filter.addEventListener('change',()=>{if(filter.value)selected=filter.value;update();});
   update();
   return ()=>{if(!dialog.open)dialog.showModal();};
 }

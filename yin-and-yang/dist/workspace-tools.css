@@ -163,20 +163,26 @@
 .version-latest { padding:4px 5px; border-radius:5px; color:var(--surface-accent); font-size:11px; white-space:nowrap; }
 .version-latest:hover { text-decoration:underline; }
 .version-index button[aria-current] { border-color:var(--surface-accent); }
+.version-major-group + .version-major-group { margin-top:6px; padding-top:6px; border-top:1px solid var(--surface-line); }
+.version-major-group > button { background:var(--surface-paper); }
+.version-series-links { margin-inline-start:8px; padding-inline-start:4px; border-inline-start:1px solid var(--surface-line); }
 .version-number { color:var(--surface-accent); font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; }
 .version-series-count { color:var(--surface-muted); font-size:11px; font-variant-numeric:tabular-nums; }
 .version-notes { min-height:0; overflow:auto; padding:15px 22px 22px; scrollbar-width:thin; }
 .version-notes h3 { margin:0 0 6px; font:clamp(20px,3.4vw,27px)/1.15 Georgia,serif; }
 .version-series-heading small { margin-inline-start:6px; color:var(--surface-muted); font:12px Manrope,sans-serif; }
+.version-major-series { margin-top:12px; }
+.version-major-series > h4 { margin:0; padding:6px 8px; border-radius:6px; background:var(--surface-raised); font-size:13px; }
+.version-major-series > h4 small { margin-inline-start:4px; color:var(--surface-muted); font-weight:400; }
 .version-release-list { list-style:none; margin:0; padding:0; }
 .version-release { padding:10px 0; }
 .version-release + .version-release { border-top:1px solid var(--surface-line); }
 .version-release-meta { display:flex; align-items:center; gap:7px; color:var(--surface-muted); font-size:11px; }
 .version-release-meta time { margin-inline-start:auto; }
 .version-chip { padding:1px 5px; border:1px solid var(--surface-line); border-radius:5px; background:var(--surface-raised); color:var(--surface-accent); font-weight:650; }
-.version-release h4 { margin:3px 0 4px; font-size:15px; font-weight:700; }
+.version-release-title { margin:3px 0 4px; font-size:15px; font-weight:700; }
 .version-release section { margin-top:11px; }
-.version-release h5 { margin:0 0 4px; font-size:12px; }
+.version-release-day { margin:0 0 4px; font-size:12px; }
 .version-release ul { margin:0; padding-inline-start:16px; font-size:12.5px; line-height:1.42; }
 .version-release ul li + li { margin-top:2px; }
 .version-release ul li::marker { color:var(--surface-accent); }
@@ -191,9 +197,12 @@
   .version-index-top { padding-block-start:5px; }
   .version-index nav { display:flex; gap:4px; overflow-x:auto; padding-bottom:5px; }
   .version-index nav button { flex:0 0 auto; width:auto; }
+  .version-major-group,.version-series-links { display:flex; gap:3px; }
+  .version-major-group + .version-major-group { margin-top:0; padding-top:0; padding-inline-start:4px; border-top:0; border-inline-start:1px solid var(--surface-line); }
+  .version-series-links { margin-inline-start:0; padding-inline-start:0; border:0; }
   .version-notes { padding:9px 12px; }
   .version-release { padding:8px 0; }
-  .version-release h4 { font-size:14px; line-height:1.25; }
+  .version-release-title { font-size:14px; line-height:1.25; }
   .version-release ul { font-size:12px; line-height:1.36; }
 }
 #backup-preview { min-width: 0; margin: 0; padding: 8px 0 0; border: 0; }
