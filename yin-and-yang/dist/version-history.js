@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.2.20',date:'2026-12-02',title:'Read related releases together',changes:[
+    'Version History groups patches by release series and shows their notes together, newest first.'
+  ]},
   {version:'6.2.19',date:'2026-12-02',title:'A faster everyday workflow',changes:[
     'Calendar renders the blocks near the visible dates. Notes reuses existing cards and batches writes while you type.',
     'Switch workspaces and return to an unfinished task or event editor, Planner quick add, or the last note field you were using.'
@@ -851,12 +854,13 @@ export const releases = [
 ];
 
 export const appVersion=releases[0].version;
+const releaseSeries=version=>version.split('.').slice(0,2).join('.');
 
 export function installVersionHistory(dialog){
   const [latest]=releases;
-  const currentSeries=latest.version.split('.').slice(0,2).join('.');
-  const series=[...new Set(releases.map(release=>release.version.split('.')[0]))];
-  const formatDate=new Intl.DateTimeFormat(undefined,{dateStyle:'long',timeZone:'UTC'});
+  const currentSeries=releaseSeries(latest.version);
+  const majors=[...new Set(releases.map(release=>release.version.split('.')[0]))];
+  const formatDate=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'UTC'});
   const date=value=>value?`<time datetime="${value}">${formatDate.format(new Date(value))}</time>`:'';
   const items=changes=>`<ul>${changes.map(change=>`<li>${change}</li>`).join('')}</ul>`;
   dialog.innerHTML=`<header class="version-header"><div><h2 id="version-title">Version history</h2><div class="version-build">
@@ -864,42 +868,57 @@ export function installVersionHistory(dialog){
     </div></div><button type="button" class="version-close" aria-label="Close version history">×</button></header>
     <div class="version-filters">
       <label><span class="sr-only">Search releases</span><input type="search" placeholder="Search releases" autofocus></label>
-      <label><span class="sr-only">Version series</span><select><option value="">All versions</option><option value="${currentSeries}">Version ${currentSeries}.x</option>${series.map(major=>`<option value="${major}">Version ${major}.x</option>`).join('')}</select></label>
+      <label><span class="sr-only">Filter versions</span><select><option value="">All versions</option><option value="${currentSeries}">${currentSeries}.x only</option>${majors.map(major=>`<option value="${major}">${major}.x</option>`).join('')}</select></label>
     </div>
     <div class="version-layout">
-      <div class="version-index"><div class="version-index-top"><p class="version-count" role="status"></p><button type="button" class="version-latest">Latest release</button></div><nav aria-label="Releases"></nav></div>
+      <div class="version-index"><div class="version-index-top"><p class="version-count" role="status"></p><button type="button" class="version-latest">Latest release</button></div><nav aria-label="Release series"></nav></div>
       <article class="version-notes" aria-label="Release notes" tabindex="0"></article>
     </div>`;
   const search=dialog.querySelector('input'),filter=dialog.querySelector('select'),list=dialog.querySelector('nav');
   const notes=dialog.querySelector('.version-notes'),count=dialog.querySelector('.version-count');
-  let selected;
+  let selected=currentSeries,groups=new Map();
 
-  function show(release){
-    selected=release;
+  function show(series){
+    selected=series;
     for(const button of list.querySelectorAll('button')){
-      if(button.dataset.release===release?.version)button.setAttribute('aria-current','true');
+      const current=button.dataset.series===series;
+      button.tabIndex=current?0:-1;
+      if(current)button.setAttribute('aria-current','true');
       else button.removeAttribute('aria-current');
     }
-    notes.innerHTML=release?`<div class="version-hero"><div><span class="version-chip">${release===latest?'Latest · ':''}v${release.version}</span>${date(release.date)}</div>
-      <h3>${release.title}</h3></div>
-      ${release.changes.length?`<section><h4>What changed</h4>${items(release.changes)}</section>`:''}
-      ${(release.history||[]).map(day=>`<section><h4>${date(day.date)}</h4>${items(day.changes)}</section>`).join('')}`:
+    const entries=groups.get(series);
+    notes.innerHTML=entries?`<h3 class="version-series-heading">${series}.x <small>${entries.length} ${entries.length===1?'release':'releases'}</small></h3>
+      <ol class="version-release-list">${entries.map(release=>`<li class="version-release" data-release="${release.version}">
+        <div class="version-release-meta"><span class="version-number">v${release.version}</span>${release===latest?'<span class="version-chip">Latest</span>':''}${date(release.date)}</div>
+        <h4>${release.title}</h4>
+        ${release.changes.length?items(release.changes):''}
+        ${(release.history||[]).map(day=>`<section><h5>${date(day.date)}</h5>${items(day.changes)}</section>`).join('')}
+      </li>`).join('')}</ol>`:
       '<div class="version-empty"><h3>No matching releases</h3><p>Try another search or version series.</p><button type="button">Clear filters</button></div>';
     notes.scrollTop=0;
   }
   function update(){
-    const terms=search.value.trim().toLowerCase().split(/\s+/);
+    const query=search.value.trim().toLowerCase();
+    const terms=query.split(/\s+/),exactVersion=/^v?\d+\.\d+\.\d+$/.test(query)?query.replace(/^v/,''):'';
     const matches=releases.filter(release=>{
       if(filter.value&&!release.version.startsWith(filter.value+'.'))return false;
-      const content=[`v${release.version}`,release.title,release.date,...release.changes,
+      if(exactVersion)return release.version===exactVersion;
+      const content=[`v${release.version}`,`${releaseSeries(release.version)}.x`,release.title,release.date,...release.changes,
         ...(release.history||[]).flatMap(day=>[day.date,...day.changes])].join(' ').toLowerCase();
       return terms.every(term=>content.includes(term));
     });
-    count.textContent=`${matches.length} ${matches.length===1?'release':'releases'}`;
-    list.innerHTML=matches.map(release=>`<button type="button" data-release="${release.version}">
-      <span class="version-number">v${release.version}</span><span>${release.title}</span></button>`).join('');
-    list.scrollTop=0;
-    show(matches.includes(selected)?selected:matches[0]);
+    groups=new Map();
+    for(const release of matches){
+      const series=releaseSeries(release.version);
+      if(!groups.has(series))groups.set(series,[]);
+      groups.get(series).push(release);
+    }
+    count.textContent=`${groups.size} series · ${matches.length} ${matches.length===1?'release':'releases'}`;
+    list.innerHTML=[...groups].map(([series,entries])=>`<button type="button" data-series="${series}" aria-label="${series}.x, ${entries.length} ${entries.length===1?'release':'releases'}">
+      <span class="version-number">${series}.x</span><span class="version-series-count">${entries.length}</span></button>`).join('');
+    list.scrollTop=0;list.scrollLeft=0;
+    show(groups.has(selected)?selected:groups.keys().next().value);
+    list.querySelector('[aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   const copyStatus=dialog.querySelector('.version-copy-status'),buildNumber=dialog.querySelector('.version-build-number');
   let copyStatusTimer;
@@ -919,12 +938,21 @@ export function installVersionHistory(dialog){
   };
   dialog.querySelector('.version-close').onclick=()=>dialog.close();
   dialog.querySelector('.version-latest').onclick=()=>{
-    selected=latest;search.value='';filter.value='';update();list.querySelector('[aria-current]')?.focus();
+    selected=currentSeries;search.value='';filter.value='';update();list.querySelector('[aria-current]')?.focus();
   };
   list.onclick=event=>{
-    const button=event.target.closest('[data-release]');
-    if(button)show(releases.find(release=>release.version===button.dataset.release));
+    const button=event.target.closest('[data-series]');
+    if(button)show(button.dataset.series);
   };
+  list.addEventListener('keydown',event=>{
+    const directions={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1};
+    if(!(event.key in directions)&&!['Home','End'].includes(event.key))return;
+    const buttons=[...list.querySelectorAll('button')],index=buttons.indexOf(event.target);
+    if(index<0)return;
+    event.preventDefault();
+    const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,index+directions[event.key]));
+    show(buttons[next].dataset.series);buttons[next].focus();
+  });
   notes.onclick=event=>{
     if(!event.target.closest('.version-empty button'))return;
     search.value='';filter.value='';update();search.focus();

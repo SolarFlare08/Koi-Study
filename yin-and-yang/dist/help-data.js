@@ -149,11 +149,12 @@ export const helpTopics = [
   },
   {
     id:'versions', group:'Start here', title:'See version history',
-    summary:'Browse the current release and past updates.',
+    summary:'Read multiple patch updates together by release series.',
     steps:['Open Help → `Version history`, or search for Version history with `Ctrl+K`.',
       'Choose `Copy version number` next to the heading to copy the current app version, even while browsing an older release.',
       'If clipboard access is blocked, Version History selects the number for you. Press Ctrl+C (Command+C on Mac) to copy it.',
-      'Search by version number or feature, or filter by version series. Select a release to read its notes. Choose Latest release to clear the filters and return to the newest entry. Version 1.0.0 groups earlier updates by date.'],
+      'Select a series such as `6.2.x` to read its patch updates together, newest first. Use arrow keys in the series list to switch groups. Search by feature or exact version number, or narrow the list with the version filter.',
+      'Choose `Latest release` to clear the filters and return to the current series. Version 1.0.0 keeps its notes grouped by date.'],
     tip:'Patch versions cover fixes and documentation, minor versions add compatible features, and major versions mark intentionally incompatible changes.',
     action:'versions', actionLabel:'Open version history', related:['workspaces','backup']
   },
