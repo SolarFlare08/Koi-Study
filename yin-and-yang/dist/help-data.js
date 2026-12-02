@@ -502,8 +502,13 @@ export const helpTopics = [
       'Use Inbox for ungrouped tasks, Today for due work and overdue tasks, and Upcoming to browse dates.',
       'Use Display to switch supported views between list, board, week calendar, three-day calendar, and month. Project settings let you edit, favorite, or archive a project.'],
     tip:'Archived projects are kept, but their tasks are left out of the Garden’s active focus queue.',
-    action:'planner', actionLabel:'Open Planner', related:['project-decisions','project-resume','filters','csv-import','calendar']
+    action:'planner', actionLabel:'Open Planner', related:['milestone-dependencies','project-decisions','project-resume','filters','csv-import','calendar']
   },
+  {id:'milestone-dependencies',group:'Tasks & projects',title:'See what’s holding up a milestone',summary:'Follow prerequisite chains and find the next task you can work on.',steps:[
+    'Select a project in Planner and open its next milestone in Project Overview. To inspect another one, choose Milestones and select its name.',
+    'Next task favors ready work that clears the last prerequisite for other tasks. Work in dependency order shows each task’s blockers and which tasks are waiting, snoozed, or scheduled for later. Select a task name to open its editor.',
+    'Estimated work left counts each unfinished task once, including shared prerequisites and work in other projects. Completed focus time is subtracted from estimates. The longest estimated chain shows the known time in one sequence, with missing estimates called out separately.'
+  ],action:'planner',actionLabel:'Open Planner',related:['projects','project-resume']},
   {
     id:'project-decisions', group:'Tasks & projects', title:'Keep a project decision log',
     summary:'Record what you decided, why, and what work it affects.',
@@ -525,7 +530,7 @@ export const helpTopics = [
     id:'project-resume', group:'Tasks & projects', title:'Resume work on a project',
     summary:'See project context in Planner and bring your next task to Garden.',
     steps:['Select a project in Planner. Its overview shows the next milestone, upcoming blocks, linked sticky notes, and recent focus sessions.',
-      'Check estimated work left beside the milestone. Garden subtracts completed focus time from estimates for unfinished linked tasks and lists how many of those tasks still need an estimate.',
+      'Check estimated linked work left beside the milestone. Open the milestone to include its prerequisites and see which task unlocks the next piece of work.',
       'Choose `Resume project` to select the project’s first ready task in the Garden focus queue. Finish or reset any current focus session first.',
       'Read the task’s description and saved next step. Use linked notes for context or choose `Back to timer` when you are ready. The project name by the timer reopens this panel.'],
     action:'planner', actionLabel:'Open Planner', related:['projects','linked-notes','focus-queue','project-session-timeline']

@@ -57,6 +57,47 @@ test('course skies connect earned exams in date order and keep legacy and standa
 });
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from '../dist/day-recap.js';
 import {remainingProjectWork} from '../dist/project-planning.js';
+import {milestoneDependencies} from '../dist/milestone-dependencies.js';
+
+test('milestone work follows cross-project prerequisites and counts shared work once',()=>{
+  const task=(id,estimate,prerequisiteIds=[],extra={})=>({id,estimate,prerequisiteIds,...extra});
+  const tasks=[
+    task('submit',40,['draft','check']),
+    task('draft',45,['data']),
+    task('check',null,['data']),
+    task('data',30,['finished'],{projectId:'other'}),
+    task('finished',90,[],{done:true})
+  ];
+  const history=[{taskId:'data',focusMs:10*60000,mode:'focus',outcome:'completed'}];
+  const milestone={taskIds:['submit','draft']};
+  const plan=milestoneDependencies(milestone,tasks,[],history);
+  assert.deepEqual(plan.rows.map(node=>node.task.id),['data','draft','check','submit']);
+  assert.deepEqual([plan.minutes,plan.unestimated,plan.chainMinutes],[105,1,105]);
+  assert.deepEqual(plan.chain.map(node=>node.task.id),['data','draft','submit']);
+  assert.equal(plan.next.task.id,'data');
+  assert.deepEqual(plan.next.unlocks.map(task=>task.id),['draft','check']);
+  tasks[3].done=true;
+  assert.equal(milestoneDependencies(milestone,tasks,[],history).next.task.id,'draft');
+});
+
+test('milestone work reports blocked, missing, and cyclic items while keeping other work available',()=>{
+  const tasks=[
+    {id:'root',estimate:30,prerequisiteIds:['loop']},
+    {id:'loop',estimate:20,prerequisiteIds:['root']},
+    {id:'waiting',waitingFor:{subject:'Feedback'}},
+    {id:'snoozed',snoozedUntil:'2026-12-02'},
+    {id:'archived',projectId:'old'},
+    {id:'ready'}
+  ];
+  const milestone={taskIds:['root','waiting','snoozed','archived','ready','removed']};
+  const plan=milestoneDependencies(milestone,tasks,[{id:'old',archived:true}],[],new Date(2026,11,1,10));
+  assert.equal(plan.missing,1);
+  assert.equal(plan.next.task.id,'ready');
+  assert.deepEqual(plan.rows.filter(node=>node.unresolved).map(node=>node.task.id),['root','loop']);
+  assert.deepEqual(plan.rows.filter(node=>node.hold).map(node=>node.hold.kind),['waiting','snoozed']);
+  assert.equal(plan.rows.find(node=>node.task.id==='archived').archived,true);
+  assert.equal(plan.chain.length,0);
+});
 import {borrowedReturnStatus,reviewChapter,ratingTier} from '../dist/reading-progress.js';
 import {needsRetry} from '../dist/mistake-notebook.js';
 import {bundleProgress,loadTaskBundles} from '../dist/task-bundles.js';

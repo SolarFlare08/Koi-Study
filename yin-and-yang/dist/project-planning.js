@@ -51,17 +51,27 @@ export function milestoneProgress(milestone,tasksById){
   return {milestone,tasks,done,complete:tasks.length>0&&done===tasks.length};
 }
 
-export function remainingProjectWork(items,history){
+export function projectFocusTime(history){
   const focus=new Map();
   for(const session of history){
     if(session.mode!=='focus'||session.outcome!=='completed')continue;
     focus.set(session.taskId,(focus.get(session.taskId)||0)+session.focusMs);
   }
+  return focus;
+}
+
+export function remainingTaskWork(task,focus){
+  return task.estimate?Math.max(0,task.estimate-(focus.get(task.id)||0)/60000):null;
+}
+
+export function remainingProjectWork(items,history){
+  const focus=projectFocusTime(history);
   let minutes=0, unestimated=0;
   for(const {task,done} of items){
     if(done||!task)continue;
-    if(!task.estimate){unestimated++;continue;}
-    minutes+=Math.max(0,task.estimate-(focus.get(task.id)||0)/60000);
+    const remaining=remainingTaskWork(task,focus);
+    if(remaining===null)unestimated++;
+    else minutes+=remaining;
   }
   return {minutes:Math.ceil(minutes),unestimated};
 }

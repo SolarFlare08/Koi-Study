@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.4',date:'2026-12-01',title:'See what’s holding up a milestone',changes:[
+    'Open a milestone in Planner to follow prerequisite chains, including dependencies in other projects.',
+    'See the next ready task, what it unlocks, and estimates for the longest chain and all remaining work.'
+  ]},
   {version:'6.2.3',date:'2026-12-01',title:'Adjust today’s workload to your capacity',changes:[
     'Choose Light, Normal, or Full in the Garden brief or Planner Workload. Garden uses the remaining focus budget to suggest what fits.',
     'Workload identifies what can wait and protects near deadlines, their prerequisites, and upcoming bookings. The capacity choice resets each day.'

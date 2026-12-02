@@ -433,6 +433,24 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .milestone-list section { padding: 9px 0; border-top: 1px solid var(--planner-line); }
 .milestone-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .milestone-row h4 { margin: 0; overflow-wrap: anywhere; }
+.milestone-row h4 button, .milestone-dependency-list button, .milestone-dependency-summary button { padding: 0; color: var(--planner-accent); font-weight: 750; text-align: left; overflow-wrap: anywhere; }
+.milestone-row h4 button:hover, .milestone-dependency-list button:hover, .milestone-dependency-summary button:hover { text-decoration: underline; }
+#planner-dialog[data-view="milestone-detail"] { width: min(600px,calc(100% - 28px)); }
+#planner-dialog[data-view="milestone-detail"] header p { margin: 0 0 3px; }
+#planner-dialog[data-view="milestone-detail"] h4 { margin: 0 0 5px; font-size: .8rem; }
+.milestone-dependency-summary { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit,minmax(min(100%,195px),1fr)); }
+.milestone-dependency-summary section, .milestone-dependency-chain { min-width: 0; padding: 10px 12px; border: 1px solid var(--planner-line); border-radius: 8px; background: var(--planner-sidebar); }
+.milestone-dependency-chain { margin-top: 8px; overflow-wrap: anywhere; }
+.milestone-dependency-chain p, .milestone-dependency-summary p { margin: 5px 0 0; }
+#planner-dialog[data-view="milestone-detail"] .milestone-dependency-summary ~ h4 { margin-top: 14px; }
+#planner-dialog .milestone-dependency-warning { color: var(--surface-danger); }
+.milestone-dependency-list { margin: 8px 0 0; padding: 0; list-style: none; counter-reset: milestone-work; }
+.milestone-dependency-list li { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 3px 8px; padding: 8px 0; border-top: 1px solid var(--planner-line); counter-increment: milestone-work; }
+.milestone-dependency-list li::before { content: counter(milestone-work); color: var(--planner-muted); font-size: 11px; }
+.milestone-dependency-list li :is(small,span) { color: var(--planner-muted); font-size: 11px; }
+.milestone-dependency-list li small { display: block; }
+.milestone-dependency-list p { grid-column: 2 / -1; margin: 0; overflow-wrap: anywhere; }
+.milestone-dependency-list [data-milestone-task] { display: block; max-width: 100%; }
 .milestone-list p { margin: 4px 0; }
 .milestone-list ul { margin: 4px 0; padding-left: 18px; }
 .milestone-list li button { text-align: left; text-decoration: underline; }

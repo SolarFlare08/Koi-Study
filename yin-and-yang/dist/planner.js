@@ -10,6 +10,7 @@ import {preserveTaskCheckFocus} from './task-list-focus.js';
 import {importTodoistProject,matchesPlannerQuery,nextTaskDate,overdueTaskDate as overdueDate,quickTask} from './planner-data.js';
 import {activityLabels,estimateAccuracy,estimateCsv,estimateReportDays,estimateSummary,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics,suggestTaskEstimate} from './planner-report.js';
 import {milestoneProgress,projectDecision,projectMilestone,remainingProjectWork} from './project-planning.js';
+import {milestoneDependencies} from './milestone-dependencies.js';
 import {exportCalendar} from './calendar-export.js';
 import {cleanCaptureContext} from './capture.js';
 import {projectHealth} from './scheduling.js';
@@ -642,7 +643,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     const remaining=remainingProjectWork(next?.tasks||[],state().history);
     const hours=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
     const effort=remaining.minutes<60?`${remaining.minutes} min`:`${hours.format(remaining.minutes/60)} h`;
-    const effortLabel=next?.tasks.some(item=>!item.done&&item.task?.estimate)?`${effort} estimated work left`:'No remaining work estimated';
+    const effortLabel=next?.tasks.some(item=>!item.done&&item.task?.estimate)?`${effort} estimated linked work left`:'No remaining linked work estimated';
     const blocks=upcomingProjectBlocks(project.id,now);
     const sessions=projectSessionTimeline(state().history,project.id,state().tasks);
     const notes=linkedNotes(project.id);
@@ -657,7 +658,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
       ${reward?'<span class="garden-growth-status" id="project-growth-status" tabindex="-1">Finished · Tree planted</span>':!project.archived?
         '<button type="button" class="garden-growth-action" data-finish-project>Mark project finished</button>':''}</div></section>
       <div class="project-overview-sections">
-        <section><h3>Next milestone</h3>${next?`<button type="button" class="project-context-item" data-manage="milestones"><strong>${escape(next.milestone.name)}</strong>
+        <section><h3>Next milestone</h3>${next?`<button type="button" class="project-context-item" data-manage="milestone-detail" data-value="${escape(next.milestone.id)}" aria-haspopup="dialog"><strong>${escape(next.milestone.name)}</strong>
           <span>${plainDate(next.milestone.date)} · ${next.done}/${next.tasks.length} tasks complete</span>
           ${next.tasks.length?`<progress class="milestone-overview-progress" value="${next.done}" max="${next.tasks.length}" aria-label="Linked tasks completed"></progress>`:''}
           <span><b>${effortLabel}</b>${remaining.unestimated?` · ${remaining.unestimated} without an estimate`:''}</span></button>`:
@@ -831,7 +832,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
         const {milestone,tasks,done,complete}=item;
         const remaining=tasks.filter(link=>!link.done);
         const status=complete?'Complete':milestone.date<dayKey()?'Overdue':item===next?'Up next':'Upcoming';
-        return `<section><div class="milestone-row"><h4>${escape(milestone.name)}</h4>
+        return `<section><div class="milestone-row"><h4><button type="button" data-manage="milestone-detail" data-value="${escape(milestone.id)}">${escape(milestone.name)}</button></h4>
           <button type="button" data-manage="milestone" data-value="${escape(milestone.id)}" aria-label="Edit ${escape(milestone.name)}">Edit</button></div>
           <p>${plainDate(milestone.date)} · ${status} · ${done}/${tasks.length} tasks complete</p>
           ${remaining.length?`<ul>${remaining.map(({task})=>{
@@ -843,8 +844,44 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
       <footer><button class="planner-primary" type="button" data-manage="milestone">Add milestone</button></footer>`;
   }
 
+  function milestoneDetail(milestone,projectId){
+    const {tasks,projects,history}=state();
+    const {progress,missing,rows,minutes,unestimated,next,chain,chainMinutes}=milestoneDependencies(milestone,tasks,projects,history);
+    const projectNames=new Map(projects.map(project=>[project.id,project.name]));
+    const time=minutes=>minutes<60?`${minutes} min`:`${Math.floor(minutes/60)} h${minutes%60?` ${minutes%60} min`:''}`;
+    const taskButton=task=>`<button type="button" data-milestone-task="${escape(task.id)}">${escape(task.text)}</button>`;
+    const labels=tasks=>escape(tasks.map(task=>task.text).join(', '));
+    const chainUnknown=chain.filter(node=>node.minutes===null).length;
+    return `<header><div><p>Milestone</p><h3 id="planner-dialog-title" tabindex="-1">${escape(milestone.name)}</h3></div>
+      <button type="button" data-dialog-close aria-label="Close milestone">×</button></header>
+      <p>Target ${plainDate(milestone.date)} · ${progress.done}/${progress.tasks.length} linked tasks complete</p>
+      ${missing?`<p class="milestone-dependency-warning">${missing} linked ${missing===1?'task is':'tasks are'} missing. Edit the milestone to review its links.</p>`:''}
+      ${rows.some(node=>node.unresolved)?'<p class="milestone-dependency-warning">Some tasks are blocked by a dependency loop. Open those tasks to review their prerequisites.</p>':''}
+      ${rows.length?`<div class="milestone-dependency-summary"><section>
+        <h4>Next task</h4>
+        ${next?`${taskButton(next.task)}<p>${next.unlocks.length?`Clears the last prerequisite for ${labels(next.unlocks)}.`:'Ready to advance this milestone.'}</p>`:'<p>No task is ready today. Check the blockers below.</p>'}
+      </section><section><h4>Estimated work left</h4><strong>${unestimated===rows.length?'No estimates':time(minutes)}</strong>
+        <p>${rows.length} unfinished ${rows.length===1?'task':'tasks'}${unestimated?` · ${unestimated} without estimates`:''}</p>
+      </section></div>
+      ${chain.length>1?`<section class="milestone-dependency-chain"><h4>Longest estimated chain</h4>
+        <p>${chain.map(node=>escape(node.task.text)).join(' → ')} · ${chainUnknown===chain.length?'No estimates':time(chainMinutes)}${chainUnknown&&chainUnknown<chain.length?` + ${chainUnknown} unestimated`:''}</p></section>`:''}
+      <h4>Work in dependency order</h4><ol class="milestone-dependency-list">${rows.map(node=>{
+        const {task,linked,ready,hold,archived,unresolved,prerequisites,minutes}=node;
+        const status=unresolved?'Blocked by dependency loop':archived?'Archived project':hold?.kind==='waiting'?`Waiting for ${hold.subject||'a response'}`:
+          hold?.kind==='snoozed'?`Snoozed until ${plainDate(hold.day)}`:prerequisites.length?'Blocked':ready?'Ready':'Scheduled for later';
+        const source=task.projectId!==projectId?projectNames.get(task.projectId):'';
+        const detail=[status,linked?'Linked task':'Prerequisite',source].filter(Boolean).join(' · ');
+        return `<li><div>${taskButton(task)}<small>${escape(detail)}</small></div>
+          <span>${minutes===null?'No estimate':minutes===0?'Estimate used':time(Math.ceil(minutes))}</span>
+          ${prerequisites.length?`<p>Waiting on ${labels(prerequisites)}</p>`:''}</li>`;
+      }).join('')}</ol>`:`<p>${progress.complete?'All linked tasks are complete.':missing?'No unfinished linked tasks are available.':'Link tasks to see what needs to happen first.'}</p>`}
+      <footer><button type="button" data-manage="milestones">All milestones</button>
+        <button type="button" class="planner-primary" data-manage="milestone" data-value="${escape(milestone.id)}">Edit milestone</button></footer>`;
+  }
+
   function showDialog(type,id,anchor) {
     dialogAnchor=anchor;
+    dialog.dataset.view=type;
     const project=state().projects.find(item=>item.id===id), filter=state().plannerFilters.find(item=>item.id===id);
     const currentProject=state().projects.find(item=>item.id===selection);
     let title, fields, extra='';
@@ -878,6 +915,14 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
           `<label class="planner-check-label"><input type="checkbox" name="task" value="${escape(task.id)}" ${item?.taskIds.includes(task.id)?'checked':''}> ${escape(task.text)}</label>`).join('')||'<p>No tasks in this project yet.</p>'}</fieldset>
         <p role="alert" id="decision-error" hidden></p>`;
       extra='<button type="button" data-manage="decisions">Back to decision log</button>';
+    } else if(type==='milestone-detail'){
+      const milestone=currentProject?.milestones?.find(item=>item.id===id);
+      if(!milestone)return;
+      dialog.innerHTML=milestoneDetail(milestone,currentProject.id);
+      dialog.setAttribute('aria-labelledby','planner-dialog-title');
+      if(!dialog.open)dialog.showModal();
+      dialog.querySelector('h3').focus();
+      return;
     } else if(type==='milestones'){
       if(!currentProject)return;
       dialog.innerHTML=milestoneList(currentProject);
@@ -1245,8 +1290,9 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
       quick=null; render(); return editTask(null,$('#planner-heading'),defaults);
     }
     if(data.milestoneTask){
+      const anchor=dialogAnchor?.isConnected?dialogAnchor:$('#planner-heading');
       dialogAnchor=null;dialog.close();
-      return editTask(data.milestoneTask,$('#planner-heading'));
+      return editTask(data.milestoneTask,anchor);
     }
     if (data.manage) return showDialog(data.manage,data.value||'',dialog.contains(button)?dialogAnchor:button);
     if ('dialogClose' in data) return dialog.close();
