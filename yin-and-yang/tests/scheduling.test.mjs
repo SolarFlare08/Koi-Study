@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {applyCalendarReplan,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime} from '../dist/calendar.js';
-import {agendaConflicts,agendaGaps,compareStudyWeeks,draftStudyWeek,examStudyBlocks,nextGapForBlock,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {agendaConflicts,agendaGaps,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
@@ -250,6 +250,24 @@ test('deadline planning can use multiple gaps on a day and skips elapsed time',(
     {date:'2026-11-11',start:1210,minutes:50}
   ]);
   assert.equal(plan.unplaced,0);
+});
+
+test('deadline forecast credits logged work and compares booked, split, and earlier options',()=>{
+  const task={id:'paper',text:'Paper',estimate:100,deadline:'2026-11-11',done:false,blocks:[
+    {id:'late1',date:'2026-11-12',time:'09:00',minutes:30},
+    {id:'late2',date:'2026-11-12',time:'10:00',minutes:90}
+  ]};
+  const events=[event('Class',date(11,18,30),date(11,19)),event('Dinner',date(11,19,30),date(11,20,30))];
+  const history=[{id:'focus',taskId:task.id,mode:'focus',outcome:'skipped',finishedAt:+date(11,17),focusMs:30*60_000}];
+  const forecast=forecastDeadline(task,[task],events,history,date(11,18),21*60,240,{pace:1.2});
+  assert.deepEqual([forecast.adjusted,forecast.logged,forecast.remaining],[120,30,90]);
+  assert.equal(forecast.booked.beforeDeadline,0);
+  assert.deepEqual(forecast.booked.finish,{day:'2026-11-12',minute:11*60});
+  assert.equal(forecast.standard.beforeDeadline,0);
+  assert.equal(forecast.split.beforeDeadline,90);
+  assert.deepEqual(forecast.split.finish,{day:'2026-11-11',minute:21*60});
+  assert.deepEqual(forecast.move,{from:{day:'2026-11-12',minute:9*60},to:{day:'2026-11-11',minute:18*60},gained:30});
+  assert.equal(task.blocks[0].date,'2026-11-12');
 });
 
 test('a recurring deadline plan credits bookings for the chosen occurrence only',()=>{

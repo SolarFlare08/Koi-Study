@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {importTodoistProject,matchesPlannerQuery,nextTaskDate,quickTask} from '../dist/planner-data.js';
 import {calendarBlocks} from '../dist/calendar.js';
 import {completeTask,freshState,loadState,recordTaskCompletion,settle,skipPhase,startPause,taskStatus} from '../dist/state.js';
-import {estimateAccuracy,estimateReportDays,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics} from '../dist/planner-report.js';
+import {deadlinePace,estimateAccuracy,estimateReportDays,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics} from '../dist/planner-report.js';
 import {blockingScheduleUndo,captureTaskChange,restoreActiveTask,restoreDeletedTask} from '../dist/task-undo.js';
 import {markWaitingTaskReady,waitingForRecord} from '../dist/task-readiness.js';
 
@@ -127,6 +127,8 @@ test('estimate accuracy assigns completed focus to separate occurrences and flag
     differenceMs:-5*60000,averageDifferenceMs:-5*60000});
   assert.match(courseEstimateCsv([course],()=> 'Calculus'),/"Calculus","1","20","15","-5","-5"/);
   assert.deepEqual(estimateReportDays(state,{project:'study',period:'1'},new Date(2026,10,10)),['2026-11-10']);
+  assert.deepEqual(deadlinePace(state,{projectId:'study'},new Date(2026,10,10,14)),{factor:1.5,count:3,scope:'project'});
+  assert.deepEqual(deadlinePace(state,{projectId:'study'},new Date(2026,11,12)),{factor:1,count:0,scope:null});
 });
 
 test('report CSV filenames use inclusive dates or the actual span of all dated rows',()=>{

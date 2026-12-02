@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.2',date:'2026-12-01',title:'Forecast whether work will finish by its deadline',changes:[
+    'Plan to deadline projects a finish based on recent estimate accuracy, logged work, and calendar bookings.',
+    'See why an assignment is at risk and how many minutes splitting work or moving a late booking could recover before the deadline.'
+  ]},
   {version:'6.2.1',date:'2026-12-01',title:'Recover the rest of the day after lost time',changes:[
     'Enter how many minutes you lost to draft moves for unfinished blocks from that part of today.',
     'Review the full draft, keep the moves you want, and apply them together around commitments, buffers, and your cutoff.'

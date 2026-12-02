@@ -213,6 +213,15 @@
 .schedule-preview li { display: flex; flex-wrap: wrap; gap: 2px 6px; justify-content: space-between; overflow-wrap: anywhere; }
 .schedule-preview small { color: var(--surface-muted); font-size: 10px; }
 .deadline-plan-details { color: var(--surface-muted); }
+.deadline-forecast { margin-top: 12px; padding: 12px; border: 1px solid var(--surface-line); border-radius: 9px; background: var(--surface-raised); }
+.deadline-forecast h3 { margin: 0 0 5px; font-size: 13px; }
+.deadline-forecast > strong { font-size: 15px; }
+.deadline-forecast [data-deadline-risk] { color: var(--surface-danger); }
+.panel .deadline-forecast p { margin: 4px 0 0; line-height: 1.5; }
+.deadline-forecast dl { margin: 8px 0; font-size: 12px; }
+.deadline-forecast dl div { padding: 6px 0; border-top: 1px solid var(--surface-line); }
+.deadline-forecast dt { font-weight: 700; }
+.deadline-forecast dd { margin: 2px 0 0; }
 #deadline-plan-status { margin-block: 10px; }
 #deadline-plan-status[data-shortfall] { color: var(--surface-danger); }
 .deadline-plan-slots { max-height: min(32dvh,290px); overflow: auto; scrollbar-width: thin; }

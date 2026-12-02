@@ -406,6 +406,79 @@ export function remainingDeadlineEstimate(task,history,now=new Date()){
   return Math.max(0,task.estimate-deadlineWork(task,history,now,first,deadline).recorded);
 }
 
+export function forecastDeadline(task,tasks,events,history,now,cutoff,dailyCapacity,
+  {availability=[],cooldown=0,pace=1,occurrence=null}={}){
+  const adjusted=Math.ceil(task.estimate*pace);
+  const logged=Math.floor(taskTimeBudget(task,history,now,occurrence).loggedMs/minuteMs);
+  const remaining=Math.max(0,adjusted-logged),today=dayKey(now);
+  const result=()=>({left:remaining,beforeDeadline:0,finish:null});
+  const booked=result(),standard=result(),split=result(),openBefore=[];
+  let move=null;
+  if(!remaining)return {adjusted,logged,remaining,booked,standard,split,move};
+  const deadline=new Date(task.deadline+'T00:00:00');
+  const through=new Date(Math.min(+shiftDay(now,365),Math.max(+shiftDay(now,60),+shiftDay(deadline,30))));
+
+  function allocate(plan,day,ranges,minimum,capacity){
+    for(const range of ranges){
+      let start=range.start;
+      while(plan.left&&start<range.end){
+        const target=range.booked?plan.left:Math.min(focusBlockMinutes,plan.left);
+        const length=range.booked?Math.min(target,range.end-start):Math.min(target,range.end-start,capacity);
+        if(!length||!range.booked&&length<Math.min(target,minimum))break;
+        plan.left-=length;
+        if(day<=task.deadline)plan.beforeDeadline+=length;
+        if(!plan.left)plan.finish={day,minute:start+length};
+        if(range.booked)break;
+        capacity-=length;
+        start+=length+cooldown;
+      }
+    }
+  }
+
+  for(let date=shiftDay(now,0);date<=through;date=shiftDay(date,1)){
+    const day=dayKey(date);
+    if(day<task.snoozedUntil||allDayEvents(events,date).length)continue;
+    const currentMinute=day===today?Math.ceil(minuteOfDay(now)):0;
+    const from=Math.max(workdayStart,currentMinute);
+    const schedule=commitments(tasks,[],date);
+    const own=schedule.filter(block=>block.task.id===task.id&&(!occurrence||(block.taskDay||block.occurrence)===occurrence));
+    const hard=[...schedule.filter(block=>!own.includes(block)),...planningEventRanges(events,date),...unavailableRanges(availability,date)]
+      .sort((a,b)=>a.start-b.start);
+    let previousEnd=currentMinute;
+    const bookings=own.flatMap(block=>freeRanges(hard,Math.max(previousEnd,block.start),block.end).map(range=>{
+      previousEnd=range.end;
+      return {...range,booked:true};
+    }));
+    const study=studyDay(tasks,events,availability,date,from,cutoff,dailyCapacity,cooldown);
+    const ranges=[...bookings,...study.ranges].sort((a,b)=>a.start-b.start);
+    allocate(booked,day,bookings,0,0);
+    allocate(standard,day,ranges,focusBlockMinutes,study.remaining);
+    allocate(split,day,ranges,15,study.remaining);
+    if(day<=task.deadline&&study.remaining){
+      for(const gap of study.ranges){
+        openBefore.push({day,...gap,capacity:study.remaining});
+      }
+    }else if(day>task.deadline&&!move&&booked.beforeDeadline<remaining){
+      for(const block of own){
+        const slot=calendarTaskBlock(task,block.blockId,block.occurrence);
+        if(!slot||block.continues||slot.minutes!==block.end-block.start||slot.flexibility?.mode==='fixed'||
+          slot.flexibility?.mode==='flexible'&&!slot.flexibility.tomorrow)continue;
+        const earliest=slot.flexibility?.earliest?timeMinutes(slot.flexibility.earliest):0;
+        const latest=slot.flexibility?.latest?timeMinutes(slot.flexibility.latest):dayMinutes;
+        const candidate=openBefore.find(gap=>gap.capacity>=slot.minutes&&
+          Math.min(gap.end,latest)-Math.max(gap.start,earliest)>=slot.minutes);
+        if(candidate){
+          move={from:{day,minute:block.start},to:{day:candidate.day,minute:Math.max(candidate.start,earliest)},
+            gained:Math.min(slot.minutes,remaining-booked.beforeDeadline)};
+          break;
+        }
+      }
+    }
+    if(day>=task.deadline&&booked.finish&&standard.finish&&split.finish&&(move||!openBefore.length||booked.beforeDeadline>=remaining))break;
+  }
+  return {adjusted,logged,remaining,booked,standard,split,move};
+}
+
 export function draftStudyWeek({tasks, events, history, availability, tasksById}, {date, start, end, capacity,cooldown=0,proposed}, now = new Date()) {
   const first = new Date(`${date}T00:00:00`);
   const today = dayKey(now);

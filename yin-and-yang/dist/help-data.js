@@ -629,6 +629,8 @@ export const helpTopics = [
     id:'deadline-plan', group:'Calendar & planning', title:'Plan backward from a deadline',
     summary:'Fit your remaining study time into calendar blocks before a task is due.',
     steps:['Give a task an estimate and deadline. Choose `Save and plan to deadline` in the task editor or `Plan to deadline` in Planner.',
+      'Read Deadline forecast to compare when your current bookings would finish the task with what could fit in available gaps. Its pace comes from completed tasks over the last 30 days, with a preference for the same project. With fewer than two samples it uses the saved estimate.',
+      'See how much work falls after the deadline, how much more could fit in short gaps, or where one late booking could move earlier. These are previews. The checkboxes below add study blocks based on the saved estimate.',
       'Review the suggested blocks and how much time couldn’t fit. Expand `Why this time?` to see the deadline, free time, and commitments. Suggestions credit booked time and completed focus for the task.',
       'Choose the blocks you want, then select `Add selected blocks`. Calendar opens to the first booking.'],
     tip:'Suggestions work backward from the deadline using 9 AM, your Replan cutoff, and the daily study capacity in Workload. For a repeating task, the plan targets the latest unfinished occurrence by the deadline.',

@@ -102,6 +102,18 @@ export function estimateSamples(state,now=new Date()){
   return Array.from(estimatedWork(state,{},now)).filter(({event})=>event.at<=+now);
 }
 
+export function deadlinePace(state,task,now=new Date()){
+  const first=+shiftDay(now,-29);
+  const recent=estimateSamples(state,now).filter(({event})=>event.at>=first&&event.at<=+now)
+    .sort((a,b)=>b.event.at-a.event.at);
+  const matching=recent.filter(({event})=>(event.projectId||'')===(task.projectId||''));
+  const scope=matching.length>=2?'project':'all';
+  const ratios=(scope==='project'?matching:recent).slice(0,8).map(({actual,estimated})=>actual/estimated).sort((a,b)=>a-b);
+  if(ratios.length<2)return {factor:1,count:0,scope:null};
+  const middle=Math.floor(ratios.length/2);
+  return {factor:(ratios[middle]+ratios[Math.floor((ratios.length-1)/2)])/2,count:ratios.length,scope};
+}
+
 export function estimateAccuracy(state,filters={},now=new Date()){
   const rows=new Map();
   for(const {event,actual,estimated} of estimatedWork(state,filters,now)){

@@ -50,12 +50,12 @@ import {installCommandPrompt} from './command-prompt.js';
 import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
-import {agendaConflicts,agendaGaps,canPlanDeadline,compareStudyWeeks,draftStudyWeek,examStudyBlocks,nextGapForBlock,planDeadline,remainingDeadlineEstimate,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
+import {agendaConflicts,agendaGaps,canPlanDeadline,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,planDeadline,remainingDeadlineEstimate,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
 import {taskTemplate,projectResource} from './project-planning.js';
 import {validTemplateDay,loadDayTemplates,captureCalendarDay,previewCalendarDay,copyCalendarDay} from './calendar-day-templates.js';
-import {estimateSamples,estimateSummary,suggestTaskEstimate,taskSplitSuggestion} from './planner-report.js';
+import {deadlinePace,estimateSamples,estimateSummary,suggestTaskEstimate,taskSplitSuggestion} from './planner-report.js';
 import {blockSplitPreview,loadRoutinePhase,routinePhases} from './state.js';
 import {tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
@@ -6856,6 +6856,35 @@ function slotExplanation(context,deadline,cooldown,edited=false){
     ${cooldown?`Free time allows for ${cooldown} min between calendar blocks.`:''}</p>
     ${commitments?`<ul>${commitments}</ul>`:'<p>No commitments in this window.</p>'}</details>`;
 }
+function deadlineForecastMarkup(task,plan){
+  const now=new Date(),pace=deadlinePace(state,task,now);
+  const forecast=forecastDeadline(task,gardenTasks(),state.calendarEvents,state.history,now,schedulingCutoff(),state.studyCapacity,{
+    availability:state.availability,cooldown:state.planningCooldown,pace:pace.factor,occurrence:plan.occurrence
+  });
+  const {adjusted,logged,remaining,booked,standard,split,move}=forecast;
+  const shortfall=remaining-booked.beforeDeadline;
+  const splittingGain=Math.max(0,split.beforeDeadline-standard.beforeDeadline);
+  const when=slot=>slot?`${shortScheduleDate(slot.minute===1440?dayKey(shiftDay(new Date(slot.day+'T12:00:00'),1)):slot.day)} · ${timeLabel(slot.minute)}`:
+    'No finish date within the forecast window';
+  const evidence=pace.count?
+    `Based on ${pace.count} recent completed tasks ${pace.scope==='project'?task.projectId?'in this project':'from Inbox':'across projects'} over the last 30 days.`:
+    'Using the saved estimate until there are two recent completed tasks with estimates and logged focus.';
+  const summary=remaining===0?'Logged time meets the adjusted estimate':
+    task.deadline<dayKey(now)?'Deadline passed':shortfall?`${minutesLabel(shortfall)} short before the deadline`:'On track with current bookings';
+  return `<section class="deadline-forecast" aria-labelledby="deadline-forecast-title">
+    <h3 id="deadline-forecast-title">Deadline forecast</h3>
+    <strong ${shortfall?'data-deadline-risk':''}>${summary}</strong>
+    <p>${minutesLabel(adjusted)} ${pace.count?'at your recent pace':'estimated'} · ${minutesLabel(logged)} logged · ${minutesLabel(remaining)} left.</p>
+    <p>${evidence}</p>
+    ${remaining?`<dl>
+      <div><dt>Current bookings</dt><dd>${when(booked.finish)} · ${minutesLabel(booked.beforeDeadline)} usable before the deadline</dd></div>
+      <div><dt>Use available gaps</dt><dd>${when(split.finish)}${shortfall&&split.beforeDeadline<remaining?` · Still ${minutesLabel(remaining-split.beforeDeadline)} short at the deadline`:''}</dd></div>
+    </dl>
+    <p>${splittingGain?`Splitting work into shorter gaps fits ${minutesLabel(splittingGain)} more before the deadline than full study blocks.`:
+      'Shorter gaps add no extra time before this deadline under the current schedule.'}</p>
+    ${move?`<p>Move the booking from ${when(move.from)} to ${when(move.to)} to bring ${minutesLabel(move.gained)} of work before the deadline.</p>`:''}`:''}
+  </section>`;
+}
 function deadlinePlannerMarkup(){
   const tasks=gardenTasks().filter(canPlanDeadline).sort((a,b)=>a.deadline.localeCompare(b.deadline)||a.text.localeCompare(b.text));
   const selected=tasks.find(task=>task.id===deadlineTaskId)||tasks[0];
@@ -6866,13 +6895,13 @@ function deadlinePlannerMarkup(){
   const plan=deadlinePreview;
   const options=tasks.map(task=>`<option value="${escape(task.id)}" ${task===selected?'selected':''}>${escape(task.text)} · ${shortScheduleDate(task.deadline)}</option>`).join('');
   const selection=`<label class="field-label" for="deadline-plan-task">Task</label><select id="deadline-plan-task">${options}</select>`;
-  if(!plan)return `${heading}${selection}<p>Enter a valid deadline in the task editor.</p>`;
+  if(!plan)return `${heading}${selection}<p>${selected.waitingFor?`Waiting for ${escape(selected.waitingFor.subject)}. Mark the task ready to forecast its deadline.`:'Enter a valid deadline in the task editor.'}</p>`;
   if(plan.noOccurrence)return `${heading}${selection}<p>${minutesLabel(plan.unplaced)} couldn’t be scheduled. There’s no unfinished occurrence between today and the deadline.</p>`;
   const waiting=waitingOn(selected);
   const suggestions=plan.slots.map((slot,index)=>`<li><label><input type="checkbox" name="slot" value="${index}" checked>
     <span><strong>${shortScheduleDate(slot.date)}</strong><small>${timeLabel(slot.start)}–${timeLabel(slot.start+slot.minutes)} · ${slot.minutes} min</small></span></label>
     ${slotExplanation(plan.contexts[slot.date],selected.deadline,state.planningCooldown)}</li>`).join('');
-  return `${heading}${selection}
+  return `${heading}${selection}${deadlineForecastMarkup(selected,plan)}
     <p class="deadline-plan-details">Due ${shortScheduleDate(selected.deadline)} · ${minutesLabel(selected.estimate)} estimated.
       Suggestions use 9 AM to ${timeLabel(schedulingCutoff())} and your ${minutesLabel(state.studyCapacity)} daily study capacity.${plan.lastYearOnly?' Showing availability for up to one year before the deadline.':''}</p>
     ${plan.occurrence?`<p>Planning the ${shortScheduleDate(plan.occurrence)} occurrence.</p>`:''}
@@ -6880,7 +6909,7 @@ function deadlinePlannerMarkup(){
     ${waiting.length?`<p class="task-waiting">Waiting on ${escape(waiting.map(item=>item.text).join(', '))}. You can reserve time in advance.</p>`:''}
     <form id="deadline-plan-form">
       <p id="deadline-plan-status" aria-live="polite" ${plan.unplaced?'data-shortfall':''}>${plan.unplaced?`${minutesLabel(plan.unplaced)} couldn’t fit before the deadline.`:
-        plan.slots.length?'The suggestions cover the remaining estimate.':'Booked or completed focus already covers the estimate.'}</p>
+        plan.slots.length?'The suggestions cover the remaining saved estimate.':'Booked or completed focus already covers the saved estimate.'}</p>
       ${suggestions?`<ul class="replan-moves deadline-plan-slots">${suggestions}</ul><div class="panel-actions"><button class="panel-primary" type="submit">Add selected blocks</button></div>`:''}
     </form>`;
 }
