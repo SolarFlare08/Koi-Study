@@ -1,7 +1,8 @@
 import {blockProgressLabels,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport} from './calendar-import.js';
 import {summarizeWeek,weeklyProjectProgress,weeklyStudySummary} from './weekly-planning.js';
-import {dayKey,taskPriority,taskColorAttributes,taskStatus,unfinishedPrerequisites} from './state.js';
+import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskStatus,unfinishedPrerequisites} from './state.js';
+import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
 import {handoffLink} from './session-handoff.js';
 import {captureTaskChange} from './task-undo.js';
@@ -45,7 +46,7 @@ const plainDate=key=>shortDay(parseDay(key));
 const scheduledTime=value=>timeLabel(timeMinutes(value));
 const blankId=()=>crypto.randomUUID();
 
-export function installPlanner({root,getState,commit,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,isActualCalendar,bundleStatus,startBundle,stopBundle,editBundle}) {
+export function installPlanner({root,getState,commit,setDayCapacity,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,isActualCalendar,bundleStatus,startBundle,stopBundle,editBundle}) {
   const $=selector=>root.querySelector(selector);
   const sidebar=$('#planner-sidebar'), content=$('#planner-content'), dialog=$('#planner-dialog');
   const sidebarToggle=$('#planner-toggle-sidebar'), smallScreen=matchMedia('(max-width: 680px)');
@@ -440,6 +441,26 @@ export function installPlanner({root,getState,commit,editTask,openBlock,taskMenu
       }).join(''):'<p class="planner-empty">Add a project to set a weekly goal.</p>'}</section>`;
   }
 
+  function dayCapacityMarkup(review){
+    const modes=Object.entries(dayCapacityModes).map(([key,{label}])=>
+      `<button type="button" data-workload-capacity="${key}" aria-pressed="${review.mode===key}">${label}</button>`).join('');
+    const rows=(items,empty)=>items.length?`<ul>${items.map(({task,reason,minutes})=>`<li>
+      <button type="button" data-capacity-task="${escape(task.id)}">${escape(task.text)}</button>
+      <small>${[reason,minutes?`${minutes} min`:''].filter(Boolean).map(escape).join(' · ')}</small>
+    </li>`).join('')}</ul>`:`<p>${empty}</p>`;
+    const over=review.reserved-review.remaining;
+    return `<section class="day-capacity-review" aria-labelledby="day-capacity-heading">
+      <header><div><h2 id="day-capacity-heading">Today’s capacity</h2><p>${review.used} min focused · ${review.remaining} min left of ${review.capacity} min</p></div>
+        <div class="capacity-modes" role="group" aria-label="Today’s capacity">${modes}</div></header>
+      <p>${over>0?`Protected work is ${over} min above today’s remaining time.`:`${review.flexible} min available after protected work.`}</p>
+      <div class="day-capacity-lists"><section><h3>Protected</h3>
+        ${rows(review.protectedTasks,'No upcoming bookings or near deadlines.')}</section>
+        <section><h3>Can defer</h3>
+        ${rows(review.deferred,'Estimated flexible work fits today.')}</section>
+      </div>
+    </section>`;
+  }
+
   function weekMarkup(){
     const week=summarizeWeek(state(),activeTasks(),reviewWeek);
     const hours=minutes=>`${Math.round(minutes/6)/10} h`;
@@ -452,10 +473,14 @@ export function installPlanner({root,getState,commit,editTask,openBlock,taskMenu
       </div>`:''}</div>`;
     if(view==='workload'){
       const capacity=state().studyCapacity;
-      return header+`<form id="study-capacity-form" class="week-capacity"><label>Daily study capacity (minutes) <input name="minutes" type="number" min="15" max="1440" value="${capacity}" required></label><button class="planner-primary">Save capacity</button></form>
+      const now=new Date(),today=dayKey(now),review=reviewDayCapacity(state(),activeTasks(),now);
+      return dayCapacityMarkup(review)+header+`<form id="study-capacity-form" class="week-capacity"><label>Normal daily capacity (minutes) <input name="minutes" type="number" min="15" max="1440" value="${capacity}" required></label><button class="planner-primary">Save capacity</button></form>
         <p class="planner-empty">Planned work includes timed tasks and estimates for dated tasks with no blocks. Overlapping study blocks count separately. Imported commitments are shown beside study time.</p>
-        <div class="week-workload">${week.timeline.map(item=>`<article><div><strong>${item.day.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})}</strong><span>${hours(item.planned)} planned${item.planned>capacity?` · <b>${hours(item.planned-capacity)} over</b>`:''}</span></div>
-          <progress max="${capacity}" value="${Math.min(item.planned,capacity)}" aria-label="Planned study minutes against capacity"></progress><small>${hours(item.busy)} calendar commitments${item.allDay?` · ${item.allDay} all-day`:''}</small></article>`).join('')}</div>`;
+        <div class="week-workload">${week.timeline.map(item=>{
+          const limit=dayKey(item.day)===today?review.capacity:capacity;
+          return `<article><div><strong>${item.day.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})}</strong><span>${hours(item.planned)} planned${item.planned>limit?` · <b>${hours(item.planned-limit)} over</b>`:''}</span></div>
+            <progress max="${limit}" value="${Math.min(item.planned,limit)}" aria-label="Planned study minutes against capacity"></progress><small>${hours(item.busy)} calendar commitments${item.allDay?` · ${item.allDay} all-day`:''}</small></article>`;
+        }).join('')}</div>`;
     }
     const completions=reportEvents(state(),{type:'task'}).filter(event=>event.day>=week.first&&event.day<=week.last).length;
     const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty">Nothing here.</p>';
@@ -1128,6 +1153,14 @@ export function installPlanner({root,getState,commit,editTask,openBlock,taskMenu
     }
     if (!button) return;
     const data=button.dataset;
+    if(data.workloadCapacity){
+      if(setDayCapacity(data.workloadCapacity)){
+        renderContent();
+        $(`[data-workload-capacity="${data.workloadCapacity}"]`)?.focus({preventScroll:true});
+      }
+      return;
+    }
+    if(data.capacityTask)return editTask(data.capacityTask,button);
     if('plannerTomorrow' in data){button.form.elements.date.value=dayKey(shiftDay(new Date(),1));return;}
     if(data.useFallback){
       const task=state().tasks.find(item=>item.id===data.useFallback);

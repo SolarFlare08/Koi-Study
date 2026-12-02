@@ -3,9 +3,54 @@ import assert from 'node:assert/strict';
 import {applyCalendarReplan,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime} from '../dist/calendar.js';
 import {agendaConflicts,agendaGaps,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
+import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('Light capacity survives reload for today, counts focus across midnight, and protects near deadlines and prerequisites',()=>{
+  const day='2026-11-13', now=date(13,10);
+  const state=freshState();
+  state.studyCapacity=100;
+  state.dayCapacity={day,mode:'light'};
+  state.history=[
+    {id:'focus',mode:'focus',outcome:'skipped',finishedAt:+date(13,0,10),focusMs:30*60000},
+    {id:'rest',mode:'break',outcome:'completed',finishedAt:+date(13,9),focusMs:15*60000}
+  ];
+  state.tasks=[
+    {id:'report',text:'Report',deadline:'2026-11-15',estimate:15,prerequisiteIds:['data']},
+    {id:'data',text:'Read data',estimate:10,prerequisiteIds:['source']},
+    {id:'source',text:'Find source',estimate:5},
+    {id:'booking',text:'Booked study',date:day,time:'12:00',estimate:5},
+    {id:'flex',text:'Organize',estimate:10},
+    {id:'unknown',text:'Unestimated'}
+  ].map(task=>({...task,done:false}));
+  const saved=loadState({getItem:()=>JSON.stringify(state)});
+  const review=reviewDayCapacity(saved,saved.tasks,now);
+  assert.deepEqual([review.mode,review.capacity,review.used,review.remaining,review.flexible],['light',50,10,40,5]);
+  assert.deepEqual(review.protectedTasks.map(({task})=>task.id),['report','data','source','booking']);
+  assert.deepEqual(review.deferred.map(({task})=>task.id),['flex']);
+  assert.equal(capacityTaskFit(focusTaskQueue(saved.tasks,now),review,30).task.id,'source');
+  const tomorrow=reviewDayCapacity(saved,saved.tasks,date(14,9));
+  assert.deepEqual([tomorrow.mode,tomorrow.capacity,tomorrow.used],['normal',100,0]);
+});
+
+test('capacity limits Garden suggestions, keeps the next block out, and prefers lighter work at equal priority',()=>{
+  const state=freshState(),now=date(13,10),day='2026-11-13';
+  state.studyCapacity=60;
+  state.dayCapacity={day,mode:'light'};
+  state.tasks=[
+    {id:'heavy',energy:'demanding',estimate:30},
+    {id:'short',energy:'light',estimate:15},
+    {id:'long',energy:'demanding',estimate:85}
+  ];
+  const pick=(window,next)=>capacityTaskFit(state.tasks,reviewDayCapacity(state,state.tasks,now),window,next)?.task.id;
+  assert.equal(pick(100),'short');
+  assert.equal(pick(25,'short'),undefined);
+  state.dayCapacity.mode='full';
+  assert.equal(reviewDayCapacity(state,state.tasks,now).capacity,90);
+  assert.equal(pick(100),'heavy'); // The 85-minute task also needs a timer break.
+});
 
 test('full-day agenda windows respect event buffers, availability and cooldowns across midnight',()=>{
   const tasks=[

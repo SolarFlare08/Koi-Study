@@ -28,6 +28,20 @@
 .week-capacity { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .week-capacity label { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .week-capacity input { width: 84px; padding: 5px 7px; border: 1px solid var(--planner-line); border-radius: 6px; color: inherit; background: var(--surface-field); }
+.day-capacity-review { margin-bottom:18px; padding:clamp(12px,2vw,20px); border:1px solid var(--planner-line); border-radius:12px; background:var(--planner-sidebar); }
+.day-capacity-review header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.day-capacity-review :is(h2,h3,p,ul) { margin:0; }
+.day-capacity-review h2 { font-size:1.1rem; }
+.day-capacity-review h3 { font-size:.85rem; }
+.day-capacity-review :is(p,small) { color:var(--planner-muted); font-size:.8rem; }
+.day-capacity-review>p { margin-block:10px; }
+.day-capacity-lists { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)); gap:10px; }
+.day-capacity-lists section { min-width:0; padding:9px 10px; border:1px solid var(--planner-line); border-radius:8px; }
+.day-capacity-lists ul { padding:0; list-style:none; }
+.day-capacity-lists li { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; column-gap:8px; border-top:1px solid var(--planner-line); }
+.day-capacity-lists :is(ul,p) { margin-top:5px; }
+.day-capacity-lists button { padding:5px 0; text-align:left; color:inherit; overflow-wrap:anywhere; }
+.day-capacity-lists button:hover { text-decoration:underline; }
 .week-workload { display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap: 7px; margin-top: 12px; }
 .week-workload article { padding: 9px; border: 1px solid var(--planner-line); border-radius: 8px; background: var(--planner-sidebar); }
 .week-workload article div { display: grid; gap: 3px; }

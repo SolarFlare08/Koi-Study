@@ -87,6 +87,15 @@
           </div>
           <button id="brief-start-fit" class="brief-action" type="button">Find a task</button>
         </div>
+        <div class="brief-capacity">
+          <span id="brief-capacity-status"></span>
+          <div class="capacity-modes" role="group" aria-label="Today’s capacity">
+            <button type="button" data-brief-capacity="light" aria-pressed="false">Light</button>
+            <button type="button" data-brief-capacity="normal" aria-pressed="true">Normal</button>
+            <button type="button" data-brief-capacity="full" aria-pressed="false">Full</button>
+          </div>
+          <button id="brief-capacity-review" type="button" class="brief-action" aria-label="Review today’s capacity in Planner">Review</button>
+        </div>
         <div id="timer-recovery" hidden>
           <button id="open-recovered-session" type="button" aria-haspopup="dialog" title="View recorded session">
             <span data-icon="calendar" aria-hidden="true"></span><span id="timer-recovery-message"></span>

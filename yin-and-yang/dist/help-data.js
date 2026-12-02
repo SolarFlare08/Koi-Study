@@ -9,9 +9,14 @@ export const helpTopics = [
   {id:'garden-home',group:'Start here',title:'Find your place in Garden',summary:'See your timer, current task, and what’s next on the calendar.',steps:[
     'The Garden brief below the timer shows Current task, Up next, and Fits before next. Choose Current task to change what you’re working on, or use its Start, Pause, or Resume button.',
     'Up next shows the next timed Calendar commitment. Choose Open to jump to its block. Within an hour, the brief counts down the minutes to its start.',
-    'Fits before next suggests a ready task whose full estimate fits before today’s next commitment, with prep time and any required timer break allowed for. Use Start to begin it, or Find by time to choose your own window when no task fits.',
+    'Fits before next suggests a ready task that fits both today’s capacity and the time before your next commitment, including preparation and any required timer break. With no later commitment, look for Fits today. Use Start to begin or Find by time to choose your own window.',
     'Choose Pick up here below the current task to see the last handoff and pinned reference together. Close it with Escape or its close button.'
-  ],related:['timer','resume','focus-reference','before-class']},
+  ],related:['timer','resume','focus-reference','before-class','day-capacity']},
+  {id:'day-capacity',group:'Calendar & planning',title:'Set today’s capacity to Light, Normal, or Full',summary:'Get a shorter list of realistic work and see what can wait.',steps:[
+    'Choose Light, Normal, or Full in the Garden brief below the timer or in Planner → Workload. Light uses half your Normal daily capacity and prefers lighter tasks at the same priority. Full uses one and a half times the Normal budget. The choice resets at midnight.',
+    'Garden subtracts focus time already logged today. Its suggestion makes room for protected work, prep time, and any timer breaks. It prioritizes near deadlines and can suggest a useful first step if the task has a minimum useful time.',
+    'Choose Review to open Workload. Protected includes upcoming work already booked today, the current session, and tasks due through the next two days or overdue, including their unfinished prerequisites. Can defer shows estimated, ready work that doesn’t fit after that. Select any task to open it for review.'
+  ],tip:'Change Normal daily capacity in Workload. The review suggests changes while keeping your existing schedule and deadlines in place.',related:['garden-home','workload','deadline-plan']},
   {id:'calendar-timeline',group:'Calendar',title:'Read short blocks, overlaps, and buffers',summary:'Use the timeline labels and the legend below the grid.',steps:[
     'In Calendar’s Day, 3 days, or Week view, short blocks show the title on one line. The shortest blocks appear as narrow time marks. Hover or Tab to either one to see its full title and time.',
     'In Planned view, a corner mark means the block shares time with another visible block. Stripes along the day’s right edge indicate travel, setup, or recovery time saved under Planning buffers.',
@@ -745,7 +750,7 @@ export const helpTopics = [
     id:'workload', group:'Calendar & planning', title:'Preview workload and daily capacity',
     summary:'Find overfull days before they happen.',
     steps:['Open Planner → `Workload`.',
-      'Choose the week you want to review and set your available daily study capacity.',
+      'Choose the week you want to review and set your Normal daily study capacity. Use Today’s capacity to adjust today’s limit and see what can defer.',
       'Compare each day’s planned task time with that capacity. Days above the limit show how much they are over.',
       'Review calendar commitments as well as study blocks, then adjust bookings in Calendar or use Replan today for missed work.'],
     tip:'Overlapping study blocks still count as planned work. Overlapping calendar commitments are counted once when measuring occupied time.',

@@ -1,4 +1,4 @@
-import {STORAGE_KEY,freshState,loadState,remaining,startPause,startBlockFocus,skipPhase,reset,record,recoverTimer,consumeTimerWarning,todayProgress,duration,formatDuration,formatTypedDuration,parseDuration,dayKey,taskOccursOn,taskStatus,taskCompletionId,recordTaskCompletion,taskEnergyLevels,taskFrequencies,taskCalendarColors,taskCalendarColor,taskColorAttributes,repeatSettings,taskPriority,createsDependencyCycle,unfinishedPrerequisites,breakIdeaMinutes,breakIdeasThatFit,loadSoundtracks,startTaskTiming,resetTaskTiming,taskFinishBreak,overtimeElapsed,finishOvertime} from './state.js';
+import {STORAGE_KEY,freshState,loadState,remaining,startPause,startBlockFocus,skipPhase,reset,record,recoverTimer,consumeTimerWarning,dayCapacityModes,todayProgress,duration,formatDuration,formatTypedDuration,parseDuration,dayKey,taskOccursOn,taskStatus,taskCompletionId,recordTaskCompletion,taskEnergyLevels,taskFrequencies,taskCalendarColors,taskCalendarColor,taskColorAttributes,repeatSettings,taskPriority,createsDependencyCycle,unfinishedPrerequisites,breakIdeaMinutes,breakIdeasThatFit,loadSoundtracks,startTaskTiming,resetTaskTiming,taskFinishBreak,overtimeElapsed,finishOvertime} from './state.js';
 import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveningCamera,gardenFieldSketch,gardenGrowthMarkup,gardenLandmarkPositions,applySceneryAppearance,mountGardenPreview,applyGardenDesign,constellationLitPoints,mountainRidges,mountainCovers} from './scenery.js';
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
@@ -51,6 +51,7 @@ import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
 import {agendaConflicts,agendaGaps,canPlanDeadline,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,planDeadline,remainingDeadlineEstimate,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
+import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
 import {taskTemplate,projectResource} from './project-planning.js';
@@ -539,6 +540,7 @@ window.addEventListener('beforeunload',event=>{
 const bundleEditor=installBundleEditor({dialog:$('#bundle-dialog'),tasks:gardenTasks,save:item=>saveBundle(item),remove:id=>saveBundle(null,id)});
 const planner=installPlanner({
   root:calendarPanel,getState:()=>state,commit:()=>{const saved=persist();refreshTasks();return saved;},
+  setDayCapacity,
   editTask:openTaskEditor,openBlock:openCalendarBlock,taskMenu:openTaskMenu,
   linkedNotes:id=>linkedStickyNotes('project',id),
   nextProjectTask, resumeProject, openResources:openProjectResources, projectTimerLocked,
@@ -929,6 +931,7 @@ function showWorkspace(next){
   workspaceMore.classList.toggle('workspace-more-current',Boolean(current));
   workspaceMore.setAttribute('aria-label',current?'More workspaces · Current: '+current.textContent:'More workspaces');
   setWorkspaceMenu(false);
+  if(next==='focus')renderNextCommitment(new Date());
 }
 $('#workspace-tabs').addEventListener('click',event=>{
   const button=event.target.closest('button[data-workspace]');
@@ -2164,10 +2167,11 @@ function renderNextCommitment(clock){
   if(commitmentPreview?.state!==state||commitmentPreview.minute!==minute||
     commitmentPreview.block!==block||commitmentPreview.next?.start<=clock){
     const next=nextGardenCommitment(clock,gardenTasks());
-    commitmentPreview={state,minute,block,next,window:briefFocusWindow(next,clock)};
+    const window=briefFocusWindow(next,clock),review=reviewDayCapacity(state,gardenTasks(),clock);
+    commitmentPreview={state,minute,block,next,window,review,fit:briefBestFit(window,review,clock)};
   }
-  const {next,window}=commitmentPreview;
-  renderBriefFit(window,clock);
+  const {next,window,review,fit}=commitmentPreview;
+  renderBriefFit(window,review,fit,clock);
   label.hidden=!next;
   if(!next)return;
   const start=new Date(next.start),minutes=Math.ceil((start-clock)/60000);
@@ -2190,25 +2194,20 @@ function briefFocusWindow(next,now){
 function briefAvailableMinutes(window,now){
   return window.until?Math.max(0,Math.floor((window.until-now)/60000)-window.buffer):null;
 }
-function briefBestFit(window,now){
-  const minutes=briefAvailableMinutes(window,now);
-  if(!minutes)return null;
-  const queue=gardenFocusQueue(now).filter(task=>{
-    const fit=taskTimeFit(task,minutes,true);
-    return task.id!==window.nextTaskId&&fit&&!fit.partial;
-  });
-  const task=focusWindowTasks(queue,minutes)[0];
-  return task?{task,...taskTimeFit(task,minutes,true)}:null;
+function briefBestFit(window,review,now){
+  if(window.ongoing||!review.remaining)return null;
+  const minutes=briefAvailableMinutes(window,now)??Math.floor((shiftDay(now,1)-now)/60000);
+  return capacityTaskFit(gardenFocusQueue(now),review,minutes,window.nextTaskId);
 }
-function renderBriefFit(window,clock){
-  const fit=briefBestFit(window,clock);
+function renderBriefFit(window,review,fit,clock){
   const minutes=briefAvailableMinutes(window,clock);
   const button=$('#brief-start-fit');
-  const title=fit?.task.text||(window.ongoing?'Calendar event in progress':minutes===null?'No timed commitment later today':
-    minutes===0?'Preparation time has started':'No estimated task fits');
-  const detail=minutes>0?`${fit?`${minutesLabel(fit.minutes)} of work · `:''}${minutesLabel(minutes)} available`:'';
+  const title=fit?.task.text||(window.ongoing?'Calendar event in progress':minutes===0?'Preparation time has started':
+    !review.remaining?'Today’s focus budget is used':'No ready task fits');
+  const detail=fit?`${minutesLabel(fit.minutes)} ${fit.partial?'to get started':'of work'}${minutes===null?'':` · ${minutesLabel(minutes)} before next`}`:
+    minutes>0?`${minutesLabel(minutes)} before next`:'';
   const copy=$('.brief-fit-copy');
-  const values=[['[data-brief-fit-title]',title],['[data-brief-fit-detail]',detail]];
+  const values=[['[data-brief-fit-label]',minutes===null?'Fits today':'Fits before next'],['[data-brief-fit-title]',title],['[data-brief-fit-detail]',detail]];
   for(const [selector,text] of values){
     const element=copy.querySelector(selector);
     if(element.textContent!==text)element.textContent=text;
@@ -2220,6 +2219,24 @@ function renderBriefFit(window,clock){
   button.disabled=Boolean(fit&&classFitLocked());
   button.title=button.disabled?'Finish or reset the current timer to start another task':fit?`Start focus on ${fit.task.text}`:'Choose your own focus window';
   button.setAttribute('aria-label',fit?`Start focus on ${fit.task.text}`:'Find a task by time');
+  const status=$('#brief-capacity-status'),left=`${minutesLabel(review.remaining)} left today`;
+  if(status.textContent!==left)status.textContent=left;
+  document.querySelectorAll('[data-brief-capacity]').forEach(control=>{
+    const pressed=String(control.dataset.briefCapacity===review.mode);
+    if(control.getAttribute('aria-pressed')!==pressed)control.setAttribute('aria-pressed',pressed);
+  });
+}
+function setDayCapacity(mode){
+  if(!Object.hasOwn(dayCapacityModes,mode))return false;
+  const previous=state.dayCapacity;
+  state.dayCapacity={day:dayKey(),mode};
+  if(!persist()){
+    state.dayCapacity=previous;
+    return false;
+  }
+  render();
+  announce(`Today’s capacity set to ${dayCapacityModes[mode].label}.`);
+  return true;
 }
 function renderBriefCurrentAction(task){
   const button=$('#brief-current-action'),t=state.timer;
@@ -2690,11 +2707,18 @@ $('#brief-start-fit').onclick=()=>{
   checkCompletion();
   if(classFitLocked())return;
   const clock=new Date(),next=nextGardenCommitment(clock,gardenTasks());
-  const fit=briefBestFit(briefFocusWindow(next,clock),clock);
+  const fit=briefBestFit(briefFocusWindow(next,clock),reviewDayCapacity(state,gardenTasks(),clock),clock);
   if(fit?.task.id!==id){
     commitmentPreview=null;render();toast('The available time changed. Review the Garden brief again.');return;
   }
   startFittedFocus(fit.task,fit.minutes,clock);
+};
+document.querySelectorAll('[data-brief-capacity]').forEach(button=>{
+  button.onclick=()=>setDayCapacity(button.dataset.briefCapacity);
+});
+$('#brief-capacity-review').onclick=()=>{
+  visitWorkspace('planner');
+  $('[data-planner-view="workload"]')?.click();
 };
 let editingPause;
 $('#focus-pause-note').onclick=()=>{

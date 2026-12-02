@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.3',date:'2026-12-01',title:'Adjust today’s workload to your capacity',changes:[
+    'Choose Light, Normal, or Full in the Garden brief or Planner Workload. Garden uses the remaining focus budget to suggest what fits.',
+    'Workload identifies what can wait and protects near deadlines, their prerequisites, and upcoming bookings. The capacity choice resets each day.'
+  ]},
   {version:'6.2.2',date:'2026-12-01',title:'Forecast whether work will finish by its deadline',changes:[
     'Plan to deadline projects a finish based on recent estimate accuracy, logged work, and calendar bookings.',
     'See why an assignment is at risk and how many minutes splitting work or moving a late booking could recover before the deadline.'
