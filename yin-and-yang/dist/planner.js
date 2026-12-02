@@ -1,7 +1,7 @@
 import {blockProgressLabels,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport} from './calendar-import.js';
 import {summarizeWeek,weeklyProjectProgress,weeklyStudySummary} from './weekly-planning.js';
-import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskStatus,unfinishedPrerequisites} from './state.js';
+import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
 import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
 import {handoffLink} from './session-handoff.js';
@@ -154,6 +154,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     const current=occurrence||dayKey(), complete=taskStatus(task,parseDay(current))==='done';
     const project=projectFor(task), priority=taskPriority(task), recurring=task.repeat&&task.repeat!=='none';
     const title=escape(task.text), dateLabel=occurrence||task.date;
+    const time=dateLabel&&scheduledTaskTime(task,dateLabel);
     const labels=(task.labels||[]).map(label=>`<button type="button" class="planner-label" data-planner-view="label" data-value="${escape(label)}">%${escape(label)}</button>`).join('');
     const subtasks=task.subtasks||[], done=subtasks.filter(sub=>sub.done).length;
     const waiting=!complete&&task.prerequisiteIds?.length
@@ -165,7 +166,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
         <button type="button" class="planner-task-title" data-edit-task>${title}</button>
         ${task.description?`<p>${escape(task.description)}</p>`:''}
         <div class="planner-task-meta">
-          ${dateLabel?`<span class="planner-task-date${dateLabel<dayKey()&&!complete?' is-overdue':''}">${icon('today')} ${dateLabel===dayKey()?'Today':dateLabel===dayKey(shiftDay(new Date(),1))?'Tomorrow':plainDate(dateLabel)}${task.time&&dateLabel>=dayKey()&&(recurring||task.date===dateLabel)?` ${scheduledTime(scheduledTaskTime(task,dateLabel))}`:''}${recurring?' ↻':''}</span>`:''}
+          ${dateLabel?`<span class="planner-task-date${dateLabel<dayKey()&&!complete?' is-overdue':''}">${icon('today')} ${dateLabel===dayKey()?'Today':dateLabel===dayKey(shiftDay(new Date(),1))?'Tomorrow':plainDate(dateLabel)}${time&&dateLabel>=dayKey()&&(recurring||task.date===dateLabel)?` ${scheduledTime(time)}`:''}${recurring?' ↻':''}</span>`:''}
           ${view==='inbox'?'':`<span class="planner-task-project">${project?icon('project'):icon('inbox')} ${escape(project?.name||'Inbox')}</span>`}
           ${priority<4?`<span class="planner-priority">P${priority}</span>`:''}
           ${task.deadline?`<span class="planner-deadline">Due ${plainDate(task.deadline)}</span>`:''}
@@ -412,7 +413,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,editTask,ope
     const events=shownEvents();
     const cells=Array.from({length:42},(_,index)=>{
       const day=shiftDay(start,index), key=dayKey(day);
-      const allDay=tasks.filter(task=>!task.time&&nextTaskDate(task,day,true)===key&&(completed.checked||taskStatus(task,day)!=='done'));
+      const allDay=tasks.filter(task=>!taskScheduleOn(task,key).time&&nextTaskDate(task,day,true)===key&&(completed.checked||taskStatus(task,day)!=='done'));
       return `<section class="planner-month-cell${day.getMonth()!==month?' other-month':''}" data-board-day="${key}">
         <button type="button" data-month-day="${key}" aria-label="Open ${escape(day.toLocaleDateString([],{dateStyle:'full'}))}" ${key===today?'aria-current="date"':''}>${day.getDate()}</button>
         ${view==='calendar'?`<button type="button" class="calendar-month-create" data-calendar-all-day-create="${key}" aria-label="Add event on ${escape(day.toLocaleDateString([],{dateStyle:'full'}))}">+</button>`:''}

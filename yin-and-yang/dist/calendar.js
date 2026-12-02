@@ -1,4 +1,4 @@
-import {canExtendCalendarTimer,dayKey, repeatSettings, taskIntervalRestMs, taskOccursOn, taskPriority, taskStatus, unfinishedPrerequisites} from './state.js';
+import {canExtendCalendarTimer,dayKey, normalizeSeriesSchedule, repeatSettings, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
 import {unavailableRanges} from './availability.js';
 
 const minutesPerDay = 24 * 60;
@@ -122,9 +122,10 @@ export function addTaskBlock(task, date, time, minutes = task.estimate || defaul
 }
 
 export function scheduledTaskTime(task,occurrence){
-  return task.time ? task.occurrenceTimes?.[occurrence]??task.time : '';
+  const time=taskScheduleOn(task,occurrence).time;
+  return time ? task.occurrenceTimes?.[occurrence]??time : '';
 }
-const scheduledTaskMinutes=(task,occurrence)=>task.occurrenceMinutes?.[occurrence]??(task.estimate||defaultBlockMinutes);
+const scheduledTaskMinutes=(task,occurrence)=>task.occurrenceMinutes?.[occurrence]??(taskScheduleOn(task,occurrence).minutes||task.estimate||defaultBlockMinutes);
 
 export function calendarTaskBlock(task,blockId,occurrence){
   const date = new Date(`${occurrence}T00:00:00`);
@@ -160,6 +161,63 @@ export function changesPinnedSchedule(before,after){
     const updated=calendarTaskBlock(after,null,day);
     return !updated||+prior.start!==+updated.start||prior.minutes!==updated.minutes;
   }));
+}
+
+export function followingTaskSchedule(task,fields,makeId=()=>globalThis.crypto.randomUUID()){
+  const rule=normalizeSeriesSchedule(fields);
+  if(!rule)return null;
+  const start=new Date(`${rule.date}T${rule.time}`);
+  if(dayKey(start)!==rule.date||timeValue(clockMinute(start))!==rule.time||
+    !taskOccursOn(task,new Date(rule.from+'T12:00:00')))return null;
+  const schedules=(task.seriesSchedules||[]).filter(item=>item.from<rule.from);
+  const updated={...task,seriesSchedules:[...schedules,rule],blocks:[...(task.blocks||[])],
+    occurrenceTimes:{...task.occurrenceTimes},occurrenceMinutes:{...task.occurrenceMinutes},pinnedOccurrences:[...(task.pinnedOccurrences||[])]};
+  const exceptionDays=new Set([...Object.keys(updated.occurrenceTimes),...Object.keys(updated.occurrenceMinutes),...updated.pinnedOccurrences]);
+  for(const day of exceptionDays){
+    if(day<rule.from)continue;
+    const previous=calendarTaskBlock(task,null,day);
+    if(!previous)continue;
+    const time=timeValue(clockMinute(previous.start));
+    if(calendarTaskBlock(updated,null,day)){
+      updated.occurrenceTimes[day]=time;
+      updated.occurrenceMinutes[day]=previous.minutes;
+    }else{
+      updated.blocks.push({id:makeId(day),date:day,taskDay:day,time,minutes:previous.minutes,
+        ...(previous.flexibility?{flexibility:previous.flexibility}:{}),...(previous.pinned?{pinned:true}:{})});
+      updated.pinnedOccurrences=updated.pinnedOccurrences.filter(item=>item!==day);
+      delete updated.occurrenceTimes[day];
+      delete updated.occurrenceMinutes[day];
+    }
+  }
+  return updated;
+}
+
+export function eventSeriesRule(event){
+  return {date:eventOccurrenceDay(event),repeat:event.repeat,repeatEvery:event.repeatEvery,
+    repeatBefore:event.repeatBefore,excludedDays:event.excludedDays};
+}
+
+export function splitFollowingEvent(series,event,from){
+  const start=eventOccurrenceDay(event);
+  if(!series.repeat||series.repeat==='none'||!taskOccursOn(eventSeriesRule(series),new Date(from+'T00:00:00'))||
+    start<from||series.repeatBefore&&start>=series.repeatBefore||
+    (!event.repeat||event.repeat==='none')&&series.excludedDays?.includes(start))return null;
+  return {
+    earlier:{...series,repeatBefore:from,excludedDays:(series.excludedDays||[]).filter(day=>day<from)},
+    following:{...event,repeatBefore:series.repeatBefore||'',excludedDays:(series.excludedDays||[]).filter(day=>day>=from)}
+  };
+}
+
+export function nextSeriesDates(rule,from,count=4){
+  const start=taskScheduleOn(rule,from).date;
+  const first=new Date((start&&start>from?start:from)+'T12:00:00'),dates=[];
+  if(!Number.isFinite(+first))return dates;
+  for(let offset=0;offset<=366*6&&dates.length<count;offset++){
+    const date=shiftDay(first,offset),day=dayKey(date);
+    if(rule.repeatBefore&&day>=rule.repeatBefore)break;
+    if(taskOccursOn(rule,date)&&(!taskScheduleOn(rule,day).time||scheduledTaskTime(rule,day)))dates.push(day);
+  }
+  return dates;
 }
 
 export function blockFocusTiming(task, blockId, occurrence, now = Date.now()) {
@@ -263,10 +321,10 @@ export function calendarEventOccurrences(events,date,marginMinutes=0){
     const end=event.day?new Date(event.endDay+'T00:00:00'):new Date(event.end);
     const span=ordinal(end)-ordinal(start);
     if(!Number.isFinite(span)||span<0)return [];
-    const rule={date:dayKey(start),repeat:event.repeat,repeatEvery:event.repeatEvery};
+    const rule=eventSeriesRule(event);
     const occurrences=[];
     for(let candidate=new Date(Math.max(+shiftDay(new Date(first),-span),+shiftDay(start,0)));+candidate<last;candidate=shiftDay(candidate,1)){
-      if(!taskOccursOn(rule,candidate)||event.excludedDays?.includes(dayKey(candidate)))continue;
+      if(!taskOccursOn(rule,candidate))continue;
       const endDay=shiftDay(candidate,span);
       const from=event.day?+candidate:+onDay(candidate,start);
       const to=event.day?+endDay:Math.max(+onDay(endDay,end),from+60000);

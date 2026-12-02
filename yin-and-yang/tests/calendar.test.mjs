@@ -6,6 +6,46 @@ import {exportCalendar} from '../dist/calendar-export.js';
 import {ritualComplete} from '../dist/daily-rituals.js';
 import {calendarTaskBlock,calendarBlockDurationChange,calendarEntryOnDay,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
+import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
+
+test('following task schedule keeps the task and past dates while retaining future pins, skips and edits',()=>{
+  const state=freshState(),date='2026-12-01',from='2026-12-03';
+  const task={id:'daily',text:'Review',done:false,date,time:'09:00',estimate:30,repeat:'daily',
+    excludedDays:['2026-12-10'],pinnedOccurrences:['2026-12-04'],completions:[date],
+    occurrenceTimes:{'2026-12-02':'11:00','2026-12-05':'10:00'},occurrenceMinutes:{'2026-12-05':55},
+    blocks:[{id:'detached',taskDay:'2026-12-06',date:'2026-12-07',time:'14:00',minutes:30}]};
+  state.tasks=[followingTaskSchedule(task,{from,date:from,time:'13:00',minutes:45,repeat:'weekly'},day=>'pin:'+day)];
+  const [saved]=loadState({getItem:()=>JSON.stringify(state)}).tasks;
+  const slot=(day,block=null)=>calendarTaskBlock(saved,block,day);
+  assert.equal(saved.id,task.id);
+  assert.deepEqual(saved.completions,[date]);
+  assert.equal(slot('2026-12-02').start.getHours(),11);
+  assert.equal(slot(from).start.getHours(),13);
+  assert.equal(slot(from).minutes,45);
+  assert.equal(slot('2026-12-04','pin:2026-12-04').pinned,true);
+  assert.equal(slot('2026-12-05','pin:2026-12-05').minutes,55);
+  assert.equal(slot('2026-12-07','detached').taskDay,'2026-12-06');
+  assert.equal(slot('2026-12-10'),null);
+  assert.deepEqual(nextSeriesDates(saved,from,2),[from,'2026-12-17']);
+});
+
+test('splitting a recurring event preserves past overnight spans, saved skips and an existing end boundary',()=>{
+  const state=freshState(),from='2026-12-03';
+  const event={id:'manual:old',title:'Lab',manual:true,repeat:'daily',repeatBefore:'2026-12-07',
+    start:+new Date('2026-12-01T23:30:00'),end:+new Date('2026-12-02T01:00:00'),
+    excludedDays:['2026-12-04']};
+  const next={id:'manual:new',title:'Lab review',manual:true,repeat:'daily',
+    start:+new Date(from+'T14:00:00'),end:+new Date(from+'T15:00:00')};
+  const split=splitFollowingEvent(event,next,from);
+  state.calendarEvents=[split.earlier,split.following];
+  const {calendarEvents}=loadState({getItem:()=>JSON.stringify(state)});
+  const day=value=>calendarEventOccurrences(calendarEvents,new Date(value+'T12:00:00'));
+  assert.deepEqual(day(from).map(item=>item.id),['manual:old','manual:new']);
+  assert.equal(day('2026-12-02').every(item=>item.title==='Lab'),true);
+  assert.equal(day('2026-12-04').length,0);
+  assert.equal(day('2026-12-07').length,0);
+  assert.deepEqual(nextSeriesDates(eventSeriesRule(split.following),from),[from,'2026-12-05','2026-12-06']);
+});
 
 test('a recap split finds two short openings that fit the full duration',()=>{
   assert.deepEqual(splitAcrossTwoSlots([{start:540,end:552},{start:600,end:608}],20,1),

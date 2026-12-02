@@ -1213,6 +1213,15 @@ button.project-context-item:hover { color: var(--planner-accent); }
 }
 :is(.calendar-entry-type,.ritual-weekdays) :focus-visible + span { outline: 2px solid var(--surface-accent); outline-offset: 1px; }
 .calendar-series-note { margin: 0; color: var(--surface-muted); font-size: 12px; }
+.series-preview { margin: 12px 0; padding: 11px; border: 1px solid var(--surface-line); border-radius: 9px; background: var(--surface-raised); }
+.series-preview h3, .series-preview h4 { margin: 0 0 6px; font-size: 13px; }
+.series-preview-dates { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(125px,100%),1fr)); gap: 9px; }
+.series-preview-dates section { padding: 8px; border: 1px solid var(--surface-line); border-radius: 6px; }
+.series-preview-dates ul { margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.series-preview-dates li + li { margin-top: 4px; }
+.series-preview :is(p,small) { color: var(--surface-muted); font-size: 11px; }
+.series-preview p { margin: 7px 0 0; }
+.series-preview-dates small { display: block; }
 .custom-color-fields {
   display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px; align-items: end; margin-top: 6px;
 }

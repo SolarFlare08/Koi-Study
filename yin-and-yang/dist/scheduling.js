@@ -314,7 +314,7 @@ export function canPlanDeadline(task) {
 function bookedTaskTime(task, now, through, occurrence){
   const existing=(task.blocks||[]).filter(block=>!occurrence||(block.taskDay||block.date)===occurrence)
     .map(block=>calendarTaskBlock(task,block.id,block.date));
-  if(task.date&&task.time)existing.push(calendarTaskBlock(task,null,occurrence||task.date));
+  if(task.date)existing.push(calendarTaskBlock(task,null,occurrence||task.date));
   return occupiedMinutes(existing.filter(Boolean).map(block=>({start:+block.start,end:+block.end})),+now,through);
 }
 

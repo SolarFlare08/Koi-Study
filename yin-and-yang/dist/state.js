@@ -41,23 +41,36 @@ const loadCalendarEvents=value=>Array.isArray(value)?value.filter(item=>typeof i
   (isDay(item.day)&&isDay(item.endDay)&&item.endDay>item.day||Number.isFinite(item.start)&&Number.isFinite(item.end)&&item.end>=item.start))
   .map(item=>({...item,
     ...(Object.hasOwn(item,'excludedDays')?{excludedDays:Array.isArray(item.excludedDays)?item.excludedDays.filter(isDay):[]}:{}),
+    ...(Object.hasOwn(item,'repeatBefore')?{repeatBefore:isDay(item.repeatBefore)?item.repeatBefore:''}:{}),
     ...(item.manual&&Object.hasOwn(item,'color')?{color:calendarColor(item.color)}:{}),
     ...(item.manual&&Object.hasOwn(item,'repeat')?repeatSettings(item.repeat,item.repeatEvery):{}),
     ...(item.flexibility?{flexibility:blockFlexibility(item.flexibility)}:{})})):[];
 
+export function taskScheduleOn(task,day){
+  return task.seriesSchedules?.findLast(rule=>rule.from<=day)||task;
+}
+
 export function taskOccursOn(task, date) {
   const day = dayKey(date);
-  if (!task.date || task.date > day || task.repeat&&task.repeat!=='none'&&task.excludedDays?.includes(day)) return false;
-  if (task.repeat === 'daily') return true;
-  if (task.repeat === 'weekdays') return date.getDay() !== 0 && date.getDay() !== 6;
-  const first = new Date(`${task.date}T00:00:00`);
-  if (task.repeat === 'weekly') return first.getDay() === date.getDay();
-  if (task.repeat === 'interval') return (dateNumber(date)-dateNumber(first))%(task.repeatEvery||2) === 0;
-  if (task.repeat === 'monthly' || task.repeat === 'yearly') {
+  const rule=taskScheduleOn(task,day);
+  if (!rule.date || rule.date > day || rule.repeatBefore&&day>=rule.repeatBefore ||
+      task.repeat&&task.repeat!=='none'&&task.excludedDays?.includes(day)) return false;
+  if (rule.repeat === 'daily') return true;
+  if (rule.repeat === 'weekdays') return date.getDay() !== 0 && date.getDay() !== 6;
+  const first = new Date(`${rule.date}T00:00:00`);
+  if (rule.repeat === 'weekly') return first.getDay() === date.getDay();
+  if (rule.repeat === 'interval') return (dateNumber(date)-dateNumber(first))%(rule.repeatEvery||2) === 0;
+  if (rule.repeat === 'monthly' || rule.repeat === 'yearly') {
     const last = new Date(date.getFullYear(),date.getMonth()+1,0).getDate();
-    return date.getDate() === Math.min(first.getDate(),last) && (task.repeat === 'monthly' || date.getMonth() === first.getMonth());
+    return date.getDate() === Math.min(first.getDate(),last) && (rule.repeat === 'monthly' || date.getMonth() === first.getMonth());
   }
-  return task.date === day;
+  return rule.date === day;
+}
+
+export function normalizeSeriesSchedule(value){
+  if(!isDay(value?.from)||!isDay(value.date)||value.date<value.from||!isTime(value.time)||
+    !Number.isInteger(value.minutes)||value.minutes<1||value.minutes>1440)return null;
+  return {from:value.from,date:value.date,time:value.time,minutes:value.minutes,...repeatSettings(value.repeat,value.repeatEvery)};
 }
 
 export function taskStatus(task, date = new Date()) {
@@ -155,6 +168,8 @@ function loadTask(task) {
     time:isTime(task.time) ? task.time : '',
     occurrenceTimes:Object.fromEntries(Object.entries(task.occurrenceTimes||{}).filter(([day,time])=>isDay(day)&&(time===''||isTime(time)))),
     occurrenceMinutes:Object.fromEntries(Object.entries(task.occurrenceMinutes||{}).filter(([day,minutes])=>isDay(day)&&Number.isInteger(minutes)&&minutes>0&&minutes<=1440)),
+    ...(Array.isArray(task.seriesSchedules)?{seriesSchedules:[...new Map(task.seriesSchedules.map(normalizeSeriesSchedule)
+      .filter(Boolean).map(rule=>[rule.from,rule])).values()].sort((a,b)=>a.from.localeCompare(b.from))}:{}),
     ...(Array.isArray(task.pinnedOccurrences)?{pinnedOccurrences:[...new Set(task.pinnedOccurrences.filter(isDay))]}:{}),
     ...(Array.isArray(task.excludedDays)?{excludedDays:task.excludedDays.filter(isDay)}:{}),
     estimate:Number.isInteger(task.estimate) && task.estimate > 0 && task.estimate <= 1440 ? task.estimate : null,

@@ -60,6 +60,8 @@ import {deadlinePace,estimateSamples,estimateSummary,suggestTaskEstimate,taskSpl
 import {blockSplitPreview,loadRoutinePhase,routinePhases} from './state.js';
 import {tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
+import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
+import {taskScheduleOn} from './state.js';
 import {calendarBlockTimeLabel,calendarBufferBands,calendarEntryOnDay,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,waitingForRecord} from './task-readiness.js';
@@ -4472,6 +4474,7 @@ function taskEditor(){
   const labels=[...new Set([...state.plannerLabels,...state.tasks.flatMap(item=>item.labels||[])])];
   return `${header(escape(projectName),task?'Edit task':'Add task')}
     ${taskDraft?.seriesOccurrence?seriesEditLabel(taskDraft.seriesOccurrence,'series'):''}
+    ${taskDraft?.seriesOccurrence&&task?.seriesSchedules?.length?'<p class="calendar-series-note">Changing the series schedule replaces earlier This and following settings. Skipped dates and booked blocks keep their dates.</p>':''}
     <form id="task-editor-form">
       <div class="task-detail-grid">
         <div class="task-detail-main">
@@ -5355,6 +5358,7 @@ function panelContent(id){
   if(id==='pagoda')return `${header('SETTINGS','Timer')}<form id="timer-settings"><div class="duration-fields"><div><label class="field-label" for="focus-minutes">Focus</label><div class="minute-field"><input id="focus-minutes" name="focus" inputmode="numeric" maxlength="6" value="${formatDuration(duration(state,'focus'))}" required></div></div><div><label class="field-label" for="break-minutes">Rest</label><div class="minute-field"><input id="break-minutes" name="break" inputmode="numeric" maxlength="6" value="${formatDuration(duration(state,'break'))}" required></div></div></div><label class="field-label" for="wrap-minutes">Wrap-up minutes</label><input id="wrap-minutes" name="wrapMinutes" type="number" min="0" max="15" step="1" value="${wrapUpMinutes(state.settings.wrapMinutes)}" required><p class="panel-subtle">Use the last few minutes to save your work. Set 0 to turn this off.</p><label class="field-label" for="intention">What are you making space for?</label><input id="intention" name="intention" value="${escape(state.intention)}" placeholder="e.g. Understand a little more" maxlength="160"><p class="panel-subtle">${state.timer.id?'New durations apply to your next session.':'Choose a pace that works for you.'}</p><div class="panel-actions"><button class="panel-primary" type="submit">Save rhythm</button><button type="button" class="text-button" id="panel-timer-toggle">${state.timer.status==='running'?'Pause timer':state.timer.status==='paused'?'Continue timer':'Start timer'}</button></div></form>${timerNotificationControls()}<button type="button" class="text-button" id="open-break-ideas">Manage break ideas</button>${timerRoutines()}`;
   if(id==='task-editor')return taskEditor();
   if(id==='block-editor')return blockEditor();
+  if(id==='following-task')return followingTaskMarkup();
   if(id==='capture')return `${header('QUICK CAPTURE','Leave a thought here.')}
     <form id="capture-form">
       <label class="sr-only" for="capture-text">Quick note</label>
@@ -5615,6 +5619,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='music'&&panel){panel.classList.remove('music-hidden','music-mini');panel.querySelector('.music-mini-bar').hidden=true;panel.setAttribute('aria-hidden','false');panel.setAttribute('aria-modal','true');panel.querySelector('h2').id='panel-title';panel.setAttribute('aria-labelledby','panel-title');panel.removeAttribute('aria-label');panel.inert=false;}
   else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
+  if(id==='following-task')panel.classList.add('task-editor','event-editor');
   if(id==='progress')panel.classList.add('focus-today-panel');
   if(id==='day-recap')panel.classList.add('day-recap-panel');
   if(id==='garden-tools'){panel.classList.add('garden-tools-panel');filterGardenTools(panel);}
@@ -5628,6 +5633,10 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='capture')captureDraft=bindCaptureDraft(panel.querySelector('#capture-text'),storage);
   const scheduleForm=panel.querySelector('#task-editor-form,#block-editor-form');
   if(scheduleForm)updateScheduleEditor(scheduleForm);
+  const followingForm=panel.querySelector('#following-task-form');
+  if(followingForm)refreshFollowingTask(followingForm);
+  const eventForm=panel.querySelector('#calendar-event-form');
+  if(eventForm)refreshFollowingEvent(eventForm);
   if(id==='task-editor')rememberTaskEditor(scheduleForm);
   if(id==='music')syncSound();
   positionPanel(panel,anchor);wake();
@@ -5664,7 +5673,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   else if(restore&&lastAnchor&&!returnToRecap(place)){
     if(returnSlot&&canUseCalendarCursor()){
       returnToCalendarSlot(returnSlot);
-    }else if(workspace==='calendar'&&['task-editor','block-editor','calendar-block'].includes(closed)){
+    }else if(workspace==='calendar'&&['task-editor','block-editor','following-task','calendar-block'].includes(closed)){
       restoreCalendarEditorFocus(lastAnchor);
     }else{
       const anchor=lastAnchor.isConnected?lastAnchor:lastAnchor.classList.contains('recap-entry')&&recapOrigin?.isConnected?recapOrigin:
@@ -6041,7 +6050,7 @@ function renderPlannerDays(now=new Date()){
   replayRenderKey=actual?actualReplayKey(now):'';
   const headers=plannerDays.map(date=>{
     const key=dayKey(date),current=key===today;
-    const allDay=actual?[]:tasks.filter(task=>!task.time&&(taskOccursOn(task,date)||!task.date&&task.deadline===key)&&(showCompleted||taskStatus(task,date)!=='done'));
+    const allDay=actual?[]:tasks.filter(task=>!taskScheduleOn(task,key).time&&(taskOccursOn(task,date)||!task.date&&task.deadline===key)&&(showCompleted||taskStatus(task,date)!=='done'));
     const imports=actual?[]:allDayEvents(events,date);
     const create=workspace==='calendar'&&!actual;
     const stamp=`<span>${current?'Today':date.toLocaleDateString([],{weekday:'short'})}</span><strong>${date.getDate()}</strong>`;
@@ -6201,7 +6210,7 @@ function showScheduledBlock(destination,reveal=false){
   const task=taskId&&state.tasks.find(item=>item.id===taskId);
   const block=blockId&&task?.blocks?.find(item=>item.id===blockId);
   const day=event?eventOccurrenceDay(event):block?.date||(!blockId&&task?(task.repeat==='none'?task.date:date):'');
-  if(!day||!event&&!block&&(!taskOccursOn(task,new Date(day+'T12:00:00'))||task.time&&!scheduledTaskTime(task,day))){
+  if(!day||!event&&!block&&(!taskOccursOn(task,new Date(day+'T12:00:00'))||taskScheduleOn(task,day).time&&!scheduledTaskTime(task,day))){
     toast('That calendar block is no longer scheduled.');announce('That calendar block is no longer scheduled.');
     return true;
   }
@@ -6438,12 +6447,12 @@ function taskCalendarDestination(task,anchor){
   const destination=(date,blockId=null)=>({taskId:task.id,blockId,date});
   if(data?.block)return destination(data.occurrence,data.block);
   const anchored=data?.occurrence;
-  if(anchored&&taskOccursOn(task,new Date(anchored+'T12:00:00'))&&(!task.time||scheduledTaskTime(task,anchored)))return destination(anchored);
+  if(anchored&&taskOccursOn(task,new Date(anchored+'T12:00:00'))&&(!taskScheduleOn(task,anchored).time||scheduledTaskTime(task,anchored)))return destination(anchored);
   const today=dayKey();
   const blocks=(task.blocks||[]).filter(item=>!item.taskDay||!task.excludedDays?.includes(item.taskDay))
     .map(item=>({date:item.date,time:item.time,blockId:item.id}));
   const date=task.date&&nextTaskDate(task,new Date(),true);
-  if(date&&(!task.time||scheduledTaskTime(task,date)))blocks.push({date,time:scheduledTaskTime(task,date)});
+  if(date&&(!taskScheduleOn(task,date).time||scheduledTaskTime(task,date)))blocks.push({date,time:scheduledTaskTime(task,date)});
   blocks.sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time));
   const block=blocks.find(item=>item.date>=today)||blocks.at(-1);
   return block?destination(block.date,block.blockId):null;
@@ -6789,7 +6798,7 @@ function onCalendarDrop(event){
   const task=state.tasks.find(item=>item.id===drag.task);
   if(!task)return;
   const weekday=new Date(`${column.dataset.date}T00:00:00`).getDay();
-  if(drag.move&&!drag.block&&task.repeat==='weekdays'&&(weekday===0||weekday===6)){
+  if(drag.move&&!drag.block&&taskScheduleOn(task,drag.occurrence).repeat==='weekdays'&&(weekday===0||weekday===6)){
     toast('This task repeats on weekdays. Choose a weekday.');return;
   }
   const minute=Number(column.dataset.from||0)+dropMinute(event,column);
@@ -6815,20 +6824,22 @@ function rescheduleTaskOccurrence(task,original,date,minute,minutes){
 }
 function commitCalendarDrop(task,drag,date,minute,scope){
   if(drag.move&&(calendarTaskBlock(task,drag.block,drag.occurrence)?.pinned||
-    scope==='series'&&changesPinnedSchedule(task,{...task,date,time:timeValue(minute)}))){
+    scope==='series'&&changesPinnedSchedule(task,{...task,date,time:timeValue(minute),seriesSchedules:[]}))){
     toast('Use Edit block in Calendar to move a pinned block.');return;
   }
   const recurringSlot=drag.move&&!drag.block&&repeats(task)&&calendarTaskBlock(task,null,drag.occurrence);
   if(recurringSlot&&!scope){
     chooseCalendarEditScope(drag.occurrence,choice=>{
       const current=state.tasks.find(item=>item.id===task.id);
-      if(current)commitCalendarDrop(current,drag,date,minute,choice);
-    });
+      if(!current)return;
+      if(choice==='following')openFollowingTask(current,calendarScroll,drag.occurrence,{date,time:timeValue(minute)});
+      else commitCalendarDrop(current,drag,date,minute,choice);
+    },task);
     return;
   }
   if(scope&&!recurringSlot){toast('This occurrence changed. Reopen it before moving.');return;}
   const finishUndo=captureTaskChange(task,scope==='occurrence'?['blocks','occurrenceTimes','occurrenceMinutes']:
-    drag.block||!drag.move?['blocks']:['date','time','occurrenceTimes']);
+    drag.block||!drag.move?['blocks']:['date','time','occurrenceTimes','seriesSchedules']);
   const before=state.activeTask;
   let blockId=drag.block;
   if(scope==='occurrence'){
@@ -6843,6 +6854,7 @@ function commitCalendarDrop(task,drag,date,minute,scope){
       task.occurrenceTimes={...task.occurrenceTimes,[date]:timeValue(minute)};
     }else{
       scheduleTask(task,date,minute);
+      if(scope==='series'&&task.seriesSchedules?.length)task.seriesSchedules=[];
       if(scope!=='series')task.occurrenceTimes={};
     }
   }
@@ -7809,8 +7821,11 @@ function defaultEventCalendar(){
 const calendarEditScope=$('#calendar-edit-scope');
 let applyCalendarEditScope;
 const repeats=item=>Boolean(item?.repeat&&item.repeat!=='none');
-function chooseCalendarEditScope(day,apply){
+function chooseCalendarEditScope(day,apply,rule){
   $('#calendar-edit-scope-date').textContent=`Editing the occurrence on ${shortScheduleDate(day)}. Which dates should change?`;
+  const following=calendarEditScope.querySelector('[data-scope="following"]');
+  following.hidden=!rule;
+  $('#calendar-edit-scope-dates').textContent=rule?`Current dates · ${nextSeriesDates(rule,day).map(shortScheduleDate).join(', ')}`:'';
   applyCalendarEditScope=apply;
   calendarEditScope.showModal();
 }
@@ -7823,12 +7838,95 @@ calendarEditScope.addEventListener('click',event=>{
   if(scope!=='cancel')apply?.(scope);
 });
 function seriesEditLabel(day,scope){
-  return `<p class="calendar-series-note">${scope==='occurrence'?'This occurrence':'Entire series'} · ${escape(shortScheduleDate(day))}</p>`;
+  const label={occurrence:'This occurrence',series:'Entire series',following:'This and following'}[scope];
+  return `<p class="calendar-series-note">${label} · ${escape(shortScheduleDate(day))}</p>`;
 }
+
+function seriesPreviewMarkup(from,before,after,exceptions,exceptionDays,formatBefore,formatAfter){
+  const list=(title,dates,format)=>`<section><h4>${title}</h4>${dates.length?`<ul>${dates.map(day=>
+    `<li>${escape(shortScheduleDate(day))}${format?` <small>${escape(format(day))}</small>`:''}</li>`).join('')}</ul>`:'<p>No dates in this part of the series.</p>'}</section>`;
+  const saved=[...new Set(exceptionDays)].filter(day=>day>=from).sort();
+  const dates=saved.slice(0,4).map(shortScheduleDate).join(', ');
+  return `<h3>Review recurring changes</h3><div class="series-preview-dates">
+    ${list('Current dates',before,formatBefore)}${list('After saving',after,formatAfter)}</div>
+    <p>Dates before <strong>${escape(shortScheduleDate(from))}</strong> stay as saved.</p>
+    <p>${escape(exceptions)}</p>
+    ${dates?`<p><strong>Saved exceptions</strong> · ${escape(dates)}${saved.length>4?` and ${saved.length-4} more`:''}</p>`:''}`;
+}
+
+let followingTaskDraft;
+function openFollowingTask(task,anchor,from,adjustment={}){
+  const rule=taskScheduleOn(task,from);
+  followingTaskDraft={taskId:task.id,from,date:from,time:rule.time||'09:00',minutes:rule.minutes||task.estimate||60,
+    ...repeatSettings(rule.repeat,rule.repeatEvery),...adjustment};
+  openPanel('following-task',anchor);
+}
+function followingTaskMarkup(){
+  const {taskId,from,date,time,minutes,repeat,repeatEvery}=followingTaskDraft;
+  const task=state.tasks.find(item=>item.id===taskId);
+  return `${header('CALENDAR','Edit this and following')}${seriesEditLabel(from,'following')}
+    <p>${escape(task?.text||'Task unavailable')}</p>
+    <form id="following-task-form">
+      <div class="task-editor-grid">
+        <label class="event-field">First day<input name="date" type="date" min="${from}" value="${date}" required></label>
+        <label class="event-field">Start time<input name="time" type="time" value="${time}" required></label>
+        <label class="event-field">Duration (min)<input name="minutes" type="number" min="1" max="1440" value="${minutes}" required></label>
+        <label class="event-field">Repeat<select name="repeat">${Object.entries(taskFrequencies).map(([key,label])=>
+          `<option value="${key}" ${key===repeat?'selected':''}>${label}</option>`).join('')}</select></label>
+        <label class="event-field" data-following-interval ${repeat==='interval'?'':'hidden'}>Days between<input name="repeatEvery" type="number" min="2" max="365" value="${repeatEvery}" required ${repeat==='interval'?'':'disabled'}></label>
+      </div>
+      <div class="series-preview" data-series-preview aria-live="polite"></div>
+      <p class="event-error" role="alert" hidden></p>
+      <div class="panel-actions"><button type="submit" class="panel-primary">Save this and following</button></div>
+    </form>`;
+}
+function followingTaskPlan(form,makeId){
+  const {taskId,from}=followingTaskDraft;
+  const task=state.tasks.find(item=>item.id===taskId);
+  const {date,time,minutes,repeat,repeatEvery}=form.elements;
+  const updated=task&&followingTaskSchedule(task,{from,date:date.value,time:time.value,minutes:minutes.valueAsNumber,
+    repeat:repeat.value,repeatEvery:repeatEvery.valueAsNumber},makeId);
+  return updated?{task,updated,from}:null;
+}
+function refreshFollowingTask(form){
+  const interval=form.elements.repeat.value==='interval';
+  form.elements.repeatEvery.disabled=!interval;
+  form.querySelector('[data-following-interval]').hidden=!interval;
+  const plan=followingTaskPlan(form,day=>`preview:${day}`);
+  const preview=form.querySelector('[data-series-preview]');
+  if(!plan){preview.textContent='Choose a valid start date on or after the selected occurrence.';return;}
+  const {task,updated,from}=plan;
+  const timing=(item,day)=>{
+    const slot=calendarTaskBlock(item,null,day);
+    return slot?`${timeLabel(slot.start.getHours()*60+slot.start.getMinutes())} · ${minutesLabel(slot.minutes)}${slot.pinned?' · pinned':''}`:'';
+  };
+  const changes=seriesPreviewMarkup(from,nextSeriesDates(task,from),nextSeriesDates(updated,from),
+    'Skipped dates, one-off edits, pins, and separately booked blocks keep their dates. Focus and completions stay on this task.',
+    [...(task.excludedDays||[]),...(task.pinnedOccurrences||[]),...Object.keys(task.occurrenceTimes||{}),
+      ...Object.keys(task.occurrenceMinutes||{}),...(task.blocks||[]).map(block=>block.taskDay||block.date)],
+    day=>timing(task,day),day=>timing(updated,day));
+  if(preview.innerHTML!==changes)preview.innerHTML=changes;
+}
+function saveFollowingTask(form){
+  const plan=followingTaskPlan(form);
+  if(!plan){
+    const error=form.querySelector('[role="alert"]');
+    error.hidden=false;error.textContent='The starting occurrence or proposed schedule is unavailable.';return;
+  }
+  const {task,updated}=plan;
+  const fields=['seriesSchedules','blocks','pinnedOccurrences','occurrenceTimes','occurrenceMinutes'];
+  const capture=captureTaskChange(task,fields);
+  for(const key of fields)task[key]=updated[key];
+  const undo=capture();
+  if(!persist()){undo?.(state);return;}
+  finishCalendarEdit();
+  confirmChange('Task schedule updated for this and following dates.',undo);
+}
+
 function openCalendarEvent(anchor,draft=null){
   const day=anchor?.dataset.eventDay,series=state.calendarEvents.find(item=>item.id===anchor?.dataset.calendarEvent);
   if(!draft&&day&&series?.manual&&repeats(series)){
-    chooseCalendarEditScope(day,scope=>openCalendarEvent(anchor,{scope,occurrenceDay:day}));
+    chooseCalendarEditScope(day,scope=>openCalendarEvent(anchor,{scope,occurrenceDay:day}),eventSeriesRule(series));
     return;
   }
   eventDraft=draft;
@@ -7974,7 +8072,8 @@ const taskColorForEvent=color=>taskCalendarColor(color)||({blue:'lake',slate:'#9
 function calendarEventEditor(){
   const series=state.calendarEvents.find(item=>item.manual&&item.id===lastAnchor?.dataset.calendarEvent);
   const occurrenceOnly=eventDraft?.scope==='occurrence';
-  const event=occurrenceOnly&&series?calendarEventOccurrences([series],new Date(eventDraft.occurrenceDay+'T12:00:00'))
+  const following=eventDraft?.scope==='following';
+  const event=(occurrenceOnly||following)&&series?calendarEventOccurrences([series],new Date(eventDraft.occurrenceDay+'T12:00:00'))
     .find(item=>eventOccurrenceDay(item)===eventDraft.occurrenceDay)||series:series;
   const draft=eventDraft||calendarDraft(),source=draft.task;
   const type=source||draft.type==='task'?'task':'event';
@@ -7994,13 +8093,13 @@ function calendarEventEditor(){
   return `${header('CALENDAR',heading)}
     ${eventDraft?.scope?seriesEditLabel(eventDraft.occurrenceDay,eventDraft.scope):''}
     <form id="calendar-event-form" data-event-id="${escape(event?.id)}" data-source-task="${escape(source?.id)}">
-      <fieldset class="calendar-entry-type" ${occurrenceOnly?'hidden':''}><legend class="sr-only">Entry type</legend>
+      <fieldset class="calendar-entry-type" ${occurrenceOnly||following?'hidden':''}><legend class="sr-only">Entry type</legend>
         ${['event','task'].map(kind=>`<label><input class="sr-only" type="radio" name="entryType" value="${kind}" ${type===kind?'checked':''}><span>${kind==='event'?'Event':'Task'}</span></label>`).join('')}
       </fieldset>
       <label class="event-field">Title<input name="title" value="${escape(title)}" maxlength="${Math.max(160,title.length)}" placeholder="Class, study session, or appointment" required></label>
       <label class="event-all-day"><input type="checkbox" name="allDay" ${allDay?'checked':''}> All day</label>
       <div class="event-date-grid">
-        <label class="event-field"><span data-event-start-label>${allDay?(type==='task'?'Date':'First day'):'Start date'}</span><input name="startDay" type="date" value="${event?.day||dayKey(start)}" required></label>
+        <label class="event-field"><span data-event-start-label>${allDay?(type==='task'?'Date':'First day'):'Start date'}</span><input name="startDay" type="date" value="${event?.day||dayKey(start)}" ${following?`min="${eventDraft.occurrenceDay}"`:''} required></label>
         ${timeField('startTime',time(start),'Start time')}
         <label class="event-field" data-event-end-date ${allDay&&type==='task'?'hidden':''}><span data-event-end-label>${allDay?'Last day':'End date'}</span><input name="endDay" type="date" value="${endDay}" required ${allDay&&type==='task'?'disabled':''}></label>
         ${timeField('endTime',time(end),'End time')}
@@ -8020,14 +8119,15 @@ function calendarEventEditor(){
       <label class="event-field">Notes <textarea name="description" rows="2" maxlength="3000" placeholder="Optional">${escape(event?.description??source?.description)}</textarea></label>
       <details class="event-advanced" data-event-planning ${type==='task'?'hidden':''}><summary>Planning options</summary>${eventBufferFields(event,allDay)}${flexibilityFields(event?.flexibility)}</details>
       <p class="event-error" role="alert" hidden></p>
-      <div class="panel-actions">${event&&!occurrenceOnly?`<button type="button" class="text-button event-delete" id="delete-calendar-event">${repeats(event)?'Delete series':'Delete event'}</button>`:''}<button class="panel-primary" data-save-calendar-entry>Save ${type}</button></div>
+      ${following?'<div class="series-preview" data-series-preview aria-live="polite"></div>':''}
+      <div class="panel-actions">${event&&!occurrenceOnly&&!following?`<button type="button" class="text-button event-delete" id="delete-calendar-event">${repeats(event)?'Delete series':'Delete event'}</button>`:''}<button class="panel-primary" data-save-calendar-entry>${following?'Save this and following':`Save ${type}`}</button></div>
     </form>`;
 }
 function syncCalendarEntry(form){
   const {elements}=form,task=elements.entryType.value==='task',allDay=elements.allDay.checked;
   const type=task?'task':'event';
   $('#panel-title').textContent=`${form.dataset.eventId||form.dataset.sourceTask?'Edit':'New'} ${type}`;
-  form.querySelector('[data-save-calendar-entry]').textContent=`Save ${type}`;
+  form.querySelector('[data-save-calendar-entry]').textContent=eventDraft?.scope==='following'?'Save this and following':`Save ${type}`;
   for(const selector of ['[data-event-calendar]','[data-event-planning]'])form.querySelector(selector).hidden=task;
   form.querySelector('[data-entry-task]').hidden=!task;
   form.querySelector('[data-event-end-date]').hidden=task&&allDay;
@@ -8040,10 +8140,30 @@ function syncCalendarEntry(form){
   form.querySelector('[data-event-interval]').hidden=elements.repeatEvery.disabled;
   form.querySelector('.event-error').hidden=true;
   updateCalendarColorPreview(form);
+  refreshFollowingEvent(form);
+}
+function refreshFollowingEvent(form){
+  const preview=form.querySelector('[data-series-preview]');
+  if(!preview)return;
+  const series=state.calendarEvents.find(item=>item.id===form.dataset.eventId),from=eventDraft.occurrenceDay;
+  const fields=Object.fromEntries(new FormData(form));
+  let split;
+  try{
+    const event=calendarEventFromFields({...fields,allDay:Object.hasOwn(fields,'allDay')},'preview');
+    if(series)split=splitFollowingEvent(series,event,from);
+  }catch{/* The editor validates incomplete fields before saving. */}
+  if(!split){preview.textContent='Choose valid dates and times within this part of the series.';return;}
+  const time=event=>event.day?'All day':calendarBlockTimeLabel({event});
+  const changes=seriesPreviewMarkup(from,nextSeriesDates(eventSeriesRule(series),from),
+    nextSeriesDates(eventSeriesRule(split.following),from),
+    'Skipped and separately edited occurrences keep their dates. Skips still apply wherever the new pattern reaches those dates.',
+    series.excludedDays||[],
+    ()=>time(series),()=>time(split.following));
+  if(preview.innerHTML!==changes)preview.innerHTML=changes;
 }
 function canConvertCalendarTask(task){
   const id=task.id;
-  return !(task.blocks?.length||Object.keys(task.occurrenceTimes||{}).length||task.subtasks?.length||
+  return !(task.blocks?.length||task.seriesSchedules?.length||Object.keys(task.occurrenceTimes||{}).length||task.subtasks?.length||
     task.comments?.length||task.reference||task.resumeNote||task.resumeResource||task.resumeLocation||task.labels?.length||task.projectId||
     task.deadline||task.reminderAt||task.waitingFor||task.snoozedUntil||task.energy||taskPriority(task)!==4||
     task.done||task.completedOn||task.completions?.length||task.prerequisiteIds?.length||
@@ -8062,7 +8182,8 @@ function saveCalendarEntry(form){
   const existingEvent=previousEvents.find(item=>item.manual&&item.id===eventId);
   const existingTask=previousTasks.find(item=>item.id===sourceTask);
   if(eventId&&!existingEvent||sourceTask&&!existingTask)return;
-  const taskMode=fields.entryType==='task',allDay=Object.hasOwn(fields,'allDay');
+  const followingDay=eventDraft?.scope==='following'?eventDraft.occurrenceDay:null;
+  const taskMode=!followingDay&&fields.entryType==='task',allDay=Object.hasOwn(fields,'allDay');
   const error=form.querySelector('.event-error');
   const reject=message=>{error.textContent=message;error.hidden=false;};
   const occurrenceDay=eventDraft?.scope==='occurrence'?eventDraft.occurrenceDay:null;
@@ -8111,13 +8232,19 @@ function saveCalendarEntry(form){
     if(flexibility)event.flexibility=flexibility;
     if(color)event.color=color;
     event.calendarId=state.calendars.some(item=>item.id===fields.calendarId)?fields.calendarId:personalCalendarId;
-    if(occurrenceDay){
+    if(followingDay){
+      const split=existingEvent&&splitFollowingEvent(existingEvent,{...event,id:'manual:'+crypto.randomUUID()},followingDay);
+      if(!split){reject('Choose a start on or after the selected occurrence, within this repeating section and outside saved skips for a one-time event.');return;}
+      revisedSeries=split.earlier;event=split.following;
+      state.calendarEvents=[...previousEvents.map(item=>item===existingEvent?revisedSeries:item),event];
+    }else if(occurrenceDay){
       delete event.repeat;delete event.repeatEvery;
       event.id='manual:'+crypto.randomUUID();
       revisedSeries={...existingEvent,excludedDays:[...(existingEvent.excludedDays||[]),occurrenceDay]};
       state.calendarEvents=[...previousEvents.map(item=>item===existingEvent?revisedSeries:item),event];
     }else{
       if(existingEvent?.excludedDays&&event.repeat)event.excludedDays=existingEvent.excludedDays;
+      if(existingEvent?.repeatBefore&&event.repeat)event.repeatBefore=existingEvent.repeatBefore;
       state.calendarEvents=existingEvent?previousEvents.map(item=>item===existingEvent?event:item):[...previousEvents,event];
     }
     if(existingTask)state.tasks=previousTasks.filter(item=>item!==existingTask);
@@ -8151,7 +8278,7 @@ function saveCalendarEntry(form){
   }:undefined;
   finishCalendarEdit();
   const hidden=state.hiddenCalendars.includes(taskMode?'tasks':event.calendarId);
-  const kind=taskMode?'Task':'Event',message=revisedSeries?'Event occurrence updated.':converted?`Converted to ${kind.toLowerCase()}.`:`${kind} ${eventId||sourceTask?'updated':'added'}.`;
+  const kind=taskMode?'Task':'Event',message=followingDay?'Event updated for this and following dates.':revisedSeries?'Event occurrence updated.':converted?`Converted to ${kind.toLowerCase()}.`:`${kind} ${eventId||sourceTask?'updated':'added'}.`;
   confirmChange(hidden?`${message} Its calendar is hidden.`:message,undo,undefined,
     taskMode?{taskId:task.id,date:task.date}:{eventId:event.id});
 }
@@ -8803,18 +8930,17 @@ root.addEventListener('click',e=>{
     const anchor=lastAnchor,{task:id,block,occurrence,taskDay}=anchor.dataset;
     const task=state.tasks.find(item=>item.id===id);
     const slot=task&&calendarTaskBlock(task,block,occurrence);
-    if(slot?.pinned){
-      openBlockEditor(id,anchor,block||null,block?null:{
-        originalOccurrence:occurrence,date:occurrence,time:scheduledTaskTime(task,occurrence),minutes:slot.minutes,
-        ...(repeats(task)?{scopeDay:occurrence}:{})
-      });
-    }else if(slot&&repeats(task)&&(!block||taskDay)){
-      chooseCalendarEditScope(occurrence,scope=>{
-        if(scope==='series')openTaskEditor(id,anchor,{seriesOccurrence:occurrence});
+    if(slot&&repeats(task)&&(!block||taskDay)){
+      const from=taskDay||occurrence;
+      chooseCalendarEditScope(from,scope=>{
+        if(scope==='following')openFollowingTask(task,anchor,from);
+        else if(scope==='series')openTaskEditor(id,anchor,{seriesOccurrence:from});
         else openBlockEditor(id,anchor,block||null,{
           scopeDay:occurrence,...(!block?{originalOccurrence:occurrence,date:occurrence,time:scheduledTaskTime(task,occurrence),minutes:slot.minutes}:{})
         });
-      });
+      },taskOccursOn(task,new Date(from+'T12:00:00'))?task:null);
+    }else if(slot?.pinned&&!block){
+      openBlockEditor(id,anchor,null,{originalOccurrence:occurrence,date:occurrence,time:scheduledTaskTime(task,occurrence),minutes:slot.minutes});
     }else if(block)openBlockEditor(id,anchor,block);
     else openTaskEditor(id,anchor);
   }
@@ -8977,6 +9103,8 @@ root.addEventListener('input',e=>{
     if(e.target.form?.id==='task-editor-form')updateTaskColorFields(e.target.form);
   }
   if(e.target.form?.matches('#calendar-event-form,#calendar-list-form'))updateCalendarColorPreview(e.target.form);
+  if(e.target.form?.id==='calendar-event-form')refreshFollowingEvent(e.target.form);
+  if(e.target.form?.id==='following-task-form')refreshFollowingTask(e.target.form);
   if(e.target.name==='resumeResource')e.target.setCustomValidity('');
   if(e.target.form?.id==='build-week-form'){
     const results=$('#week-draft-results');
@@ -9136,6 +9264,7 @@ root.addEventListener('change',event=>{
     row.querySelectorAll('[data-ritual-times] input').forEach(input=>input.disabled=!timed);
   }
   if(form?.id==='calendar-list-form')updateCalendarColorPreview(form);
+  if(form?.id==='following-task-form')refreshFollowingTask(form);
   if(form?.id==='calendar-event-form'){
     const {elements}=form;
     if(event.target===elements.startDay&&elements.endDay.value<elements.startDay.value)elements.endDay.value=elements.startDay.value;
@@ -9412,6 +9541,7 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='ritual-schedules-form'){saveRitualSchedules(e.target);return;}
   if(e.target.id==='calendar-list-form'){saveCalendarList(e.target);return;}
   if(e.target.id==='calendar-event-form'){saveCalendarEntry(e.target);return;}
+  if(e.target.id==='following-task-form'){saveFollowingTask(e.target);return;}
   if(e.target.id==='event-buffer-form'){
     const form=e.target,prior=state.calendarEvents;
     const existing=prior.find(event=>event.id===form.dataset.eventId&&!event.day);
@@ -9584,6 +9714,8 @@ root.addEventListener('submit',e=>{
     };
     if(existing&&(taskDraft?.seriesOccurrence?['date','repeat','repeatEvery']:['date','time','repeat','repeatEvery'])
       .some(key=>task[key]!==existing[key]))task.occurrenceTimes={};
+    if(existing?.seriesSchedules?.length&&(repeat==='none'||taskDraft?.seriesOccurrence&&
+      ['date','time','repeat','repeatEvery','estimate'].some(key=>task[key]!==existing[key])))task.seriesSchedules=[];
     if(existing&&changesPinnedSchedule(existing,{...existing,...task})){
       toast('Use Edit block in Calendar to move a pinned block.');announce('Use Edit block in Calendar to move a pinned block.');return;
     }

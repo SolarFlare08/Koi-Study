@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.2.8',date:'2026-12-01',title:'Review recurring edits before saving',changes:[
+    'Choose This and following when editing a repeating event or timed task block.',
+    'Compare the next few dates and see how earlier occurrences and saved exceptions are handled before you save.'
+  ]},
   {version:'6.2.7',date:'2026-12-01',title:'Protect important study blocks',changes:[
     'Pin a timed task block or one recurring occurrence. Replanning, bulk moves, and trade-off suggestions keep it in place.',
     'Review overlaps before deliberately moving a pinned block. The pin stays with the block at its new time.'
