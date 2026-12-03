@@ -242,6 +242,7 @@ export function planBackupRestore(storage,current,incoming,sections){
   });
   section('garden','Garden & focus','Focus history, landscape, and preferences.',apply=>{
     stateList(apply,'history','Focus and rest sessions');stateList(apply,'breakIdeas','Break ideas');stateList(apply,'routines','Timer routines');
+    stateList(apply,'courseSessions','Paused course sessions');
     stateList(apply,'gardenGrowth','Garden landmarks',item=>JSON.stringify([item.kind,item.sourceId]));
     stateList(apply,'gardenLooks','Saved Garden looks');
     stateList(apply,'soundtracks','Saved soundtracks');
@@ -270,7 +271,7 @@ const rehearsalSections={
   reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections'],fields:['readingShelfRows'],ritual:'annotate'},
   journal:{lists:['journalTemplates','weeklyReflections'],ritual:'journal'},
   stitchbook:{lists:[],ritual:'crochet'},
-  garden:{lists:['history','breakIdeas','routines','gardenGrowth','gardenLooks','soundtracks','focusSetups','gardenLayouts','gardenArrangements','postcardViewpoints'],fields:preferences}
+  garden:{lists:['history','courseSessions','breakIdeas','routines','gardenGrowth','gardenLooks','soundtracks','focusSetups','gardenLayouts','gardenArrangements','postcardViewpoints'],fields:preferences}
 };
 const emptyBackupData=()=>({state:{},journal:[],crochet:{projects:[],yarn:[],usage:[],timeLog:[]},captures:[]});
 function collectRehearsalData(data,id){
@@ -331,7 +332,7 @@ function loadedRehearsalCounts(parsed){
     reading:{'Library books':state.libraryBooks.length,'Finished books':state.finishedBooks.length,'Annotation logs':entries.filter(day=>day.annotate).length,'Chapter notes':state.readingNotes.length},
     journal:{Entries:journal.length},
     stitchbook:{Projects:crochet.projects.length,Yarns:crochet.yarn.length,'Usage logs':crochet.usage.length},
-    garden:{'Focus duration':`${state.settings.focus} min`,'Break duration':`${state.settings.break} min`,'Recorded sessions':state.history.length}
+    garden:{'Focus duration':`${state.settings.focus} min`,'Break duration':`${state.settings.break} min`,'Recorded sessions':state.history.length,'Paused courses':state.courseSessions.length}
   };
 }
 

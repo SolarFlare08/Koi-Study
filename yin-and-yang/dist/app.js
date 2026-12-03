@@ -8,6 +8,7 @@ import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCal
 import {addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {currentFocusPause,editFocusPause} from './focus-replay.js';
 import {handoffLink,sessionHandoff,nextFocusSubtask} from './session-handoff.js';
+import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
 import {installExamPlans} from './exam-plans.js';
 import {installMistakeNotebook,mistakeSource,needsRetry} from './mistake-notebook.js';
 import {bundleProgress,installBundleEditor} from './task-bundles.js';
@@ -695,16 +696,18 @@ const officeHours=installOfficeHours({getState:()=>state,focusedTask,notify:toas
   save:saveOfficeQuestions});
 $('#stuck-now').onclick=$('#focus-stuck').onclick=officeHours.captureFocused;
 const pickupButton=$('#pick-up-here'),pickupPanel=$('#focus-pick-up');
+const coursesButton=$('#focus-course-sessions');
 const renderReference=installReferenceEditor({button:$('#pin-focus-reference'),card:$('#focus-reference'),
-  getTask:()=>state.tasks.find(task=>task.id===pickupPanel.dataset.taskId),
+  getTask:()=>courseTaskContext(state.tasks.find(task=>task.id===pickupPanel.dataset.taskId),state.timer),
   notify:message=>{toast(message);announce(message);},
   save:(id,reference)=>{
     const task=state.tasks.find(item=>item.id===id);if(!task)return false;
-    const previous=task.reference;task.reference=reference;
-    if(!persist()){task.reference=previous;return false;}
+    const previous=task.reference,timer=state.timer;task.reference=reference;
+    if(timer.courseContext?.taskId===id)state.timer={...timer,courseContext:{...timer.courseContext,reference}};
+    if(!persist()){task.reference=previous;state.timer=timer;return false;}
     render();return true;
   }});
-installMiniTimer({launch:$('#open-mini-timer'),getState:()=>state,taskTitle:()=>focusedTask()?.text,reference:()=>focusedTask()?.reference,
+installMiniTimer({launch:$('#open-mini-timer'),getState:()=>state,taskTitle:()=>focusedTask()?.text,reference:()=>courseTaskContext(focusedTask(),state.timer)?.reference,
   savePauseNote,
   toggle:()=>timerButton.click(),extend:()=>action(()=>extendTimer(state,300000)),
   capture:text=>{saveCapture(storage,text,currentCaptureContext());renderCaptures();},notify:toast});
@@ -1203,7 +1206,8 @@ function focusOrderPins(date){
   return planned?[...new Set([...pins,planned.taskId])]:pins;
 }
 function gardenFocusQueue(date=new Date(),tasks=gardenTasks(),tasksById=taskIndex()){
-  return focusTaskQueue(tasks,date,focusOrderPins(date),tasksById);
+  const parked=new Set(state.courseSessions.map(item=>item.timer.courseContext.taskId));
+  return focusTaskQueue(parked.size?tasks.filter(task=>!parked.has(task.id)):tasks,date,focusOrderPins(date),tasksById);
 }
 function pinnedFirstTask(date=new Date()){
   const day=dayKey(date),pin=state.tomorrowPin?.day===day?state.tomorrowPin:state.tomorrowPlan?.day===day?state.tomorrowPlan:null;
@@ -1286,6 +1290,7 @@ function pauseBundleForTask(taskId){
 function taskIndex(){return new Map(state.tasks.map(task=>[task.id,task]));}
 function waitingOn(task){return task?.prerequisiteIds?.length?unfinishedPrerequisites(task,taskIndex()):[];}
 function focusedTask(date=new Date()){
+  if(state.timer.courseContext)return state.tasks.find(task=>task.id===state.timer.courseContext.taskId);
   if(state.timer.mistakeId)return state.tasks.find(task=>task.id===state.timer.taskSnapshot?.id);
   if(state.timer.block)return state.tasks.find(task=>task.id===state.timer.block.taskId&&!task.waitingFor);
   const plan=state.timer.taskPlan;
@@ -1332,6 +1337,11 @@ function saveTaskSelection(task,minutes,{settleFirst=true,handoff}={}){
 }
 function requestTaskSelection(task,anchor){
   checkCompletion();
+  if(state.courseSessions.some(item=>item.timer.courseContext.taskId===task.id)){
+    if(workspace==='focus')openPanel('course-sessions',anchor);
+    else toast('Resume this paused session from Courses in Garden.');
+    return false;
+  }
   const current=focusedTask(),sessionId=current&&currentHandoffSession(current.id);
   if(sessionId&&current.id!==task.id&&!state.timer.block&&!state.timer.mistakeId){
     focusSwitch={fromId:current.id,taskId:task.id,sessionId};
@@ -2359,6 +2369,7 @@ function renderPickup(task){
   pickupButton.hidden=workspace!=='focus'||!task;
   if(pickupPanel.hidden)return;
   if(pickupButton.hidden||pickupPanel.dataset.taskId!==task.id){closePickup(pickupPanel.contains(document.activeElement));return;}
+  task=courseTaskContext(task,state.timer);
   const name=$('#focus-pick-up-task'),handoff=$('#focus-handoff'),resume=$('#resume-task');
   if(name.textContent!==task.text)name.textContent=task.text;
   const saved=hasHandoff(task);
@@ -2487,6 +2498,10 @@ function render(){
   extra.hidden=t.mode!=='focus'||Boolean(t.block||t.sequence||t.mistakeId||t.taskPlan?.setupStepId)||overtime;
   extra.setAttribute('aria-pressed',String(state.focusOvertime));
   renderPickup(pickupTask(task));
+  const parkedCount=state.courseSessions.length;
+  coursesButton.hidden=workspace!=='focus'||!task?.projectId&&!parkedCount;
+  const coursesLabel=parkedCount?`Courses · ${parkedCount} paused`:'Courses';
+  if(coursesButton.textContent!==coursesLabel)coursesButton.textContent=coursesLabel;
   const projectButton=$('#focus-project-context');
   const project=task?.projectId&&state.projects.find(item=>item.id===task.projectId);
   projectButton.hidden=!project;
@@ -2862,6 +2877,7 @@ $('#calendar-theme').onchange=event=>{
 $('#planner-appearance').onclick=()=>openPanel('appearance',$('#planner-appearance'));
 $('#resume-task').onclick=()=>openPanel('resume',$('#resume-task'));
 pickupButton.onclick=()=>pickupPanel.hidden?openPickup(pickupTask()):closePickup(true);
+coursesButton.onclick=()=>{checkCompletion();openPanel('course-sessions',coursesButton);};
 $('#close-focus-pick-up').onclick=()=>closePickup(true);
 $('#focus-bundle').onclick=()=>openPanel('focus-bundle',$('#focus-bundle'));
 $('#focus-project-context').onclick=()=>openPanel('project-context',$('#focus-project-context'));
@@ -3031,7 +3047,13 @@ function stageTaskHandoff(task,handoff,sessionId){
   Object.assign(task,handoff);
   const nextHandoff=sessionHandoff(task);
   const snapshot={nextHandoff:nextHandoff||undefined,handoffTaskId:nextHandoff?task.id:undefined};
-  if(sessionId&&sessionId===currentHandoffSession(task.id))state.timer={...timer,...snapshot};
+  if(sessionId&&sessionId===currentHandoffSession(task.id)){
+    const context=timer.courseContext;
+    const sessionPoint=context?.taskId===task.id?sessionHandoff({...context.handoff,...handoff}):null;
+    state.timer={...timer,...snapshot,...(context?.taskId===task.id?{
+      courseContext:{...context,handoff:sessionPoint},nextHandoff:sessionPoint||undefined
+    }:{})};
+  }
   else if(sessionId&&history.some(item=>item.id===sessionId&&item.mode==='focus')){
     state.history=history.map(item=>item.id===sessionId?{...item,...snapshot}:item);
   }
@@ -4175,6 +4197,119 @@ function startFocusSetup(id){
   toast(`${setup.name} started.`);
   return `Started focus setup · ${setup.name}.`;
 }
+function courseForeground(){
+  const timer=state.timer;
+  if(!timer.id)return {};
+  const task=state.tasks.find(task=>task.id===courseSessionTaskId(timer));
+  const project=state.projects.find(project=>project.id===task?.projectId&&!project.archived);
+  if(timer.mode!=='focus'||!['running','paused'].includes(timer.status)||!task||!project)
+    return {message:'Finish the current timer before resuming another course.'};
+  if(state.courseSessions.some(item=>item.id===project.id))
+    return {message:`${project.name} already has a paused session. Finish your current timer to switch.`};
+  return {task,project};
+}
+
+function availableCourseTask(entry,now=new Date()){
+  const context=entry.timer.courseContext;
+  const task=state.tasks.find(task=>task.id===context.taskId&&task.projectId===entry.id);
+  const bookable=task&&openFocusBlock({task,occurrence:context.taskDay})&&!task.excludedDays?.includes(context.taskDay);
+  return bookable&&!task.waitingFor&&!(task.snoozedUntil>dayKey(now))&&!waitingOn(task).length&&
+    state.projects.some(project=>project.id===entry.id&&!project.archived)?task:null;
+}
+
+function courseSessionsMarkup(){
+  const {task,project,message}=courseForeground(),timer=state.timer;
+  const point=courseTaskContext(task,timer)?.resumeLocation||'';
+  const rows=[...state.courseSessions].sort((a,b)=>b.parkedAt-a.parkedAt).map(entry=>{
+    const course=state.projects.find(project=>project.id===entry.id);
+    const available=availableCourseTask(entry);
+    const {handoff,reference}=entry.timer.courseContext;
+    const title=course?.name||entry.projectTitle;
+    return `<article class="paused-course">
+      <header><div><h3>${escape(title)}</h3><p>${escape(available?.text||entry.taskTitle)}</p></div>
+        <strong>${formatDuration(entry.timer.remaining)} left</strong></header>
+      ${handoff?handoffDetails(handoff,true):'<p>No stopping point saved.</p>'}
+      ${reference?`<p class="paused-course-reference"><span class="handoff-field-label">Pinned reference</span>${escape(reference.text.slice(0,160)||'Saved diagram')}${reference.text.length>160?'…':''}</p>`:''}
+      ${available?'':'<p>This task is unavailable. You can close the paused session to keep its recorded focus.</p>'}
+      <div class="panel-actions">
+        <button type="submit" class="panel-primary" data-course-action="resume" data-course-id="${escape(entry.id)}" data-paused-id="${escape(entry.timer.id)}"
+          ${message||!available?'disabled':''}>${task?'Park current and resume':'Resume'}</button>
+        <details class="paused-course-close"><summary>Close out</summary>
+          <p>Keep the focus you already logged and close this paused timer.</p>
+          <button type="submit" class="text-button" data-course-action="close" data-course-id="${escape(entry.id)}" data-paused-id="${escape(entry.timer.id)}">Confirm close</button>
+        </details>
+      </div></article>`;
+  }).join('');
+  return `${header('GARDEN','Course sessions')}
+    <form id="course-session-form" data-active-id="${escape(timer.id||'')}">
+      ${task?`<section class="course-current"><h3>Current · ${escape(project.name)}</h3><p>${escape(task.text)}</p>
+        <label class="field-label" for="course-stop-location">Where you stopped <span>(optional)</span></label>
+        <input id="course-stop-location" name="location" maxlength="240" placeholder="Page 42 or problem 8" value="${escape(point)}">
+        <button type="submit" data-course-action="park" class="panel-primary">Park this session</button></section>`:
+        message?`<p>${escape(message)}</p>`:'<p>Start a focus timer on a task in a Planner project to park it here.</p>'}
+      <p id="course-session-error" role="alert" hidden></p>
+      ${rows?`<div class="paused-course-list">${rows}</div>`:'<p class="panel-subtle">No paused courses.</p>'}
+    </form>`;
+}
+
+function manageCourseSession(form,button){
+  if(!button)return;
+  const {courseAction:action,courseId:id,pausedId}=button.dataset;
+  const fail=message=>{
+    const error=form.querySelector('#course-session-error');
+    if(error?.isConnected){error.hidden=false;error.textContent=message;}
+    else toast(message);
+  };
+  checkCompletion();
+  const now=new Date(),timer=state.timer;
+  const entry=state.courseSessions.find(item=>item.id===id&&item.timer.id===pausedId);
+  const {task,project,message}=courseForeground();
+  if(action!=='close'&&(timer.id||'')!==form.dataset.activeId)return fail('The current timer changed. Reopen Courses to review it.');
+  if(action!=='park'&&!entry)return fail('That paused session is no longer available.');
+  if(action!=='close'&&message)return fail(message);
+  const target=action==='resume'&&availableCourseTask(entry,now);
+  if(action==='resume'&&!target)return fail('That task is no longer ready to resume.');
+  const location=form.elements.location?.value.trim()||'';
+  const parked=action!=='close'&&task&&pauseCourseSession(timer,task,project,location,dayKey(new Date(timer.startedAt??+now)),+now);
+  if((action==='park'||action==='resume'&&timer.id)&&!parked)return fail('The timer cannot be parked right now.');
+  const {courseSessions,activeTask,activeTaskDay,activeBundle,tasks}=state, historyLength=state.history.length;
+  const restore=()=>{Object.assign(state,{courseSessions,activeTask,activeTaskDay,activeBundle,timer,tasks});state.history.length=historyLength;};
+  state.courseSessions=courseSessions.filter(item=>item!==entry);
+  if(parked){
+    state.courseSessions.unshift(parked);
+    if(location)state.tasks=tasks.map(item=>item===task?{...item,resumeLocation:parked.timer.courseContext.handoff.resumeLocation}:item);
+  }
+  if(action==='resume'){
+    state.activeTask=target.id;state.activeTaskDay=dayKey(now);
+    pauseBundleForTask(target.id);
+    state.timer=structuredClone(entry.timer);
+    startPause(state,+now,target.id);
+  }else if(action==='park'){
+    pauseBundleForTask('');
+    state.activeTask=null;state.activeTaskDay=null;
+    reset(state,'focus');
+  }else if(action==='close'){
+    state.timer=structuredClone(entry.timer);
+    const logged=record(state,'skipped',+now,{early:true});
+    if(logged)logged.followUp='closed';
+    state.timer=timer;
+  }
+  if(!persist()){restore();return fail('Could not save the course session.');}
+  refreshTasks();wake();
+  if(action==='resume'){
+    closePanel(false);
+    const context=state.timer.courseContext;
+    if(context.handoff||context.reference)openPickup(target);
+    else timerButton.focus({preventScroll:true});
+    announce(`Resumed ${target.text} with ${formatDuration(state.timer.remaining)} remaining.`);
+  }else{
+    refreshPanel();
+    const heading=$('#panel-title');
+    heading.tabIndex=-1;heading.focus({preventScroll:true});
+    toast(action==='park'?`Paused ${project.name}.`:'Paused session closed.');
+  }
+}
+
 function unfinishedFocus(){
   const tasks=new Map(gardenTasks().map(task=>[task.id,task]));
   return incompleteFocusSessions(state.history).flatMap(session=>{
@@ -5060,11 +5195,13 @@ function focusBundleMarkup(){
 }
 
 function finishTaskOccurrence(task,date,timer=state.timer){
-  const block=timer.block||timer.calendarBlock||focusCalendarBlock(task,date);
+  const block=timer.block||timer.calendarBlock;
+  const resumed=timer.courseContext?.taskId===task.id?timer.courseContext.taskDay:null;
+  const scheduled=focusCalendarBlock(task,date);
   const started=Number.isFinite(timer.startedAt)&&new Date(timer.startedAt);
   const startedOccurrence=state.activeBundle&&!state.activeBundle.paused&&started&&
     taskStatus(task,date)==='upcoming'&&taskStatus(task,started)==='todo'?dayKey(started):null;
-  const day=block?.taskDay||block?.occurrence||startedOccurrence;
+  const day=block?.taskDay||block?.occurrence||resumed||scheduled?.taskDay||scheduled?.occurrence||startedOccurrence;
   return /^\d{4}-\d{2}-\d{2}$/.test(day)?new Date(day+'T12:00:00'):date;
 }
 
@@ -5401,6 +5538,7 @@ function runAdminSandbox(action){
 }
 
 function panelContent(id){
+  if(id==='course-sessions')return courseSessionsMarkup();
   if(id==='catch-up')return catchUpMarkup();
   if(id==='calendar-reflow')return calendarReflowMarkup();
   if(id==='admin-sandbox')return adminSandboxMarkup();
@@ -5573,7 +5711,7 @@ function panelContent(id){
         <p class="event-error" role="alert" hidden></p><button class="panel-primary">Save buffers</button></form>`}`:header('CALENDAR','Event unavailable');
   }
   if(id==='resume'){
-    const task=state.tasks.find(item=>item.id===lastAnchor?.dataset.resumeId);
+    const task=courseTaskContext(state.tasks.find(item=>item.id===lastAnchor?.dataset.resumeId),state.timer);
     const sessionId=task&&currentHandoffSession(task.id);
     return task?`${header('SESSION HANDOFF',escape(task.text))}<form id="resume-form" data-task-id="${escape(task.id)}" data-session-id="${escape(sessionId)}">
       ${handoffFields(task)}
@@ -6286,7 +6424,7 @@ function renderDailyRituals(date,kinds,showDetails=true){
   const showReading=day?.annotate?.title||date===dayKey(now)||date===dayKey(shiftDay(now,1));
   return dailyRitualMarkup(date,day,journal.completedAt(date),showDetails&&showReading?annotationContext(state.dailyRituals,date,undefined,state.libraryBooks):null,kinds);
 }
-const replayLabels={start:'Started',pause:'Paused',resume:'Resumed',switch:'Switched to',overtime:'Overtime began',finish:'Timer finished',early:'Finished early',skip:'Skipped'};
+const replayLabels={start:'Started',pause:'Paused',park:'Parked for another course',resume:'Resumed',switch:'Switched to',overtime:'Overtime began',finish:'Timer finished',early:'Finished early',skip:'Skipped'};
 const replayClock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
 function focusReplayMarkup(){
   const id=lastAnchor?.dataset.replaySession;
@@ -10068,6 +10206,7 @@ root.addEventListener('change',event=>{
 });
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='course-session-form')return manageCourseSession(e.target,e.submitter);
   if(e.target.id==='focus-first-step-form')return saveFirstStep(e.target);
   if(e.target.id==='switch-focus-form'||e.target.id==='finish-focus-form'){
     const form=e.target,location=form.elements.stopLocation.value;

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.4',date:'2026-12-03',title:'Switch courses without losing your place',changes:[
+    'Park one focus session per course in Garden with its exact remaining time, stopping point, and pinned reference.',
+    'Park one course and resume another in a single step. Paused sessions survive reload and are included in Garden & focus backups.'
+  ]},
   {version:'6.3.3',date:'2026-12-03',title:'Find the cause of an overrun',changes:[
     'Weekly Review groups four weeks of overruns by task type and compares the original estimate with logged focus and pauses.',
     'See recorded setup and interruptions, spot consistently short estimates, and open the session replays behind each result.'

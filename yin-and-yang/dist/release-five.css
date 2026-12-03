@@ -52,6 +52,17 @@
 }
 #pick-up-here:hover, #pick-up-here[aria-expanded=true] { background:color-mix(in srgb,currentColor 10%,transparent); }
 #pick-up-here svg, #next-calendar-commitment svg { width:13px; height:13px; }
+.course-sessions-launch { justify-self:start; margin:1px 5px 3px; }
+.course-current,.paused-course { border:1px solid var(--surface-line); border-radius:10px; padding:10px; overflow-wrap:anywhere; }
+.course-current h3,.paused-course h3 { margin:0; font-size:.92rem; }
+.course-current p,.paused-course p { margin:4px 0; }
+.course-current > button { margin-top:8px; }
+.paused-course-list { display:grid; gap:8px; margin-top:10px; }
+.paused-course header { display:flex; flex-wrap:wrap; gap:3px 10px; justify-content:space-between; align-items:baseline; }
+.paused-course header > strong { font-variant-numeric:tabular-nums; font-size:.8rem; color:var(--surface-accent); }
+.paused-course .panel-actions { flex-wrap:wrap; align-items:start; }
+.paused-course-close { font-size:.8rem; }
+.paused-course-close summary { cursor:pointer; padding:5px 0; }
 #next-calendar-commitment {
   display:grid; grid-template-columns:auto auto minmax(0,1fr) auto auto; align-items:center; gap:6px;
   padding:7px 9px 4px; margin-top:3px; border-top:1px solid var(--scene-line,var(--surface-line));

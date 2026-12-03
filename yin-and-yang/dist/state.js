@@ -3,6 +3,7 @@ import {youtubeContent} from './youtube-embed.js';
 import {gardenPropCategories,loadGardenDesign,loadGardenLayouts,loadGardenActivityLayouts,loadGardenArrangements} from './garden-layout.js';
 import {loadPostcardViewpoints} from './postcard-viewpoints.js';
 import {taskReference} from './focus-reference.js';
+import {loadCourseContext,loadCourseSessions} from './course-sessions.js';
 import {loadAppearance,loadGardenLooks} from './garden-appearance.js';
 import {loadSoundSettings} from './garden-audio.js';
 import {captureTaskChange} from './task-undo.js';
@@ -237,7 +238,7 @@ export function freshState() {
   return { settings: { focus:25, break:5, savesInlineDuration:true, taskBoardCollapsed:false, fitMinutes:20 }, appearance:loadAppearance(), gardenSchedule:loadGardenSchedule(), calendarEvents:[], calendars:loadCalendars(), hiddenCalendars:[], calendarTheme:'day', calendarDayTemplates:[], dailyRituals:{}, ritualSchedules:loadRitualSchedules(), studyCapacity:240, processedCaptures:[], sounds:loadSoundSettings(), notifications:false, routines:[], intention:'', tasks:[], taskTemplates:[], projects:[], plannerFilters:[], plannerLabels:[], taskActivity:[], gardenClearedDone:{}, activeTask:null, focusPins:null, notes:'', stickyNotes:[], history:[], spotify:'', youtube:'', mediaSource:'spotify', soundtracks:[], focusOvertime:false, focusMode:false,
     replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], captureArchive:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
-    taskBundles:[],activeBundle:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],
+    taskBundles:[],activeBundle:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],
     timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
 }
 export function routinePhases(value) {
@@ -418,39 +419,50 @@ export function loadState(storage) {
     if (Array.isArray(raw.history)) base.history=raw.history.filter(h=>h && typeof h.id==='string' && ['completed','skipped'].includes(h.outcome) && ['focus','break'].includes(h.mode) && Number.isFinite(h.finishedAt) && Number.isFinite(h.focusMs))
       .map(h=>Array.isArray(h.replay)?{...h,replay:loadReplay(h.replay)}:h);
     base.focusMode=raw.focusMode===true;
-    const t=raw.timer;
-    const taskPlan=loadTaskTiming(t?.taskPlan,base.tasks);
-    const maxTimer=taskPlan||t?.taskBreak===true?86400000:10800000;
-    if (t && ['focus','break'].includes(t.mode) && ['idle','running','paused','overtime'].includes(t.status) && Number.isFinite(t.remaining) && t.remaining>=0 && t.remaining<=maxTimer && Number.isFinite(t.total) && t.total>0 && t.total<=maxTimer && (!['running','overtime'].includes(t.status) || (Number.isFinite(t.endAt) && typeof t.id==='string' && Number.isFinite(t.startedAt)))) {
-      base.timer={...t};
-      if(t.mode!=='focus'||!validWrapUpMinutes(t.wrapMinutes))delete base.timer.wrapMinutes;
-      const pacing=t.pacing;
-      if(!pacing||!Number.isFinite(pacing.left)||pacing.left<=0||pacing.left>t.total||
-          !Number.isFinite(pacing.progress)||pacing.progress<0||pacing.progress>=1)delete base.timer.pacing;
-      if(t.taskBreak!==true||!Number.isInteger(t.baseTotal)||t.baseTotal<1000||t.baseTotal>maxTimer)delete base.timer.baseTotal;
-      if(taskPlan)base.timer.taskPlan=taskPlan;else delete base.timer.taskPlan;
-      if(t.mode!=='focus'||!base.mistakes.some(item=>item.id===t.mistakeId))delete base.timer.mistakeId;
-      base.timer.startHandoff=sessionHandoff(t.startHandoff);
-      if(Array.isArray(t.replay))base.timer.replay=loadReplay(t.replay);
-      else delete base.timer.replay;
-      const sequence=t.sequence, phases=routinePhases(sequence?.phases);
-      if(phases&&typeof sequence.name==='string'&&Number.isInteger(sequence.index)&&phases[sequence.index]?.mode===t.mode){
-        base.timer.sequence={name:sequence.name,phases,index:sequence.index};
-        if(base.gardenLayouts.some(layout=>layout.id===sequence.setupLayoutId))base.timer.sequence.setupLayoutId=sequence.setupLayoutId;
-      }else delete base.timer.sequence;
-      if(typeof t.goal==='string')base.timer.goal=t.goal.slice(0,160);
-      else delete base.timer.goal;
-      const block=t.block;
-      if (t.status==='idle' || typeof block?.taskId!=='string' || !Number.isFinite(block.left) || block.left<0 || block.left>25*3600000) delete base.timer.block;
-      else if (base.tasks.some(task=>task.id===block.taskId)) base.activeTask=block.taskId;
+    const timer=loadTimerSnapshot(raw.timer,base);
+    if(timer){
+      base.timer=timer;
+      const taskId=timer.block?.taskId||timer.courseContext?.taskId;
+      if(base.tasks.some(task=>task.id===taskId))base.activeTask=taskId;
       // Older versions saved inline edits only in the active timer.
-      if (!raw.settings?.savesInlineDuration && t.total >= 1000) {
-        base.settings[t.mode] = t.total / 60000;
+      if (!raw.settings?.savesInlineDuration && timer.total >= 1000) {
+        base.settings[timer.mode] = timer.total / 60000;
       }
     }
     else base.timer.remaining=base.timer.total=duration(base);
+    base.courseSessions=loadCourseSessions(raw.courseSessions,t=>loadTimerSnapshot(t,base,true),base.history,base.timer);
     return base;
   } catch { return base; }
+}
+function loadTimerSnapshot(t,state,parked=false){
+  const taskPlan=loadTaskTiming(t?.taskPlan,state.tasks);
+  const context=loadCourseContext(t?.courseContext);
+  const maxTimer=parked||context||taskPlan||t?.taskBreak===true?86400000:10800000;
+  if(!t||!['focus','break'].includes(t.mode)||!['idle','running','paused','overtime'].includes(t.status)||
+    !Number.isFinite(t.remaining)||t.remaining<0||t.remaining>maxTimer||!Number.isFinite(t.total)||t.total<=0||t.total>maxTimer||
+    ['running','overtime'].includes(t.status)&&(!Number.isFinite(t.endAt)||typeof t.id!=='string'||!Number.isFinite(t.startedAt)))return null;
+  const timer={...t};
+  if(t.mode!=='focus'||!validWrapUpMinutes(t.wrapMinutes))delete timer.wrapMinutes;
+  const pacing=t.pacing;
+  if(!pacing||!Number.isFinite(pacing.left)||pacing.left<=0||pacing.left>t.total||
+    !Number.isFinite(pacing.progress)||pacing.progress<0||pacing.progress>=1)delete timer.pacing;
+  if(t.taskBreak!==true||!Number.isInteger(t.baseTotal)||t.baseTotal<1000||t.baseTotal>maxTimer)delete timer.baseTotal;
+  if(taskPlan)timer.taskPlan=taskPlan;else delete timer.taskPlan;
+  if(t.mode!=='focus'||!state.mistakes.some(item=>item.id===t.mistakeId))delete timer.mistakeId;
+  if(t.mode==='focus'&&t.id&&context)timer.courseContext=context;else delete timer.courseContext;
+  timer.startHandoff=sessionHandoff(t.startHandoff);
+  if(Array.isArray(t.replay))timer.replay=loadReplay(t.replay);
+  else delete timer.replay;
+  const sequence=t.sequence,phases=routinePhases(sequence?.phases);
+  if(phases&&typeof sequence.name==='string'&&Number.isInteger(sequence.index)&&phases[sequence.index]?.mode===t.mode){
+    timer.sequence={name:sequence.name,phases,index:sequence.index};
+    if(state.gardenLayouts.some(layout=>layout.id===sequence.setupLayoutId))timer.sequence.setupLayoutId=sequence.setupLayoutId;
+  }else delete timer.sequence;
+  if(typeof t.goal==='string')timer.goal=t.goal.slice(0,160);
+  else delete timer.goal;
+  const block=t.block;
+  if(t.status==='idle'||typeof block?.taskId!=='string'||!Number.isFinite(block.left)||block.left<0||block.left>25*3600000)delete timer.block;
+  return timer;
 }
 export function remaining(state, now=Date.now()) {
   const {status,endAt,remaining:left}=state.timer;

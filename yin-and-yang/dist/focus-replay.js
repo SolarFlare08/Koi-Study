@@ -1,5 +1,5 @@
-const actions=new Set(['start','pause','resume','switch','overtime','finish','early','skip']);
-const stops=new Set(['pause','finish','early','skip']);
+const actions=new Set(['start','pause','park','resume','switch','overtime','finish','early','skip']);
+const stops=new Set(['pause','park','finish','early','skip']);
 
 export function loadReplay(value){
   const events=[];
