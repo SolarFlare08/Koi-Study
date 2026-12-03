@@ -758,6 +758,16 @@ export const helpTopics = [
     action:'replan', actionLabel:'Open Replan today', related:['tomorrow','workload'], keywords:'missed overdue reschedule split cutoff'
   },
   {
+    id:'project-last-visit', group:'Calendar & planning', title:'See what changed since your last project visit',
+    summary:'Compare a project’s tasks, deadlines, and notes with the last time you opened it.',
+    steps:['Open a project from the Planner sidebar. The first visit saves a starting point on this device.',
+      'When you return to the project, open `Since your last visit` to review edits, moves, completions, and old and new deadlines. The section opens automatically when there are changes.',
+      'Select a task or deadline to open its editor, or select a note to jump to the linked sticky note, captured thought, or Resource Shelf note.',
+      'Choose `Mark checked` to clear the displayed list for this visit.'],
+    tip:'This compares the saved and current versions of each item. If a change was reversed between visits, there’s no difference to show. Visit history stays in this browser or desktop profile.',
+    related:['calendar','catch-up'],keywords:'what changed since i last checked project activity updated tasks notes deadlines'
+  },
+  {
     id:'catch-up', group:'Calendar & planning', title:'Make a catch-up plan after a missed week',
     summary:'Review overdue work and draft a restart around your existing commitments.',
     steps:['Go to Planner’s `Today` view and choose `Catch-up plan`.',

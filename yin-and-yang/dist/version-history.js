@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.2',date:'2026-12-03',title:'See what changed in a project',changes:[
+    'Open a project to see task edits, deadline changes, and updated notes since your last visit on this device.',
+    'Jump directly to the changed task, sticky note, captured thought, or Resource Shelf note.'
+  ]},
   {version:'6.3.1',date:'2026-12-03',title:'Catch up after a missed week',changes:[
     'Review overdue work in Planner, choose what to carry forward, and set how much extra time you can spend each day.',
     'Preview a restart around existing commitments, then add the blocks together with one Undo.'

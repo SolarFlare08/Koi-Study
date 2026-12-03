@@ -18,6 +18,7 @@ import {projectHealth} from './scheduling.js';
 import {markWaitingTaskReady,waitingDecisionDue} from './task-readiness.js';
 import {rubricPoints,rubricSummary} from './rubric.js';
 import {eventOccurrenceDay} from './calendar.js';
+import {projectVisitChanges,projectVisitSnapshot,readProjectVisit,saveProjectVisit} from './project-changes.js';
 
 const views={search:'Search',inbox:'Inbox',today:'Today',upcoming:'Upcoming',review:'Weekly review',workload:'Workload',health:'Project health',bundles:'Task bundles',waiting:'Waiting for',filters:'Filters & Labels',reporting:'Reporting'};
 const workViewPresets={
@@ -48,7 +49,7 @@ const plainDate=key=>shortDay(parseDay(key));
 const scheduledTime=value=>timeLabel(timeMinutes(value));
 const blankId=()=>crypto.randomUUID();
 
-export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,isActualCalendar,bundleStatus,startBundle,stopBundle,editBundle}) {
+export function installPlanner({root,storage,getState,commit,setDayCapacity,reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,isActualCalendar,isPlannerVisible,bundleStatus,startBundle,stopBundle,editBundle}) {
   const $=selector=>root.querySelector(selector);
   const sidebar=$('#planner-sidebar'), content=$('#planner-content'), dialog=$('#planner-dialog');
   const sidebarToggle=$('#planner-toggle-sidebar'), smallScreen=matchMedia('(max-width: 680px)');
@@ -61,6 +62,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
   let calendarImportDraft;
   let calendarImportRequest=0;
   let projectOverviewMarkup='';
+  let projectVisitId='',keepProjectVisit=false;
   let reminderMinute=-1;
   const layouts=new Map(), collapsed=new Set();
   const quickDrafts=new Map();
@@ -673,7 +675,48 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
         </li>`).join('')}</ol></section>`).join('')}
       </div>`:'<p>No recorded focus sessions.</p>'}</section>`;
   }
+  function renderProjectChanges(project,reviewed=false){
+    const panel=$('#planner-project-changes');
+    panel.hidden=!project;
+    if(!project){projectVisitId='';return;}
+    if(!isPlannerVisible())return;
+    if(projectVisitId===project.id&&!reviewed)return;
+    const current=!reviewed&&projectVisitSnapshot(state(),project);
+    const previous=!reviewed&&readProjectVisit(storage,project.id);
+    const saved=reviewed||saveProjectVisit(storage,project.id,current);
+    projectVisitId=project.id;
+    const groups=projectVisitChanges(previous,current,state());
+    const count=groups.tasks.length+groups.deadlines.length+groups.notes.length;
+    const stamp=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
+    const due=date=>date&&Number.isFinite(+parseDay(date))?parseDay(date).toLocaleDateString(undefined,{dateStyle:'medium'}):'No deadline';
+    const title=item=>{
+      const label=escape(item.title);
+      if(!item.open)return `<strong>${label}</strong>`;
+      const id=escape(item.id);
+      const link={task:`data-project-change-task="${id}"`,sticky:`data-open-sticky="${id}"`,
+        thought:`data-manage="project-thoughts" data-value="${id}"`,resource:`data-project-change-resource="${id}"`}[item.kind];
+      return `<button type="button" ${link}>${label}</button>`;
+    };
+    const section=(heading,rows)=>rows.length?`<section><h3>${heading} <span>${rows.length}</span></h3><ul>${rows.map(item=>
+      `<li>${title(item)}<small>${Object.hasOwn(item,'before')?`${due(item.before)} → ${due(item.deadline)}`:escape(item.action)+(item.action==='Added to project'&&item.deadline?` · Due ${due(item.deadline)}`:'')}</small></li>`).join('')}</ul></section>`:'';
+    panel.innerHTML=`<summary><span>Since your last visit</span>${count?`<span class="project-change-count">${count} ${count===1?'change':'changes'}</span>`:''}</summary>
+      <div class="project-change-body">
+        <div class="project-change-header">
+          <p tabindex="-1" data-project-changes-status>${reviewed?'Marked as checked.':previous?`Compared with ${escape(stamp.format(previous.at))}.`:
+            saved?'Your next visit will show changes from today.':'Could not save this visit on this device.'}</p>
+          ${count?`<button type="button" data-project-changes-review>Mark checked</button>`:''}
+        </div>
+        ${count?`<div class="project-change-groups" role="region" aria-label="Project changes" tabindex="0">
+          ${section('Tasks',groups.tasks)}${section('Deadlines',groups.deadlines)}${section('Notes',groups.notes)}</div>`:
+          previous&&!reviewed?'<p>No task, deadline, or note changes.</p>':''}
+        ${!saved&&previous?'<p>This visit could not be saved on this device.</p>':''}
+      </div>`;
+    panel.open=reviewed||Boolean(count);
+    if(reviewed)panel.querySelector('[data-project-changes-status]').focus({preventScroll:true});
+  }
+
   function renderProjectOverview(project){
+    renderProjectChanges(project);
     const overview=$('#planner-project-overview');
     overview.hidden=!project;
     if(!project){delete overview.dataset.projectId;return;}
@@ -1064,10 +1107,11 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
       dialog.innerHTML=`<header><h3 id="planner-dialog-title">${escape(currentProject.name)} · Thoughts</h3><button type="button" data-dialog-close aria-label="Close dialog">×</button></header><div class="project-thoughts">${(currentProject.thoughts||[]).map(note=>{
         const context=cleanCaptureContext(note.context);
         const captured=context?.block?`${context.title} · ${plainDate(context.block.occurrence)} at ${scheduledTime(context.block.time)}`:context?.title;
-        return `<article><time>${escape(new Date(note.createdAt).toLocaleDateString())}</time><p>${escape(note.text)}</p>${captured?`<small>Captured during ${escape(captured)}</small>`:''}</article>`;
+        return `<article ${note.key===id?'data-thought-target tabindex="-1"':''}><time>${escape(new Date(note.createdAt).toLocaleDateString())}</time><p>${escape(note.text)}</p>${captured?`<small>Captured during ${escape(captured)}</small>`:''}</article>`;
       }).join('')}</div>`;
       dialog.setAttribute('aria-labelledby','planner-dialog-title');
       dialog.showModal();
+      dialog.querySelector('[data-thought-target]')?.focus();
       return;
     } else if (type==='label') {
       title=id?'Edit label':'Add label'; fields=`<label>Label name<input name="name" maxlength="40" required value="${escape(id)}"></label>`;
@@ -1410,6 +1454,19 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
     }
     if ('reportExport' in data) return exportReport();
     if (data.reportTask) return editTask(data.reportTask,button);
+    if(data.projectChangeTask){
+      if(state().tasks.some(task=>task.id===data.projectChangeTask))return editTask(data.projectChangeTask,button);
+      return notify('This task has since been removed.');
+    }
+    if(data.projectChangeResource){
+      const project=state().projects.find(item=>item.id===selection);
+      if(project?.resources?.some(note=>note.id===data.projectChangeResource))return openResources(project.id,button,data.projectChangeResource);
+      return notify('This note has since been removed.');
+    }
+    if('projectChangesReview' in data){
+      const project=state().projects.find(item=>item.id===selection);
+      if(project)return renderProjectChanges(project,true);
+    }
     if (data.plannerStep) {
       if (data.plannerStep==='0') date=new Date();
       else if (layout==='month') date=new Date(date.getFullYear(),date.getMonth()+Math.sign(Number(data.plannerStep)),1);
@@ -1625,5 +1682,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
     render();
   }
   return {open,render,calendarTasks,checkReminders,setCalendarLayout,setCalendarProject,jumpMonth,focusQuickDraft,rememberQuickCursor,openProject:id=>setView('project',id),calendarAnchor:()=>date,
+    retainProjectVisitForNote:()=>{keepProjectVisit=true;},
+    leaveProjectVisit:()=>{if(!keepProjectVisit)projectVisitId='';keepProjectVisit=false;},
     refreshReporting:()=>{if (!root.hidden&&view==='reporting') renderContent();},calendarVisible:()=>!$('#planner-calendar-view').hidden};
 }

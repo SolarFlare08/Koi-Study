@@ -287,8 +287,23 @@
 .estimate-suggestion { margin: 7px 0; padding: 8px 10px; border-radius: 7px; background: var(--surface-field); color: var(--surface-muted); }
 .estimate-suggestion p { margin: 0; font-size: 12px; }
 .estimate-suggestion button { padding: 4px 0 0; font-size: 12px; }
-#planner-project-overview { flex: none; margin: 0 clamp(12px,3vw,32px) 12px; border: 1px solid var(--planner-line); border-radius: 10px; background: var(--planner-sidebar); }
-#planner-project-overview summary { padding: 8px 12px; color: var(--planner-accent); font-weight: 650; cursor: pointer; }
+#planner-project-overview, #planner-project-changes { flex: none; margin: 0 clamp(12px,3vw,32px) 12px; border: 1px solid var(--planner-line); border-radius: 10px; background: var(--planner-sidebar); }
+#planner-project-overview summary, #planner-project-changes summary { padding: 8px 12px; color: var(--planner-accent); font-weight: 650; cursor: pointer; }
+.project-change-count { margin-inline-start: 8px; padding: 2px 6px; border-radius: 7px; background: var(--planner-tint); font-size: .75rem; white-space: nowrap; }
+.project-change-body { padding: 0 12px 10px; }
+.project-change-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.project-change-body p { margin: 4px 0; color: var(--planner-muted); font-size: .8rem; }
+.project-change-header button { font-size: .8rem; }
+.project-change-groups { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(168px,100%),1fr)); gap: 8px; margin-top: 7px; max-height: min(240px,29vh); overflow: auto; padding: 2px; }
+.project-change-groups section { border: 1px solid var(--planner-line); border-radius: 8px; padding: 7px 9px; }
+.project-change-groups h3 { margin: 0 0 4px; font-size: .8rem; }
+.project-change-groups h3 span, .project-change-groups small { color: var(--planner-muted); font-weight: 400; }
+.project-change-groups ul { list-style: none; margin: 0; padding: 0; }
+.project-change-groups li { padding: 5px 0; overflow-wrap: anywhere; }
+.project-change-groups li + li { border-top: 1px solid var(--planner-line); }
+.project-change-groups li button { background: transparent; border: 0; padding: 1px 0; text-align: start; font-weight: 650; color: var(--planner-accent); }
+.project-change-groups li button:hover { text-decoration: underline; }
+.project-change-groups small { display: block; font-size: .75rem; }
 #planner-project-context { max-height: min(32vh, 280px); overflow: auto; padding: 0 12px 12px; overflow-wrap: anywhere; }
 .project-overview-next { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 8px 0 12px; }
 .project-overview-next button:disabled { opacity: .55; cursor: default; }

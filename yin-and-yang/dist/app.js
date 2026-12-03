@@ -581,7 +581,7 @@ window.addEventListener('beforeunload',event=>{
 });
 const bundleEditor=installBundleEditor({dialog:$('#bundle-dialog'),tasks:gardenTasks,save:item=>saveBundle(item),remove:id=>saveBundle(null,id)});
 const planner=installPlanner({
-  root:calendarPanel,getState:()=>state,commit:()=>{const saved=persist();refreshTasks();return saved;},
+  root:calendarPanel,storage,getState:()=>state,commit:()=>{const saved=persist();refreshTasks();return saved;},
   setDayCapacity,
   reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,
   editTask:openTaskEditor,openBlock:openCalendarBlock,taskMenu:openTaskMenu,
@@ -589,7 +589,7 @@ const planner=installPlanner({
   nextProjectTask, resumeProject, openResources:openProjectResources, projectTimerLocked,
   openExamPlans:(project,anchor)=>examPlans.open(project,null,anchor),
   bundleStatus:taskBundleStatus, startBundle, stopBundle, editBundle,
-  isActualCalendar:()=>actualCalendar,
+  isActualCalendar:()=>actualCalendar,isPlannerVisible:()=>workspace==='planner',
   projectReward:id=>gardenReward(state.gardenGrowth,'project',id),
   finishProject:project=>recordGardenGrowth('project',project.id,project.name),
   previewSchedule:previewTaskSchedule,
@@ -947,6 +947,7 @@ setTaskSidebar(sidebarBeforeFocus);
 desktopTasks.addEventListener('change',()=>setTaskSidebar(workspace==='focus'&&desktopTasks.matches));
 
 function showWorkspace(next){
+  if(workspace==='planner'&&next!=='planner')planner.leaveProjectVisit();
   if(workspace==='notes'&&next!=='notes')stickyBoard.flushText();
   if(next!=='focus'&&gardenDuskPreview){
     gardenDuskPreview=false;
@@ -1058,6 +1059,7 @@ document.addEventListener('click',event=>{
   if(!button)return;
   const id=button.dataset.openSticky;
   if(!state.stickyNotes.some(note=>note.id===id))return;
+  if(button.closest('#planner-project-changes'))planner.retainProjectVisitForNote();
   button.closest('dialog[open]')?.close();
   visitWorkspace('notes');stickyBoard.focusNote(id);
 });
@@ -5220,8 +5222,8 @@ function resourceContent(resource){
   return `<p class="imported-description">${escape(resource.value)}</p>`;
 }
 
-function openProjectResources(id,anchor){
-  resourceProjectId=id;resourceEditId='';
+function openProjectResources(id,anchor,noteId=''){
+  resourceProjectId=id;resourceEditId=noteId;
   openPanel('project-resources',anchor);
 }
 
