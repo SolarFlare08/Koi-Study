@@ -652,6 +652,16 @@ export const helpTopics = [
       'If a later edit prevents an undo, the list tells you. Recent undo starts fresh when you reload the app.'],
     action:'recent-undo',actionLabel:'Open Recent undo',related:['completion','move-blocks']},
   {
+    id:'calendar-next-work',group:'Calendar & planning',title:'Jump to the next day with work',
+    summary:'Skip empty dates using the calendars and tasks you currently show.',
+    steps:['Open Calendar’s `Planned` view and choose `Next day with work` beside the date controls.',
+      'Calendar starts after the first visible date in Day, 3 days, or Week view. In Month view, it starts after the selected date and highlights the day it finds.',
+      'Use the button again to keep stepping forward. Calendar stays where you are if there are no later visible items.'],
+    tip:'The jump follows your visible calendars, project filter, and Show completed setting. Timed and all-day items count, including scheduled rituals when the task calendar is visible.',
+    action:'calendar',actionLabel:'Open Calendar',related:['calendar'],
+    keywords:'jump skip empty dates next day with work visible calendar future task event'
+  },
+  {
     id:'calendar', group:'Calendar & planning', title:'Schedule tasks and navigate dates',
     summary:'Use the full calendar, the task shelf, or Garden’s 5-hour view.',
     steps:['Open the Calendar tab. Use Day, 3 days, Week, or Month to choose the view.',

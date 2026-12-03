@@ -395,6 +395,85 @@ export function openFocusBlock({task,occurrence,taskDay=occurrence}){
   return !task.done&&task.completedOn!==taskDay&&!task.completions?.includes(taskDay);
 }
 
+export function calendarAllDayTasks(tasks,date,showCompleted){
+  const day=dayKey(date);
+  return tasks.filter(task=>!taskScheduleOn(task,day).time&&(taskOccursOn(task,date)||!task.date&&task.deadline===day)&&
+    (showCompleted||taskStatus(task,date)!=='done'));
+}
+
+export function calendarBlockIsVisible(block,showCompleted,hasFocus){
+  return Boolean(block.event||showCompleted||openFocusBlock(block)||hasFocus(block));
+}
+
+function spacingDays(rule){
+  return {daily:1,weekdays:3,weekly:7,monthly:31,yearly:366,interval:rule.repeatEvery||2}[rule.repeat]||0;
+}
+
+// Build date windows first so gaps between far-apart bookings never need to be scanned.
+export function nextCalendarWorkDay(from,{tasks,events,showCompleted=false,hasFocus=()=>false,rituals=()=>({allDay:false,timed:[]})}){
+  const next=shiftDay(from,1);
+  const windows=[];
+  const parse=key=>new Date(key+'T00:00:00');
+  const add=(start,end)=>{
+    const first=new Date(Math.max(+start,+next));
+    if(+first<+end)windows.push({first,end});
+  };
+  for(const task of tasks){
+    for(const block of task.blocks||[]){
+      const start=parse(block.date);
+      add(start,shiftDay(start,timeMinutes(block.time)+block.minutes>minutesPerDay?2:1));
+    }
+    if(!task.date&&task.deadline){const day=parse(task.deadline);add(day,shiftDay(day,1));}
+    const rules=[task,...(task.seriesSchedules||[])];
+    const exceptions=(task.excludedDays?.length||0)+(task.completions?.length||0)+Number(Boolean(task.completedOn))+
+      Object.keys(task.occurrenceTimes||{}).length;
+    rules.forEach((rule,index)=>{
+      if(!rule.date)return;
+      const start=parse(rule.date),spacing=spacingDays(rule);
+      const base=new Date(Math.max(+start,+next));
+      const candidateEnd=spacing?shiftDay(base,spacing*(exceptions+1)+2):shiftDay(start,rule.time?2:1);
+      const endKey=[rule.repeatBefore,rules[index+1]?.from].filter(Boolean).sort()[0];
+      // A timed occurrence can continue one day past the end of its rule.
+      const end=endKey?new Date(Math.min(+candidateEnd,+shiftDay(parse(endKey),rule.time?1:0))):candidateEnd;
+      add(start,end);
+    });
+  }
+  for(const event of events){
+    if(event.skippedOccurrence)continue;
+    const start=event.day?parse(event.day):shiftDay(new Date(event.start),0);
+    const last=event.day?parse(event.endDay):shiftDay(new Date(Math.max(event.end,event.start+60000)-1),1);
+    if(!Number.isFinite(+start)||!(+last>+start))continue;
+    const spacing=event.manual?spacingDays(event):0;
+    if(!spacing){add(start,last);continue;}
+    const base=new Date(Math.max(+start,+next));
+    const limit=shiftDay(base,spacing*((event.excludedDays?.length||0)+1)+1);
+    // Keep the final occurrence's continuation in range if it spans midnight or several days.
+    const span=Math.round((+last-+start)/86400000);
+    const end=event.repeatBefore?new Date(Math.min(+limit,+shiftDay(parse(event.repeatBefore),Math.max(0,span-1)))):limit;
+    add(start,end);
+  }
+  // Rituals repeat by weekday and are already filtered to the visible calendar.
+  for(let offset=0;offset<7;offset++){
+    const date=shiftDay(next,offset),items=rituals(date);
+    if(items.allDay||items.timed.length){add(date,shiftDay(date,1));break;}
+  }
+  windows.sort((a,b)=>a.first-b.first);
+  let cursor=next;
+  for(const {first,end} of windows){
+    if(cursor<first)cursor=first;
+    for(;cursor<end;cursor=shiftDay(cursor,1)){
+      const items=rituals(cursor);
+      const blocks=calendarBlocks(tasks,cursor,events).filter(block=>calendarBlockIsVisible(block,showCompleted,hasFocus));
+      const timed=[...blocks,...items.timed];
+      if(timed.length||items.allDay||allDayEvents(events,cursor).length||calendarAllDayTasks(tasks,cursor,showCompleted).length){
+        const minute=timed.length?Math.max(0,Math.min(...timed.map(block=>block.start))-30):8*60;
+        return {date:cursor,minute};
+      }
+    }
+  }
+  return null;
+}
+
 export function focusCalendarBlock(task,date=new Date()){
   return calendarBlocks([task],date).find(openFocusBlock);
 }

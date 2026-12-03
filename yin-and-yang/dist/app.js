@@ -3,7 +3,7 @@ import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveni
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, blockProgressLabels, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusTotals, calendarPlanningBuffers, calendarTaskBlock, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, blockProgressLabels, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusTotals, calendarPlanningBuffers, calendarTaskBlock, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
 import {addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {currentFocusPause,editFocusPause} from './focus-replay.js';
@@ -6507,7 +6507,7 @@ function renderPlannerDays(now=new Date()){
     const key=dayKey(date),current=key===today;
     const from=+shiftDay(date,0)-180*60000,to=+shiftDay(date,1)+180*60000;
     const nearbyEvents=eventRanges.filter(({start,end,recurring})=>start<to&&(recurring||end>from)).map(({event})=>event);
-    const allDay=actual?[]:tasks.filter(task=>!taskScheduleOn(task,key).time&&(taskOccursOn(task,date)||!task.date&&task.deadline===key)&&(showCompleted||taskStatus(task,date)!=='done'));
+    const allDay=actual?[]:calendarAllDayTasks(tasks,date,showCompleted);
     const imports=actual?[]:allDayEvents(nearbyEvents,date);
     const create=workspace==='calendar'&&!actual;
     const stamp=`<span>${current?'Today':date.toLocaleDateString([],{weekday:'short'})}</span><strong>${date.getDate()}</strong>`;
@@ -6515,7 +6515,7 @@ function renderPlannerDays(now=new Date()){
     const heading=workspace==='calendar'?`<button class="calendar-day-heading" type="button" data-calendar-day="${key}" aria-label="Open day view for ${dayLabel}">${stamp}</button>`:`<div class="calendar-day-heading">${stamp}</div>`;
     const header=`${heading}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
       ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>`<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape(task.text)}">${escape(task.text)}</button>`).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
-    const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>block.event||showCompleted||openFocusBlock(block)||progressForBlock(block).focusMs);
+    const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>calendarBlockIsVisible(block,showCompleted,item=>progressForBlock(item).focusMs));
     const blocks=actual?layoutBlocks(replayBlocks(sessions,date,$('#calendar-project').value)).map(actualBlockMarkup).join(''):
       layoutBlocks([...planned,...timedCalendarRituals(date)]).map(block=>calendarBlockMarkup(block,date)).join('');
     const bufferedEvents=create?nearbyEvents.filter(event=>event.bufferBefore||event.bufferAfter):[];
@@ -6636,6 +6636,26 @@ function scrollCalendarTo(date=new Date(),minute){
     const day=calendarGrid.querySelector('.calendar-day');
     calendarScroll.scrollTop=day.offsetHeight*minute/1440;
   }
+}
+
+function jumpToCalendarWork(){
+  if(workspace!=='calendar'||actualCalendar)return;
+  const timeline=planner.calendarVisible();
+  const start=timeline?leadingPlannerDay():planner.calendarAnchor();
+  const showRituals=!state.hiddenCalendars.includes('tasks');
+  const result=nextCalendarWorkDay(start,{tasks:planner.calendarTasks(),events:shownCalendarEvents(),
+    showCompleted:$('#planner-completed').checked,hasFocus:block=>progressForBlock(block).focusMs,
+    rituals:date=>({allDay:showRituals&&scheduledRituals(state.ritualSchedules,date,'allDay').length>0,timed:timedCalendarRituals(date)})});
+  if(!result){
+    const message='No later visible tasks or events.';
+    toast(message);announce(message);return;
+  }
+  if(timeline)scrollCalendarTo(result.date,result.minute);
+  else{
+    planner.jumpMonth(result.date);
+    $(`[data-board-day="${dayKey(result.date)}"]`)?.scrollIntoView({block:'nearest'});
+  }
+  announce(`Jumped to ${result.date.toLocaleDateString([],{dateStyle:'full'})}.`);
 }
 
 const calendarReveal=$('#calendar-reveal');
@@ -9366,6 +9386,7 @@ calendarPanel.addEventListener('click',event=>{
     return;
   }
   const step=event.target.closest('[data-calendar-step]')?.dataset.calendarStep;
+  if(event.target.closest('#calendar-next-work')){jumpToCalendarWork();return;}
   if(step){
     if(!planner.calendarVisible())planner.jumpMonth(new Date(),step==='today'?0:step==='next'?1:-1);
     else if(step==='today')scrollCalendarTo(new Date(),currentCalendarMinute());

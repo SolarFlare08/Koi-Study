@@ -1,12 +1,49 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, planningEventRanges, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
-import {freshState, loadState, record, reset, settle, startBlockFocus} from '../dist/state.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
+import {dayKey, freshState, loadState, record, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {ritualComplete} from '../dist/daily-rituals.js';
 import {calendarTaskBlock,calendarBlockDurationChange,calendarEntryOnDay,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
+
+const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('next day with work jumps over empty dates to distant bookings and keeps the start time',()=>{
+  const distant={id:'event',start:+new Date('2030-02-03T14:00:00'),end:+new Date('2030-02-03T15:00:00')};
+  const task={id:'deadline',deadline:'2027-01-25',repeat:'none'};
+  const wrapped={id:'wrapped',date:'2026-12-03',time:'23:45',estimate:45,repeat:'none'};
+  const from=workDate('2026-12-03');
+  const result=nextCalendarWorkDay(from,{tasks:[task],events:[distant]});
+  assert.deepEqual([dayKey(result.date),result.minute],['2027-01-25',480]);
+  const future=nextCalendarWorkDay(result.date,{tasks:[task],events:[distant]});
+  assert.deepEqual([dayKey(future.date),future.minute],['2030-02-03',810]);
+  assert.equal(dayKey(nextCalendarWorkDay(from,{tasks:[wrapped],events:[distant]}).date),'2026-12-04');
+  assert.equal(nextCalendarWorkDay(future.date,{tasks:[task],events:[distant]}),null);
+});
+
+test('next day with work uses recurring skips, completion visibility, and schedule changes',()=>{
+  const task={id:'task',date:'2026-12-03',time:'09:00',repeat:'daily',completions:['2026-12-04'],
+    excludedDays:['2026-12-05'],occurrenceTimes:{'2026-12-06':''},
+    seriesSchedules:[{from:'2026-12-07',date:'2026-12-09',time:'11:00',minutes:40,repeat:'weekly'}]};
+  const options={tasks:[task],events:[]};
+  const from=workDate('2026-12-03');
+  assert.equal(dayKey(nextCalendarWorkDay(from,options).date),'2026-12-09');
+  assert.equal(dayKey(nextCalendarWorkDay(from,{...options,showCompleted:true}).date),'2026-12-04');
+  assert.equal(dayKey(nextCalendarWorkDay(from,{...options,hasFocus:()=>true}).date),'2026-12-04');
+});
+
+test('next day with work handles skipped recurring events, their last continuation, and visible rituals',()=>{
+  const event={id:'repeat',day:'2026-12-01',endDay:'2026-12-03',manual:true,repeat:'weekly',
+    excludedDays:['2026-12-08'],repeatBefore:'2026-12-16'};
+  const options={tasks:[],events:[event]},from=workDate('2026-12-03');
+  assert.equal(dayKey(nextCalendarWorkDay(from,options).date),'2026-12-15');
+  assert.equal(dayKey(nextCalendarWorkDay(workDate('2026-12-15'),options).date),'2026-12-16');
+  assert.equal(nextCalendarWorkDay(workDate('2026-12-16'),options),null);
+  const ritual=nextCalendarWorkDay(from,{...options,rituals:date=>({allDay:false,timed:date.getDay()===6?[{start:800}]:[]})});
+  assert.deepEqual([dayKey(ritual.date),ritual.minute],['2026-12-05',770]);
+});
 
 test('following task schedule keeps the task and past dates while retaining future pins, skips and edits',()=>{
   const state=freshState(),date='2026-12-01',from='2026-12-03';

@@ -1100,6 +1100,9 @@ button.project-context-item:hover { color: var(--planner-accent); }
 
 .calendar-date-strip { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .calendar-date-strip .calendar-nav { flex: 0 0 auto; }
+#calendar-next-work { min-height: 33px; padding: 4px 8px; border: 1px solid var(--planner-line); border-radius: 8px; color: var(--planner-accent); font-size: .75rem; }
+#calendar-next-work:hover { background: var(--planner-tint); }
+.planner-month-cell.calendar-month-selected { outline: 2px solid var(--planner-accent); outline-offset: -2px; }
 .calendar-slot-preview {
   position: absolute; inset-inline: 4px; z-index: 1; height: calc(var(--calendar-hour) / 4);
   display: flex; align-items: center; padding-inline: 5px; pointer-events: none;

@@ -1,4 +1,4 @@
-import {blockProgressLabels,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
+import {blockProgressLabels,calendarAllDayTasks,calendarBlockIsVisible,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
 import {summarizeWeek,weeklyPlannedTime,weeklyProjectProgress,weeklyStudySummary} from './weekly-planning.js';
@@ -215,7 +215,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
 
   function timeStack(tasks,day,splitPast=false) {
     if (!day) return '';
-    const blocks=calendarBlocks(tasks,parseDay(day)).filter(block=>completed.checked||openFocusBlock(block)||blockProgress(block).focusMs);
+    const blocks=calendarBlocks(tasks,parseDay(day)).filter(block=>calendarBlockIsVisible(block,completed.checked,item=>blockProgress(item).focusMs));
     if (!blocks.length) return '';
     const row=block=>{
       const {status}=blockProgress(block);
@@ -422,10 +422,12 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const start=weekDays(first)[0], today=dayKey();
     const headings=weekDays(first).map(day=>`<div class="planner-month-weekday">${day.toLocaleDateString([],{weekday:'short'})}</div>`).join('');
     const events=shownEvents();
+    const anchor=dayKey(date);
     const cells=Array.from({length:42},(_,index)=>{
       const day=shiftDay(start,index), key=dayKey(day);
-      const allDay=tasks.filter(task=>!taskScheduleOn(task,key).time&&nextTaskDate(task,day,true)===key&&(completed.checked||taskStatus(task,day)!=='done'));
-      return `<section class="planner-month-cell${day.getMonth()!==month?' other-month':''}" data-board-day="${key}">
+      const allDay=view==='calendar'?calendarAllDayTasks(tasks,day,completed.checked):
+        tasks.filter(task=>!taskScheduleOn(task,key).time&&nextTaskDate(task,day,true)===key&&(completed.checked||taskStatus(task,day)!=='done'));
+      return `<section class="planner-month-cell${day.getMonth()!==month?' other-month':''}${view==='calendar'&&key===anchor?' calendar-month-selected':''}" data-board-day="${key}">
         <button type="button" data-month-day="${key}" aria-label="Open ${escape(day.toLocaleDateString([],{dateStyle:'full'}))}" ${key===today?'aria-current="date"':''}>${day.getDate()}</button>
         ${view==='calendar'?`<button type="button" class="calendar-month-create" data-calendar-all-day-create="${key}" aria-label="Add event on ${escape(day.toLocaleDateString([],{dateStyle:'full'}))}">+</button>`:''}
         ${view==='calendar'?(state().hiddenCalendars.includes('tasks')?'':monthRituals(day)):dailyRituals(key)}
@@ -882,6 +884,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     $('#planner-board-tools').hidden=sectionView||standalone||calendar||(view!=='upcoming'&&layout!=='month');
     $('#calendar-toolbar').hidden=!standalone&&!calendar;
     $('#calendar-activity-mode').hidden=!standalone;
+    $('#calendar-next-work').hidden=!standalone||actual;
     $('#actual-calendar-message').hidden=!actual;
     $('#planner-display').hidden=actual||sectionView&&view!=='search';
     $('#calendar-queue-toggle').hidden=!calendar||actual;

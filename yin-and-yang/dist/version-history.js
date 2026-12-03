@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.7',date:'2026-12-03',title:'Jump to the next day with work',changes:[
+    'Skip empty dates in Calendar and land on the next visible task or event.',
+    'The jump respects hidden calendars, project filters, and Show completed in every Planned view.'
+  ]},
   {version:'6.3.6',date:'2026-12-03',title:'Duplicate a task as a clean copy',changes:[
     'Choose which subtasks, labels, and references to carry into a duplicate task.',
     'Copies start unscheduled with fresh completion and focus history. Undo removes the new copy and its note links.'
