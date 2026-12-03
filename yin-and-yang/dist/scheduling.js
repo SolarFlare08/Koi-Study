@@ -475,6 +475,79 @@ export function taskTimeBudget(task,history,now=new Date(),occurrence=null){
   return {estimateMs,loggedMs,bookedMs,remainingMs};
 }
 
+export function catchUpWork(tasks,history,tasksById,now=new Date(),activeTaskId){
+  const today=dayKey(now);
+  const pastWeek=Array.from({length:7},(_,index)=>shiftDay(now,-index-1));
+  const weekStart=dayKey(pastWeek.at(-1));
+  return tasks.flatMap(task=>{
+    if(task.done)return [];
+    const recurring=Boolean(task.repeat&&task.repeat!=='none');
+    const missed=recurring?pastWeek.find(date=>taskStatus(task,date)==='todo'):null;
+    const occurrence=missed?dayKey(missed):null;
+    const deadline=task.deadline&&task.deadline<today?task.deadline:null;
+    const plannedDay=task.date&&task.date<today?task.date:null;
+    const missedBlock=(task.blocks||[]).reduce((latest,block)=>
+      block.date>=weekStart&&block.date<today&&block.date>latest?block.date:latest,'');
+    const overdue=recurring?occurrence:deadline||plannedDay||missedBlock;
+    if(!overdue)return [];
+    const {estimateMs,loggedMs,bookedMs}=taskTimeBudget(task,history,now,occurrence);
+    const minutes=Math.max(0,Math.ceil(((estimateMs??30*minuteMs)-loggedMs-bookedMs)/minuteMs));
+    const blocked=unfinishedPrerequisites(task,tasksById);
+    const hold=task.id===activeTaskId?'Focus session in progress':task.waitingFor?`Waiting for ${task.waitingFor.subject}`:
+      blocked.length?`Blocked by ${blocked.map(item=>item.text).join(', ')}`:'';
+    return [{task,occurrence,overdue,source:recurring?'Missed repeat':deadline?'Overdue deadline':plannedDay?'Past task date':'Missed block',
+      minutes,booked:Math.floor(bookedMs/minuteMs),estimated:estimateMs!==null,hold}];
+  }).sort((a,b)=>taskPriority(a.task)-taskPriority(b.task)||a.overdue.localeCompare(b.overdue));
+}
+
+export function draftCatchUp({tasks,events,availability,ritualsForDate,todayCapacity,todayUsed,
+  todayFrom,capacity,cutoff,cooldown},work,selected,{days,limit,tomorrow},now=new Date()){
+  const today=dayKey(now);
+  const preview=Array.from({length:days},(_,index)=>{
+    const offset=index+Number(tomorrow);
+    const date=shiftDay(now,offset);
+    const from=offset?workdayStart:Math.max(workdayStart,Math.ceil(minuteOfDay(now)),todayFrom);
+    const scheduled=commitments(tasks,[],date);
+    const booked=occupiedMinutes(scheduled,offset?0:Math.ceil(minuteOfDay(now)),dayMinutes);
+    const remaining=Math.min(limit,Math.max(0,offset?capacity-booked:todayCapacity-todayUsed-booked));
+    const rituals=withCooldown(ritualsForDate(date),cooldown).sort((a,b)=>a.start-b.start);
+    const ranges=agendaGaps(tasks,events,availability,date,cutoff,cooldown,from)
+      .flatMap(range=>freeRanges(rituals,range.start,range.end));
+    return {date:dayKey(date),remaining,ranges,slots:[]};
+  });
+  const leftovers=[];
+  const reviewed=new Set();
+  for(const {task,occurrence,hold} of work){
+    const selection=selected.get(task.id);
+    if(!selection||selection.occurrence!==occurrence)continue;
+    reviewed.add(task.id);
+    let left=selection.minutes;
+    if(!hold)for(const day of preview){
+      if(!left)break;
+      if(task.snoozedUntil>day.date)continue;
+      const nextRanges=[];
+      for(const range of day.ranges){
+        let start=range.start;
+        while(left&&day.remaining>0&&start<range.end){
+          const minimum=Math.min(left,Math.max(15,task.minimumUsefulMinutes||0));
+          const minutes=Math.min(Math.max(focusBlockMinutes,minimum),left,day.remaining,range.end-start);
+          if(minutes<minimum)break;
+          day.slots.push({taskId:task.id,title:task.text,occurrence,start,minutes});
+          day.remaining-=minutes;
+          left-=minutes;
+          start+=minutes+cooldown;
+        }
+        if(start<range.end)nextRanges.push({start,end:range.end});
+      }
+      day.ranges=nextRanges;
+    }
+    if(left)leftovers.push({title:task.text,minutes:left,reason:hold||
+      (task.snoozedUntil>preview.at(-1).date?`Snoozed until ${task.snoozedUntil}`:'No room within the selected limits')});
+  }
+  const skipped=[...selected.keys()].filter(id=>!reviewed.has(id)).length;
+  return {today,days:preview.map(({date,slots})=>({date,slots:slots.sort((a,b)=>a.start-b.start)})),leftovers,skipped};
+}
+
 function deadlineWork(task, history, now, firstDay, deadline) {
   const lastDay = shiftDay(deadline, 1);
   const recurring = task.repeat && task.repeat !== 'none';

@@ -758,6 +758,17 @@ export const helpTopics = [
     action:'replan', actionLabel:'Open Replan today', related:['tomorrow','workload'], keywords:'missed overdue reschedule split cutoff'
   },
   {
+    id:'catch-up', group:'Calendar & planning', title:'Make a catch-up plan after a missed week',
+    summary:'Review overdue work and draft a restart around your existing commitments.',
+    steps:['Go to Planner’s `Today` view and choose `Catch-up plan`.',
+      'Check the work you still want to do. Edit the additional minutes for any selected task. Waiting and blocked tasks appear with the reason they are on hold.',
+      'Choose Today or Tomorrow, the number of days, and the extra minutes you can spend each day. Select `Preview restart` to see the draft and any minutes still to plan.',
+      'Add the blocks to Calendar. Use `Show on Calendar` to jump to the first block or `Undo` to remove the batch.'],
+    tip:'The review includes older overdue tasks, missed blocks from the last seven days, and the latest missed occurrence of each repeating task from that window. Suggestions use your availability, study capacity, and cutoff. Existing deadlines and bookings keep their original values.',
+    related:['calendar','replan','availability','tomorrow'],
+    keywords:'catchup missed week overdue backlog reset restart recover'
+  },
+  {
     id:'calendar-reflow', group:'Calendar & planning', title:'Reflow the afternoon',
     summary:'Preview how a late commitment affects the rest of a day in Calendar.',
     steps:['In Calendar’s Planned view, open `More` and choose `Reflow the afternoon`.',

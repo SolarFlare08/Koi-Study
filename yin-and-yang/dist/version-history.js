@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.1',date:'2026-12-03',title:'Catch up after a missed week',changes:[
+    'Review overdue work in Planner, choose what to carry forward, and set how much extra time you can spend each day.',
+    'Preview a restart around existing commitments, then add the blocks together with one Undo.'
+  ]},
   {version:'6.3.0',date:'2026-12-03',title:'Reflow the afternoon',changes:[
     'Preview how a late commitment would move or shorten study blocks. Fixed and pinned commitments stay in place.',
     'See overlaps and blocks that cannot fit before applying the draft. Undo the approved changes together.'

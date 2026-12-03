@@ -770,7 +770,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
         </div></details>`;
     }else actions.innerHTML=addTask+settings+replan+'<button type="button" data-plan-tomorrow aria-haspopup="dialog">Plan tomorrow</button><button type="button" data-plan-deadline aria-haspopup="dialog">Plan to deadline</button>';
     if(!standalone)$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-build-week aria-haspopup="dialog">Build my week</button>');
-    if(view==='today')$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-day-recap aria-haspopup="dialog">End-of-day recap</button>');
+    if(view==='today')$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-catch-up aria-haspopup="dialog">Catch-up plan</button><button type="button" data-day-recap aria-haspopup="dialog">End-of-day recap</button>');
     if(!standalone)$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-open-availability aria-haspopup="dialog">Availability</button>');
     if(!standalone&&view==='today')$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-open-tradeoffs aria-haspopup="dialog">Fit a task today</button>');
     if(!standalone)$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-open-mistakes aria-haspopup="dialog">Mistake notebook</button>');

@@ -50,7 +50,7 @@ import {installCommandPrompt} from './command-prompt.js';
 import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
@@ -5399,6 +5399,7 @@ function runAdminSandbox(action){
 }
 
 function panelContent(id){
+  if(id==='catch-up')return catchUpMarkup();
   if(id==='calendar-reflow')return calendarReflowMarkup();
   if(id==='admin-sandbox')return adminSandboxMarkup();
   if(id==='star-constellation')return starConstellationMarkup();
@@ -5896,7 +5897,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   activePanel=id;lastAnchor=anchor;anchor?.setAttribute('aria-expanded','true');
   let panel=root.querySelector('#music-panel');
   if(id==='music'&&panel){panel.classList.remove('music-hidden','music-mini');panel.querySelector('.music-mini-bar').hidden=true;panel.setAttribute('aria-hidden','false');panel.setAttribute('aria-modal','true');panel.querySelector('h2').id='panel-title';panel.setAttribute('aria-labelledby','panel-title');panel.removeAttribute('aria-label');panel.inert=false;}
-  else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
+  else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
   if(id==='schedule-opening')panel.classList.add('task-editor','event-editor');
@@ -5923,7 +5924,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   positionPanel(panel,anchor);wake();
   if(id==='garden-landmark')landmarkPanelSize.observe(panel);
   const firstControl=panel.querySelector(id==='appearance'?'input:checked':id==='event-editor'?'[name=title]':'input,textarea,select')||panel.querySelector('button');
-  const initialFocus=panel.classList.contains('garden-settings-panel')||['replan-today','plan-tomorrow','plan-deadline','build-week','project-context','schedule-drop','garden-landmark','garden-comparison','garden-studio','garden-tools'].includes(id)||id==='task-editor'&&editingTaskId?panel.querySelector('#panel-title'):firstControl;
+  const initialFocus=panel.classList.contains('garden-settings-panel')||['replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','project-context','schedule-drop','garden-landmark','garden-comparison','garden-studio','garden-tools'].includes(id)||id==='task-editor'&&editingTaskId?panel.querySelector('#panel-title'):firstControl;
   if(initialFocus.id==='panel-title')initialFocus.tabIndex=-1;
   initialFocus.focus({preventScroll:true});
 }
@@ -7807,6 +7808,133 @@ function approveWeekDay(date){
   confirmChange(`${slots.length} focus ${slots.length===1?'block':'blocks'} added for ${shortScheduleDate(date)}.`,undo);
 }
 
+let catchUpSettings,catchUpPreview;
+function openCatchUp(anchor){
+  catchUpSettings={days:3,limit:Math.min(90,state.studyCapacity),tomorrow:false,selected:new Map()};
+  catchUpPreview=null;
+  openPanel('catch-up',anchor);
+}
+
+function currentCatchUpWork(now){
+  const locked=state.timer.mode==='focus'&&state.timer.status!=='idle'?(tradeoffLockedTask()||state.activeTask):null;
+  return catchUpWork(gardenTasks(),state.history,taskIndex(),now,locked);
+}
+
+function currentCatchUpDraft(){
+  const now=new Date(),timer=state.timer;
+  const review=reviewDayCapacity(state,gardenTasks(),now);
+  const timerEnd=timer.status==='running'?new Date(timer.endAt):null;
+  const todayFrom=timerEnd&&+timerEnd>+now
+    ?dayKey(timerEnd)===dayKey(now)?timerEnd.getHours()*60+timerEnd.getMinutes()+1:1440
+    :0;
+  return draftCatchUp({tasks:state.tasks,events:state.calendarEvents,availability:state.availability,
+    ritualsForDate:date=>scheduledRituals(state.ritualSchedules,date,'timed').map(ritual=>{
+      const {time,minutes}=state.ritualSchedules[ritual],start=timeMinutes(time);
+      return {start,end:Math.min(1440,start+minutes)};
+    }),
+    todayCapacity:review.capacity,todayUsed:review.used,todayFrom,capacity:state.studyCapacity,
+    cutoff:schedulingCutoff(),cooldown:state.planningCooldown},currentCatchUpWork(now),catchUpSettings.selected,catchUpSettings,now);
+}
+
+function catchUpMarkup(){
+  const title=header('PLANNER','Catch-up plan');
+  if(catchUpPreview){
+    const {days,leftovers,skipped}=catchUpPreview,slots=days.flatMap(day=>day.slots);
+    return `${title}<div class="catch-up">
+      <div class="week-draft-summary"><h3 id="catch-up-heading" tabindex="-1">Restart draft</h3>
+        <span>${slots.length} ${slots.length===1?'block':'blocks'} · ${minutesLabel(slots.reduce((sum,slot)=>sum+slot.minutes,0))}</span></div>
+      ${skipped?`<p role="status">${skipped} ${skipped===1?'selection is':'selections are'} no longer overdue. Review your choices if needed.</p>`:''}
+      <div class="week-draft-days">${days.map(({date,slots})=>`<section class="week-draft-day"><h3>${shortScheduleDate(date)}</h3>
+        ${slots.length?`<ul>${slots.map(slot=>`<li><strong>${escape(slot.title)}</strong>
+          <span>${timeLabel(slot.start)}–${slot.start+slot.minutes===1440?'midnight':timeLabel(slot.start+slot.minutes)} · ${minutesLabel(slot.minutes)}</span></li>`).join('')}</ul>`
+          :'<p>No catch-up blocks.</p>'}</section>`).join('')}</div>
+      ${leftovers.length?`<section class="week-draft-risks"><h4>Still to plan</h4><ul>${leftovers.map(item=>
+        `<li><strong>${escape(item.title)}</strong><span>${minutesLabel(item.minutes)} · ${escape(item.reason)}</span></li>`).join('')}</ul></section>`:''}
+      <div class="panel-actions"><button type="button" class="text-button" data-catch-up-review>Back to review</button>
+        ${slots.length?`<button type="button" class="panel-primary" data-catch-up-apply>Add ${slots.length} ${slots.length===1?'block':'blocks'}</button>`:''}</div>
+    </div>`;
+  }
+  const {days,limit,tomorrow,selected}=catchUpSettings;
+  const work=currentCatchUpWork(new Date());
+  const rows=work.map(({task,occurrence,overdue,source,minutes,booked,estimated,hold},index)=>{
+    const prior=selected.get(task.id),checked=!hold&&prior?.occurrence===occurrence;
+    const project=state.projects.find(project=>project.id===task.projectId);
+    return `<li data-catch-up-task="${escape(task.id)}" data-occurrence="${occurrence||''}">
+      <input type="checkbox" id="catch-up-task-${index}" ${checked?'checked':''} ${hold?'disabled':''} aria-describedby="catch-up-meta-${index}">
+      <div><label for="catch-up-task-${index}">${escape(task.text)}</label><small id="catch-up-meta-${index}">
+        ${source} · ${shortScheduleDate(overdue)}${project?` · ${escape(project.name)}`:''}${booked?` · ${minutesLabel(booked)} already booked`:''}
+        ${hold?` · ${escape(hold)}`:task.snoozedUntil>dayKey()?` · Snoozed until ${shortScheduleDate(task.snoozedUntil)}`:''}
+        ${hold?'':!minutes?' · No unbooked estimated time':!estimated?' · Suggested time without an estimate':''}
+      </small></div>
+      ${hold?'':`<label class="catch-up-minutes"><span>Min</span><input type="number" aria-label="Additional minutes for ${escape(task.text)}"
+        min="1" max="1440" value="${checked?prior.minutes:minutes||15}" ${checked?'':'disabled'} required></label>`}
+    </li>`;
+  }).join('');
+  return `${title}<div class="catch-up">
+    ${rows?`<p>Choose what still matters and how much time to give it. Anything you leave unchecked stays on your task list.</p>
+      <form id="catch-up-form">
+        <div class="week-draft-settings">
+          <label>Start<select name="start"><option value="today">Today</option><option value="tomorrow" ${tomorrow?'selected':''}>Tomorrow</option></select></label>
+          <label>Days to plan<input type="number" name="days" min="1" max="7" value="${days}" required></label>
+          <label>Extra minutes a day<input type="number" name="limit" min="15" max="1440" value="${limit}" required></label>
+        </div>
+        <ul class="catch-up-list">${rows}</ul>
+        <p id="catch-up-error" role="alert" hidden></p>
+        <div class="panel-actions"><button type="submit" class="panel-primary">Preview restart</button></div>
+      </form>`:'<p>No overdue work or missed blocks to review.</p>'}
+  </div>`;
+}
+
+function showCatchUpStage(){
+  refreshPanel();
+  const heading=$('#catch-up-heading')||$('#panel-title');
+  heading.tabIndex=-1;
+  heading.focus();
+}
+
+function previewCatchUp(form){
+  const fields=new FormData(form);
+  const selected=new Map([...form.querySelectorAll('[data-catch-up-task]')].flatMap(row=>
+    row.querySelector('input:checked')?[[row.dataset.catchUpTask,{occurrence:row.dataset.occurrence||null,minutes:row.querySelector('input[type=number]').valueAsNumber}]]:[]));
+  if(!selected.size){
+    const error=$('#catch-up-error');
+    error.hidden=false;error.textContent='Choose at least one task to include.';
+    return;
+  }
+  catchUpSettings={days:Number(fields.get('days')),limit:Number(fields.get('limit')),tomorrow:fields.get('start')==='tomorrow',selected};
+  catchUpPreview=currentCatchUpDraft();
+  showCatchUpStage();
+}
+
+function saveCatchUp(){
+  const draft=currentCatchUpDraft();
+  if(JSON.stringify(draft)!==JSON.stringify(catchUpPreview)){
+    catchUpPreview=draft;
+    showCatchUpStage();
+    toast('The schedule changed. Review the updated draft before adding blocks.');
+    return;
+  }
+  const updated=new Map();
+  const tasksById=taskIndex();
+  const details=[];
+  let destination;
+  for(const {date,slots} of draft.days)for(const slot of slots){
+    if(!updated.has(slot.taskId))updated.set(slot.taskId,structuredClone(tasksById.get(slot.taskId)));
+    const block=addTaskBlock(updated.get(slot.taskId),date,timeValue(slot.start),slot.minutes);
+    if(slot.occurrence)block.taskDay=slot.occurrence;
+    destination??={taskId:slot.taskId,blockId:block.id,date};
+    details.push({title:slot.title,before:'No catch-up block',after:undoSlot(date,slot.start,slot.minutes)});
+  }
+  if(!details.length)return;
+  const changes={tasks:state.tasks.map(task=>updated.get(task.id)||task),calendarEvents:state.calendarEvents};
+  const undo=withUndoDetails(captureCalendarChange(state,changes),details);
+  if(!commitCalendarCopies(changes))return;
+  closePanel(false);
+  ($('[data-catch-up]')||$('#planner-heading')).focus({preventScroll:true});
+  const label=`Added ${details.length} catch-up ${details.length===1?'block':'blocks'}.`;
+  confirmChange(label,undo,label,destination);
+}
+
 let replanPreview,replanLostMinutes=0;
 let reflowFields,reflowPreview;
 function openCalendarReflow(button){
@@ -8995,6 +9123,8 @@ calendarPanel.addEventListener('click',event=>{
   if(recap){openPanel('day-recap',recap);return;}
   const buildWeek=event.target.closest('[data-build-week]');
   if(buildWeek){openWeekBuilder(buildWeek);return;}
+  const catchUp=event.target.closest('[data-catch-up]');
+  if(catchUp){openCatchUp(catchUp);return;}
   const availability=event.target.closest('[data-open-availability]');
   if(availability){editingAvailabilityId='';openPanel('availability',availability);return;}
   const deadline=event.target.closest('[data-plan-deadline]');
@@ -9198,6 +9328,8 @@ function changeSound(key,value){
 }
 
 root.addEventListener('click',e=>{
+  if(e.target.closest('[data-catch-up-review]')){catchUpPreview=null;showCatchUpStage();return;}
+  if(e.target.closest('[data-catch-up-apply]')){saveCatchUp();return;}
   const officeQuestion=e.target.closest('[data-office-question]');
   if(officeQuestion){
     if(activePanel==='office-retry')closePanel();
@@ -9695,6 +9827,11 @@ root.addEventListener('keydown',event=>{
   visiblePanel()?.querySelector('[data-home-tool]:not([hidden])')?.click();
 });
 root.addEventListener('input',e=>{
+  if(e.target.form?.id==='catch-up-form'&&e.target.type==='checkbox'){
+    const row=e.target.closest('[data-catch-up-task]');
+    row.querySelector('input[type=number]').disabled=!e.target.checked;
+    $('#catch-up-error').hidden=true;
+  }
   if(e.target.form?.id==='replan-cutoff-form')updateReplanApply();
   if(e.target.form?.id==='calendar-reflow-form'){
     const apply=$('#calendar-reflow-apply');
@@ -10096,6 +10233,7 @@ root.addEventListener('submit',e=>{
   }
   if(e.target.id==='deadline-plan-form'){saveDeadlinePlan(e.target);return;}
   if(e.target.id==='build-week-form'){draftWeek(e.target,e.submitter?.value==='compare');return;}
+  if(e.target.id==='catch-up-form'){previewCatchUp(e.target);return;}
   if(e.target.id==='shutdown-form'){saveShutdownSteps(e.target);return;}
   if(e.target.id==='week-slot-form'){updateWeekSlot(e.target);return;}
   if(e.target.id==='schedule-drop-form'){saveScheduleDrop();return;}

@@ -1,12 +1,48 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {applyCalendarReplan,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime} from '../dist/calendar.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('catch-up review credits future bookings and identifies the latest missed repeat and held work',()=>{
+  const now=date(13,10);
+  const tasks=[
+    {id:'report',text:'Report',deadline:'2026-11-10',estimate:70,blocks:[{id:'report-booked',date:'2026-11-14',time:'10:00',minutes:20}]},
+    {id:'repeat',text:'Quiz practice',date:'2026-11-01',repeat:'daily',completions:['2026-11-12'],excludedDays:['2026-11-11']},
+    {id:'waiting',text:'Email',date:'2026-11-08',waitingFor:{subject:'a reply'}},
+    {id:'missed',text:'Clean up',blocks:[{id:'missed-block',date:'2026-11-09',time:'10:00',minutes:20}]},
+    {id:'done',text:'Done',date:'2026-11-10',done:true}
+  ];
+  const work=catchUpWork(tasks,[],new Map(tasks.map(task=>[task.id,task])),now);
+  assert.equal(work.find(row=>row.task.id==='report').minutes,50);
+  assert.equal(work.find(row=>row.task.id==='repeat').occurrence,'2026-11-10');
+  assert.equal(work.find(row=>row.task.id==='waiting').hold,'Waiting for a reply');
+  assert.equal(work.find(row=>row.task.id==='missed').source,'Missed block');
+  assert.equal(work.some(row=>row.task.id==='done'),false);
+});
+
+test('catch-up draft respects a short daily budget, hidden commitments, timed rituals, and selected work',()=>{
+  const now=date(13,9);
+  const tasks=[
+    {id:'report',text:'Report',deadline:'2026-11-10',estimate:80},
+    {id:'other',text:'Other work',date:'2026-11-10',estimate:90},
+    {id:'deferred',text:'Deferred',date:'2026-11-10',estimate:25,snoozedUntil:'2026-11-16'}
+  ];
+  const work=catchUpWork(tasks,[],new Map(tasks.map(task=>[task.id,task])),now);
+  const selected=new Map([['report',{occurrence:null,minutes:80}],['deferred',{occurrence:null,minutes:25}]]);
+  const draft=draftCatchUp({tasks,events:[{...event('Class',date(13,9),date(13,10)),bufferAfter:15}],
+    availability:[],ritualsForDate:day=>day.getDate()===13?[{start:615,end:640}]:[],
+    todayCapacity:65,todayUsed:35,todayFrom:0,capacity:90,cutoff:690,cooldown:5},
+  work,selected,{days:2,limit:40,tomorrow:false},now);
+  assert.deepEqual(draft.days.map(day=>day.slots.map(({taskId,start,minutes})=>[taskId,start,minutes])),
+    [[['report',645,30]],[['report',540,40]]]);
+  assert.deepEqual(draft.leftovers.map(({title,minutes})=>[title,minutes]),[['Report',10],['Deferred',25]]);
+  assert.equal(tasks[0].deadline,'2026-11-10');
+});
 
 test('afternoon reflow shortens study, moves a flexible event with its buffers, and keeps fixed work in place',()=>{
   const day='2026-11-13', now=date(13,13,25);

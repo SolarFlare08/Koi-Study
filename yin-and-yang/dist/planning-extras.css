@@ -408,6 +408,16 @@
 button.project-context-item:hover { color: var(--planner-accent); }
 .project-overview-sections .related-sticky-notes > strong { display: none; }
 #panel-root .event-editor:has(#build-week-form) { width: min(680px,calc(100vw - 24px)); }
+#panel-root .event-editor:has(.catch-up) { width: min(660px,calc(100vw - 24px)); }
+.catch-up .week-draft-summary { margin-bottom: 10px; }
+.catch-up-list { display: grid; gap: 6px; padding: 0; margin: 12px 0; list-style: none; }
+.catch-up-list > li { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-raised); }
+.catch-up-list > li:has(input:checked) { border-color: var(--surface-accent); }
+.catch-up-list input[type="checkbox"] { width: auto; margin: 0; }
+.catch-up-list small { display: block; color: var(--surface-muted); overflow-wrap: anywhere; }
+.catch-up-list div > label { display: block; font-weight: 650; overflow-wrap: anywhere; }
+.catch-up-minutes { display: flex; align-items: center; gap: 4px; font-size: .75rem; color: var(--surface-muted); }
+.catch-up-minutes input { width: 4.4rem; }
 .week-draft-settings, .week-draft-days { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); gap: 10px; }
 .week-draft-settings label { display: grid; align-content: start; gap: 4px; font-size: 12px; }
 .week-draft-settings input { min-width: 0; }
