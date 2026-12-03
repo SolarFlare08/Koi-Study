@@ -668,10 +668,12 @@ button.project-context-item:hover { color: var(--planner-accent); }
 #reading-note-form label.reading-note-check { display: flex; align-items: center; gap: 7px; }
 #reading-note-form :is(input:not([type="checkbox"]),select,textarea) { width: 100%; padding: 7px; border-radius: 6px; background: var(--surface-field); color: var(--surface-ink); border: 1px solid var(--surface-line); }
 .reading-note-list { list-style: none; margin: 6px 0 12px; padding: 0; }
-.reading-note-list li { border-top: 1px solid var(--surface-line); padding: 10px 0; }
+.reading-note-list > li { border-top: 1px solid var(--surface-line); padding: 10px 0; }
 .reading-note-list p { margin: 0 0 5px; overflow-wrap: anywhere; }
 .reading-note-meta { font-size: 11px; color: var(--surface-muted); }
 .reading-note-text { white-space: pre-wrap; }
+.reading-theme-tags { display:flex; flex-wrap:wrap; gap:4px; margin:5px 0; padding:0; list-style:none; }
+.reading-theme-tags li { padding:2px 7px; border:1px solid var(--surface-line); border-radius:12px; color:var(--surface-accent); font-size:.75rem; overflow-wrap:anywhere; }
 .reading-note-actions button { padding: 4px 7px; border: 1px solid var(--surface-line); border-radius: 6px; font-size: 12px; }
 .reading-note-actions button:hover { background: var(--surface-raised); }
 .crochet-counters .crochet-counter { margin-top: 7px; }
@@ -732,15 +734,29 @@ button.project-context-item:hover { color: var(--planner-accent); }
 
 .reading-chapter-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
 [data-reading-discussion] { color: var(--surface-accent); font-size: 13px; }
-#reading-discussion-dialog {
+#reading-discussion-dialog, #reading-compare-dialog {
   width: min(860px,calc(100% - 24px)); max-height: 90dvh; padding: clamp(14px,3vw,24px);
   border: 1px solid var(--surface-line); border-radius: 16px; background: var(--surface-paper); color: var(--surface-ink);
 }
-#reading-discussion-dialog::backdrop { background: #101d28a6; }
+#reading-discussion-dialog::backdrop, #reading-compare-dialog::backdrop { background: #101d28a6; }
 .reading-discussion-header, .reading-discussion-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .reading-discussion-header h2 { margin: 0; font: 28px Georgia,serif; }
 .reading-discussion-header p { margin: 4px 0 0; color: var(--surface-muted); }
-[data-discussion-close] { font-size: 23px; align-self: flex-start; }
+[data-discussion-close], [data-compare-close] { font-size: 23px; align-self: flex-start; }
+.reading-compare-filter { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:5px 8px; margin-top:14px; }
+.reading-compare-filter label { grid-column:1/-1; font-weight:650; }
+.reading-compare-filter input, .reading-compare-book select { width:100%; min-width:0; padding:7px 8px; color:var(--surface-ink); background:var(--surface-field); border:1px solid var(--surface-line); border-radius:7px; }
+.reading-compare-filter button { padding:7px 8px; border:1px solid var(--surface-line); border-radius:7px; color:var(--surface-accent); }
+#reading-compare-status, .reading-compare-cutoff { margin:6px 0; color:var(--surface-muted); font-size:.78rem; }
+.reading-compare-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.reading-compare-book { min-width:0; padding:10px; border:1px solid var(--surface-line); border-radius:10px; background:var(--surface-raised); }
+.reading-compare-book label { display:block; margin-bottom:4px; color:var(--surface-muted); font-size:.78rem; }
+.reading-compare-passages { max-height:48dvh; overflow:auto; padding:0 3px; }
+.reading-compare-passages ol { padding:0; margin:0; list-style:none; }
+.reading-compare-passages ol > li { padding:8px 0; border-top:1px solid var(--surface-line); }
+.reading-compare-passages .reading-note-meta { margin:0 0 4px; overflow-wrap:anywhere; }
+.reading-compare-passages .reading-compare-text { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.reading-compare-passages blockquote.reading-compare-text { border-inline-start:2px solid var(--surface-line); padding-inline-start:9px; }
 .reading-discussion-content { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
 .reading-discussion-content > section { min-width: 0; max-height: min(53dvh,480px); overflow: auto; border: 1px solid var(--surface-line); border-radius: 10px; padding: 12px; }
 .reading-discussion-content ul { list-style: none; margin: 9px 0 0; padding: 0; }
@@ -762,6 +778,8 @@ button.project-context-item:hover { color: var(--planner-accent); }
 @media(max-width:620px) {
   .reading-discussion-content { grid-template-columns: 1fr; gap: 8px; }
   .reading-discussion-content > section { max-height: 29dvh; }
+  .reading-compare-grid { grid-template-columns:1fr; gap:8px; }
+  .reading-compare-passages { max-height:none; overflow:visible; }
 }
 @media print {
   html:has(#reading-discussion-print:not([hidden])),

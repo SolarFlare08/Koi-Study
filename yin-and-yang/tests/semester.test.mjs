@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {freshState,loadState,STORAGE_KEY} from '../dist/state.js';
 import {brushStroke,paintedCopies} from '../dist/calendar-brush.js';
-import {chapterReviewQueue,loadLibraryBooks,withinCutoff} from '../dist/reading-shelf.js';
+import {chapterReviewQueue,compareChapterNotes,loadLibraryBooks,readingShelf,withinCutoff} from '../dist/reading-shelf.js';
 import {loadQuestions,meetingItems,recordOfficeRetry} from '../dist/office-hours.js';
 import {semesterFrames} from '../dist/semester-replay.js';
 
@@ -20,6 +20,28 @@ test('spoiler cutoff hides later chapters, crossing ranges and unrecognized labe
   for(const label of ['Ch. 2','Chapters 2–4','4: Discovery'])assert.equal(withinCutoff(label,4),true);
   for(const label of ['Chapter 10','Chapters 2–6','Epilogue'])assert.equal(withinCutoff(label,4),false);
   assert.equal(withinCutoff('Epilogue',null),true);
+});
+test('note comparison applies each book’s cutoff to passages, keyword matches, and theme suggestions',()=>{
+  const state=freshState();
+  state.libraryBooks=loadLibraryBooks([{title:'Night Sky',author:'Ng',cutoff:3},{title:'Night Sky',author:'Diaz',cutoff:8}]);
+  const note=(id,author,chapter,text,themes)=>({id,bookTitle:'Night Sky',bookAuthor:author,chapter,text,kind:'quote',themes});
+  state.readingNotes=[
+    note('ch2','Ng','Chapter 2','A visible quote',['  Loyalty ','loyalty','Found family']),
+    note('range','Ng','Chapters 3–4','A hidden quote',['Hidden range']),
+    note('unnumbered','Ng','Epilogue','Another hidden quote',['Hidden ending']),
+    note('old','Diaz','Chapter 8','Loyalty in the older edition'),
+    note('ch9','Diaz','Chapter 9','Loyalty turns into betrayal',['Hidden reveal'])
+  ];
+  const restored=loadState({getItem:key=>key===STORAGE_KEY?JSON.stringify(state):null});
+  const books=readingShelf({},restored.readingNotes,[],restored.libraryBooks);
+  const comparison=compareChapterNotes(books,restored.readingNotes,'  LOYALTY  ');
+  assert.deepEqual(comparison.columns.map(book=>[book.author,book.matches.map(item=>item.id)]),[
+    ['Diaz',['old']],['Ng',['ch2']]
+  ]);
+  assert.deepEqual(comparison.themes,['Found family','Loyalty']);
+  assert.deepEqual(restored.readingNotes[0].themes,['Loyalty','Found family']);
+  assert.ok(compareChapterNotes(books,restored.readingNotes,'betrayal').columns.every(book=>!book.matches.length));
+  assert.deepEqual(compareChapterNotes(books,restored.readingNotes).columns.map(book=>book.visible),[1,1]);
 });
 test('the chapter review queue respects the cutoff for each book and separates due from upcoming',()=>{
   const today='2026-11-27';

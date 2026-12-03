@@ -1,5 +1,5 @@
 import {bookendArt,bookendDesigns} from './reading-bookends.js';
-import {installReadingDiscussion} from './reading-discussion.js';
+import {installReadingComparison,installReadingDiscussion} from './reading-discussion.js';
 import {pageBookmark,currentPageBookmark,updatePageBookmark,readingPassages,loadReadingPlan,readingWeekPlan,readingWeekdays,readingPlanBatchSize} from './reading-progress.js';
 import {borrowedReturnStatus,collectionKinds,loadReadingCollections,readingDay,relinkReadingCollections,rereadRecord,reviewChapter,validReadingDay,bookRating,ratingTier,radiantRatingLabels} from './reading-progress.js';
 
@@ -91,13 +91,52 @@ export function chapterReference({bookTitle,chapter}){
   return `${bookTitle.trim()} · ${reference}`;
 }
 
+export function readingNoteThemes(value){
+  const values=typeof value==='string'?value.split(','):Array.isArray(value)?value:[];
+  const themes=new Map();
+  for(const item of values){
+    const label=cleanText(item,40).replace(/\s+/g,' ');
+    const key=normalized(label);
+    if(key&&!themes.has(key))themes.set(key,label);
+    if(themes.size===8)break;
+  }
+  return [...themes.values()];
+}
+
+export function compareChapterNotes(books,notes,query=''){
+  const chapters=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+  const needle=normalized(query);
+  const columns=new Map(books.map(book=>[book.id,{
+    id:book.id,title:book.title,author:book.author||'',cutoff:book.library?.cutoff,visible:0,matches:[]
+  }]));
+  const themes=new Map();
+  for(const note of notes){
+    const column=columns.get(bookKey(note.bookTitle,note.bookAuthor));
+    if(!column||!withinCutoff(note.chapter,column.cutoff))continue;
+    column.visible++;
+    const tags=readingNoteThemes(note.themes);
+    for(const tag of tags){
+      const key=normalized(tag);
+      if(!themes.has(key))themes.set(key,tag);
+    }
+    if(!needle||tags.some(tag=>normalized(tag).includes(needle))||normalized(note.text).includes(needle))column.matches.push(note);
+  }
+  const ordered=[...columns.values()].sort((a,b)=>a.title.localeCompare(b.title)||a.author.localeCompare(b.author));
+  for(const column of ordered)column.matches.sort((a,b)=>chapters.compare(a.chapter,b.chapter));
+  return {columns:ordered,themes:[...themes.values()].sort((a,b)=>a.localeCompare(b))};
+}
+
 export function loadReadingNotes(value){
   if(!Array.isArray(value))return [];
   return value.filter(note=>typeof note?.id==='string'&&typeof note.bookTitle==='string'&&note.bookTitle.trim()&&
     typeof note.chapter==='string'&&note.chapter.trim()&&typeof note.text==='string'&&note.text.trim()&&Object.hasOwn(noteKinds,note.kind))
-    .map(note=>({id:note.id,bookTitle:note.bookTitle.slice(0,250),bookAuthor:typeof note.bookAuthor==='string'?note.bookAuthor.slice(0,200):'',
-      chapter:note.chapter.slice(0,120),text:note.text.slice(0,2000),kind:note.kind,queued:note.queued===true,
-      ...(note.queued&&validReadingDay(note.reviewDue)?{reviewDue:note.reviewDue,reviewLevel:Number.isInteger(note.reviewLevel)?Math.min(4,Math.max(0,note.reviewLevel)):0}:{})}));
+    .map(note=>{
+      const themes=readingNoteThemes(note.themes);
+      return {id:note.id,bookTitle:note.bookTitle.slice(0,250),bookAuthor:typeof note.bookAuthor==='string'?note.bookAuthor.slice(0,200):'',
+        chapter:note.chapter.slice(0,120),text:note.text.slice(0,2000),kind:note.kind,queued:note.queued===true,
+        ...(themes.length?{themes}:{}),
+        ...(note.queued&&validReadingDay(note.reviewDue)?{reviewDue:note.reviewDue,reviewLevel:Number.isInteger(note.reviewLevel)?Math.min(4,Math.max(0,note.reviewLevel)):0}:{})};
+    });
 }
 
 export function readingShelf(rituals,notes=[],finished=[],library=[]){
@@ -540,7 +579,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
   root.innerHTML=`<div class="reading-wrap">
     <header class="reading-heading"><div><h2 id="reading-heading">My library</h2><p id="reading-count"></p></div>
       <div class="reading-actions"><button type="button" id="reading-collections-toggle" aria-expanded="false" aria-controls="reading-collections">Collections</button>
-      <button type="button" id="reading-review">Review queue</button><button type="button" id="reading-calendar">Calendar</button>
+      <button type="button" id="reading-review">Review queue</button><button type="button" id="reading-compare-notes" aria-haspopup="dialog">Compare notes</button><button type="button" id="reading-calendar">Calendar</button>
       <button type="button" id="reading-add-book">+ Add book</button></div></header>
     <p class="sr-only" id="reading-note-status" role="status"></p>
     <section id="reading-collections" aria-label="Reading collections" hidden></section>
@@ -581,6 +620,8 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
   const status=root.querySelector('#reading-note-status');
   const shelf=()=>readingShelf(getRituals(),getNotes(),getFinished(),getLibrary());
   const discussion=installReadingDiscussion(root,noteKinds);
+  const comparison=installReadingComparison(root,noteKinds,query=>compareChapterNotes(shelf(),getNotes(),query));
+  root.querySelector('#reading-compare-notes').onclick=event=>comparison.open(event.currentTarget);
   const notesForBook=(book,notes=getNotes())=>notes.filter(note=>bookKey(note.bookTitle,note.bookAuthor)===book.id&&withinCutoff(note.chapter,book.library?.cutoff));
 
   function collectionMarkup(books){
@@ -709,6 +750,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     return `<ul class="reading-note-list">${notes.map(note=>`<li>
       <p class="reading-note-meta">${showBook?`${escape(note.bookTitle)} · `:''}${escape(note.chapter)} · ${noteKinds[note.kind]}</p>
       <p class="reading-note-text">${escape(note.text)}</p>
+      ${note.themes?.length?`<ul class="reading-theme-tags" aria-label="Themes">${note.themes.map(theme=>`<li>${escape(theme)}</li>`).join('')}</ul>`:''}
       ${note.queued?`<p>${note.reviewDue&&note.reviewDue>readingDay()?`Due ${formatDay(note.reviewDue)}`:'Due now'}</p>`:''}
       <div class="reading-note-actions">
         <button type="button" data-copy-chapter-reference="${escape(note.id)}">Copy chapter reference</button>
@@ -731,12 +773,15 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
           <datalist id="reading-note-chapters">${suggestedChapters.map(item=>`<option value="${escape(item)}"></option>`).join('')}</datalist>
           <label>Type<select name="kind">${Object.entries(noteKinds).map(([value,label])=>`<option value="${value}" ${note?.kind===value?'selected':''}>${label}</option>`).join('')}</select></label>
           <label>Note<textarea name="text" maxlength="2000" required rows="4">${escape(note?.text)}</textarea></label>
+          <label>Themes <span>(optional)</span><input name="themes" maxlength="400" value="${escape(note?.themes?.join(', '))}" placeholder="Identity, loyalty">
+            <small>Separate themes with commas.</small></label>
           <label class="reading-note-check"><input name="queued" type="checkbox" ${note?.queued?'checked':''}> Schedule chapter review</label>
           <div class="reading-note-actions"><button type="submit">Save note</button>${note?'<button type="button" data-note-cancel>Cancel edit</button><button type="button" data-note-delete>Delete note</button>':''}</div>
         </form></details>${noteList(notes)}</section>`;
   }
 
   function render(){
+    comparison.refresh();
     const query=normalized(search.value);
     const notes=getNotes(),{due,upcoming}=chapterReviewQueue(notes,getLibrary());
     reviewButton.textContent=`Review queue${due.length?` (${due.length})`:''}`;
@@ -845,7 +890,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
       ${linkedNotes(current.id)}
       <details class="reading-merge"><summary>Spoiler cutoff · ${current.library?.cutoff?'Chapter '+current.library.cutoff:'Off'}</summary>
         <form id="reading-cutoff"><label>Show notes through chapter<input name="chapter" type="number" min="1" max="99999" placeholder="No cutoff" value="${current.library?.cutoff||''}"></label>
-        <p>Later chapters and unnumbered notes stay hidden from reviews and discussion sheets. Clear the number to show everything.</p><button>Save cutoff</button></form></details>
+        <p>Later chapters and unnumbered notes stay hidden from reviews, comparisons, and discussion sheets. Clear the number to show everything.</p><button>Save cutoff</button></form></details>
       ${noteEditor(current,notesForBook(current,notes))}
       ${current.entries.length?`<h4>Annotation history</h4><ol class="reading-timeline">${current.entries.map(entry=>`<li>
         <time datetime="${entry.date}">${escape(formatDay(entry.date))}</time>
@@ -1094,6 +1139,8 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     }
     const previous=notes.find(item=>item.id===editingNote);
     let note={...previous,id:editingNote||crypto.randomUUID(),bookTitle:book.title,bookAuthor:book.author,chapter,text,kind:fields.get('kind')};
+    const themes=readingNoteThemes(fields.get('themes'));
+    if(themes.length)note.themes=themes;else delete note.themes;
     if(!fields.has('queued'))note=reviewChapter(note,'remove');
     else if(!previous?.queued)note=reviewChapter(note,'schedule');
     const next=editingNote?notes.map(item=>item.id===editingNote?note:item):[...notes,note];

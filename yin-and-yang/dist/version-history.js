@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.5',date:'2026-12-03',title:'Compare notes across books',changes:[
+    'Read chapter notes from two books side by side with a shared theme or keyword filter.',
+    'Tag chapter notes with themes. Each book’s spoiler cutoff protects both passages and theme suggestions.'
+  ]},
   {version:'6.3.4',date:'2026-12-03',title:'Switch courses without losing your place',changes:[
     'Park one focus session per course in Garden with its exact remaining time, stopping point, and pinned reference.',
     'Park one course and resume another in a single step. Paused sessions survive reload and are included in Garden & focus backups.'

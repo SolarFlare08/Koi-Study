@@ -16,6 +16,91 @@ function discussionSheet(book,notes){
     }).join('')}`;
 }
 
+export function installReadingComparison(root,noteKinds,getComparison){
+  const dialog=document.createElement('dialog');
+  dialog.id='reading-compare-dialog';
+  dialog.setAttribute('aria-labelledby','reading-compare-title');
+  dialog.innerHTML=`<header class="reading-discussion-header"><div><h2 id="reading-compare-title">Compare notes</h2>
+      <p>Read chapter notes from two books by theme.</p></div><button type="button" data-compare-close aria-label="Close note comparison">×</button></header>
+    <div class="reading-compare-filter">
+      <label for="reading-theme-query">Theme or keyword</label>
+      <input id="reading-theme-query" type="search" list="reading-compare-themes" maxlength="120" placeholder="Try identity or loyalty">
+      <datalist id="reading-compare-themes"></datalist>
+      <button type="button" data-compare-auto hidden>Find matching books</button>
+    </div>
+    <p id="reading-compare-status" role="status"></p>
+    <div class="reading-compare-grid">
+      ${['First book','Second book'].map((label,index)=>`<section class="reading-compare-book" aria-labelledby="reading-compare-label-${index}">
+        <label id="reading-compare-label-${index}" for="reading-compare-book-${index}">${label}</label>
+        <select id="reading-compare-book-${index}" data-compare-book="${index}"></select>
+        <div class="reading-compare-passages" role="region" aria-label="${label} passages" tabindex="0"></div>
+      </section>`).join('')}
+    </div>`;
+  root.append(dialog);
+  const field=dialog.querySelector('#reading-theme-query');
+  const themeList=dialog.querySelector('#reading-compare-themes');
+  const status=dialog.querySelector('#reading-compare-status');
+  const auto=dialog.querySelector('[data-compare-auto]');
+  const selectors=[...dialog.querySelectorAll('[data-compare-book]')];
+  const passages=[...dialog.querySelectorAll('.reading-compare-passages')];
+  const cachedPassages=['',''],cachedChoices=['',''];
+  let anchor,chosen=null,cachedThemes='';
+
+  function render(){
+    const {columns,themes}=getComparison(field.value);
+    const matching=columns.filter(book=>book.matches.length);
+    const order=[...matching,...columns.filter(book=>!book.matches.length&&book.visible),...columns.filter(book=>!book.visible)];
+    const byId=new Map(columns.map(book=>[book.id,book]));
+    const left=byId.get(chosen?.[0])||order.find(book=>book.id!==chosen?.[1]);
+    const right=byId.get(chosen?.[1])||order.find(book=>book.id!==left?.id);
+    const displayed=[left,right];
+    auto.hidden=!chosen;
+
+    const choices=themes.map(theme=>`<option value="${escape(theme)}"></option>`).join('');
+    if(choices!==cachedThemes){themeList.innerHTML=choices;cachedThemes=choices;}
+    const matches=displayed.reduce((count,book)=>count+(book?.matches.length||0),0);
+    const summary=columns.length<2?'Add a second book to compare its notes.':
+      matching.length===0?'No visible chapter notes match.':`${matches} ${matches===1?'match':'matches'} in the selected books`;
+    if(status.textContent!==summary)status.textContent=summary;
+
+    selectors.forEach((select,index)=>{
+      const book=displayed[index],other=displayed[1-index];
+      const options=`<option value="" disabled>Choose a book</option>${columns.map(item=>`<option value="${escape(item.id)}"
+        ${item.id===other?.id?'disabled':''}>${escape([item.title,item.author].filter(Boolean).join(' · '))}</option>`).join('')}`;
+      if(options!==cachedChoices[index]){select.innerHTML=options;cachedChoices[index]=options;}
+      select.value=book?.id||'';
+      select.disabled=!columns.length;
+      const cards=book?.matches.length?`<ol>${book.matches.map(note=>`<li>
+        <p class="reading-note-meta">${escape(chapterLabel(note.chapter))} · ${escape(noteKinds[note.kind])}</p>
+        <${note.kind==='quote'?'blockquote':'p'} class="reading-compare-text">${escape(note.text)}</${note.kind==='quote'?'blockquote':'p'}>
+        ${note.themes?.length?`<ul class="reading-theme-tags" aria-label="Themes">${note.themes.map(label=>`<li>${escape(label)}</li>`).join('')}</ul>`:''}
+      </li>`).join('')}</ol>`:book?`<p>${book.visible?'No matches for this theme.':'No chapter notes are visible for this book.'}</p>`:
+        '<p>Select a different book for this column.</p>';
+      const cutoff=book?`<p class="reading-compare-cutoff">${book.cutoff?`Through chapter ${escape(book.cutoff)}`:'Spoiler cutoff off'}</p>`:'';
+      const markup=cutoff+cards;
+      if(markup!==cachedPassages[index]){passages[index].innerHTML=markup;passages[index].scrollTop=0;cachedPassages[index]=markup;}
+    });
+  }
+
+  field.addEventListener('input',render);
+  dialog.addEventListener('change',event=>{
+    if(!event.target.matches('[data-compare-book]'))return;
+    chosen=selectors.map(select=>select.value);
+    render();
+  });
+  dialog.addEventListener('click',event=>{
+    if(event.target===dialog||event.target.closest('[data-compare-close]'))dialog.close();
+    if(event.target.closest('[data-compare-auto]')){chosen=null;render();field.focus();}
+  });
+  dialog.addEventListener('close',()=>anchor?.focus({preventScroll:true}));
+  return {
+    open(button){
+      anchor=button;render();dialog.showModal();field.focus();
+    },
+    refresh(){if(dialog.open)render();}
+  };
+}
+
 export function installReadingDiscussion(root,noteKinds){
   const dialog=document.createElement('dialog'), printout=document.createElement('article');
   dialog.id='reading-discussion-dialog';
