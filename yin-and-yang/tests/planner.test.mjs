@@ -1,11 +1,52 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {importTodoistProject,likelyTaskMatches,matchesPlannerQuery,nextTaskDate,quickTask} from '../dist/planner-data.js';
+import {cleanTaskCopy,importTodoistProject,likelyTaskMatches,matchesPlannerQuery,nextTaskDate,quickTask} from '../dist/planner-data.js';
 import {calendarBlocks} from '../dist/calendar.js';
 import {completeTask,freshState,loadState,recordTaskCompletion,settle,skipPhase,startPause,taskStatus} from '../dist/state.js';
 import {deadlinePace,estimateAccuracy,estimateReportDays,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics} from '../dist/planner-report.js';
 import {blockingScheduleUndo,captureCalendarChange,captureTaskChange,restoreActiveTask,restoreDeletedTask,undoEventTime,undoSlot} from '../dist/task-undo.js';
 import {markWaitingTaskReady,waitingForRecord} from '../dist/task-readiness.js';
+
+test('clean copies keep task setup, reset progress, and include only selected extras',()=>{
+  const original={
+    id:'source',text:'Lab report',description:'Use the assignment rubric',projectId:'physics',sectionId:'reports',
+    estimate:45,cautiousEstimate:60,minimumUsefulMinutes:15,energy:'moderate',priorityLevel:2,calendarColor:'plum',
+    subtasks:[{id:'first',text:'Analysis',done:true,points:12.5},{id:'last',text:'References',done:false,points:0}],
+    labels:['lab'],reference:{text:'Compare both measurements',image:''},resumeResource:'https://example.org/rubric',
+    journalEntryIds:['journal1'],resumeLocation:'Page 6',resumeNote:'Work from the second table',
+    done:true,completedOn:'2026-12-02',completions:['2026-12-02'],comments:[{id:'comment',text:'Old progress'}],
+    date:'2026-12-02',time:'13:00',deadline:'2026-12-05',repeat:'weekly',
+    blocks:[{id:'booking',date:'2026-12-02',pinned:true}],occurrenceTimes:{'2026-12-02':'15:00'},
+    pinnedOccurrences:['2026-12-02'],prerequisiteIds:['prep'],snoozedUntil:'2026-12-09',waitingFor:{subject:'Feedback'}
+  };
+  let next=0;
+  const copy=cleanTaskCopy(original,{title:' Lab report II ',subtasks:true,labels:false,references:true},()=>`new-${++next}`);
+  assert.deepEqual([copy.id,copy.text,copy.projectId,copy.sectionId,copy.estimate,copy.cautiousEstimate,copy.priorityLevel],
+    ['new-1','Lab report II','physics','reports',45,60,2]);
+  assert.deepEqual(copy.subtasks,[
+    {id:'new-2',text:'Analysis',done:false,points:12.5},{id:'new-3',text:'References',done:false,points:0}
+  ]);
+  assert.deepEqual([copy.done,copy.completedOn,copy.completions,copy.comments,copy.date,copy.time,copy.deadline,copy.repeat,copy.blocks],
+    [false,'',[],[],'','','','none',[]]);
+  assert.equal(copy.occurrenceTimes,undefined);
+  assert.equal(copy.pinnedOccurrences,undefined);
+  assert.deepEqual(copy.prerequisiteIds,[]);
+  assert.equal(copy.waitingFor,undefined);
+  assert.equal(copy.resumeLocation,'');
+  assert.equal(copy.resumeNote,'');
+  assert.deepEqual(copy.labels,[]);
+  assert.deepEqual(copy.journalEntryIds,['journal1']);
+  assert.deepEqual(copy.reference,original.reference);
+  assert.notEqual(copy.reference,original.reference);
+  assert.equal(copy.resumeResource,original.resumeResource);
+  assert.equal(original.subtasks[0].done,true);
+  const noReferences=cleanTaskCopy(original,{title:'Labels only',subtasks:false,labels:true,references:false},()=>`new-${++next}`);
+  assert.deepEqual(noReferences.labels,['lab']);
+  assert.deepEqual(noReferences.subtasks,[]);
+  assert.equal(noReferences.reference,undefined);
+  assert.equal(noReferences.journalEntryIds,undefined);
+  assert.equal(noReferences.resumeResource,'');
+});
 
 test('task capture matches titles and small typos inside one project while keeping numbered work distinct',()=>{
   const tasks=[

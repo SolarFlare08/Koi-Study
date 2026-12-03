@@ -1,5 +1,8 @@
 import {dayKey, taskOccursOn, taskPriority, taskStatus} from './state.js';
 import {shiftDay, timeValue, weekDays} from './calendar.js';
+import {taskReference} from './focus-reference.js';
+import {rubricPoints} from './rubric.js';
+import {handoffLink} from './session-handoff.js';
 
 const weekdays = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
 const relativeDates={today:0,tomorrow:1,'next week':7};
@@ -30,6 +33,26 @@ export function overdueTaskDate(task, now = new Date()) {
   if (task.repeat !== 'none' || task.done) return '';
   const due = nextTaskDate(task,now);
   return due < dayKey(now) ? due : '';
+}
+
+export function cleanTaskCopy(task,{title,subtasks,labels,references},newId=()=>crypto.randomUUID()){
+  const id=newId(),priorityLevel=taskPriority(task);
+  const reference=references&&taskReference(task.reference);
+  const checklist=subtasks?(task.subtasks||[]).map(item=>{
+    const points=rubricPoints(item.points);
+    return {id:newId(),text:item.text,done:false,...(points===null?{}:{points})};
+  }):[];
+  return {
+    id,text:title.trim(),description:task.description||'',projectId:task.projectId||'',sectionId:task.sectionId||'',
+    estimate:task.estimate??null,cautiousEstimate:task.cautiousEstimate??null,minimumUsefulMinutes:task.minimumUsefulMinutes??null,
+    energy:task.energy||'',priority:priorityLevel!==4,priorityLevel,calendarColor:task.calendarColor||'',
+    labels:labels?[...(task.labels||[])]:[],subtasks:checklist,
+    ...(reference?{reference}:{}),
+    ...(references&&task.journalEntryIds?.length?{journalEntryIds:[...task.journalEntryIds]}:{}),
+    resumeResource:references?handoffLink(task.resumeResource):'',resumeNote:'',resumeLocation:'',
+    done:false,completedOn:'',completions:[],comments:[],prerequisiteIds:[],
+    date:'',time:'',deadline:'',repeat:'none',blocks:[]
+  };
 }
 
 const titleWords=value=>value.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];

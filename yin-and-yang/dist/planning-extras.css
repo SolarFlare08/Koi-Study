@@ -296,6 +296,11 @@
 .task-templates .panel-actions button,.task-templates [data-template-action="save"] { font-size: 12px; padding: 5px 0; }
 .task-templates p { margin: 4px 0 0; font-size: 12px; }
 .task-templates p:empty { display: none; }
+.duplicate-task-options { display:grid; gap:5px; margin:12px 0 0; padding:8px 10px 10px; border:1px solid var(--surface-line); border-radius:9px; }
+.duplicate-task-options legend { padding-inline:5px; color:var(--surface-muted); font-size:.8rem; }
+.duplicate-task-options label { display:flex; align-items:flex-start; gap:8px; padding:5px 0; overflow-wrap:anywhere; }
+.duplicate-task-options input[type="checkbox"] { flex:none; width:auto; margin:3px 0 0; }
+.duplicate-task-options small { display:block; margin-top:2px; color:var(--surface-muted); }
 .estimate-suggestion { margin: 7px 0; padding: 8px 10px; border-radius: 7px; background: var(--surface-field); color: var(--surface-muted); }
 .estimate-suggestion p { margin: 0; font-size: 12px; }
 .estimate-suggestion button { padding: 4px 0 0; font-size: 12px; }

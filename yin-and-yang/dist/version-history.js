@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.6',date:'2026-12-03',title:'Duplicate a task as a clean copy',changes:[
+    'Choose which subtasks, labels, and references to carry into a duplicate task.',
+    'Copies start unscheduled with fresh completion and focus history. Undo removes the new copy and its note links.'
+  ]},
   {version:'6.3.5',date:'2026-12-03',title:'Compare notes across books',changes:[
     'Read chapter notes from two books side by side with a shared theme or keyword filter.',
     'Tag chapter notes with themes. Each book’s spoiler cutoff protects both passages and theme suggestions.'

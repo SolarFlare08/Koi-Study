@@ -475,7 +475,17 @@ export const helpTopics = [
       'If another window saves changes to the same task, the editor compares what you opened with what was saved elsewhere. Choose `Keep editing` to revise your draft, or `Save my edits` to apply it after reviewing the changes.',
       'Right-click a task or open its menu. Choose Copy task title to paste the name into a search, or use the menu to edit, prioritize, finish, reopen, or delete the task.'],
     tip:'Task reminders are shown while the app is open. A task’s estimate is also useful for scheduling and estimate-accuracy reports.',
-    action:'planner', actionLabel:'Open Planner', related:['repeat','quick-add','completion','waiting-for']
+    action:'planner', actionLabel:'Open Planner', related:['repeat','quick-add','completion','waiting-for','duplicate-task']
+  },
+  {
+    id:'duplicate-task',group:'Tasks & projects',title:'Duplicate a task as a clean copy',
+    summary:'Reuse the setup of an existing task and start with fresh progress.',
+    steps:['In Planner, right-click a task or open its menu and choose `Duplicate task`.',
+      'Name the copy and choose whether to carry over `Subtasks`, `Labels`, and `References`. Subtasks start unchecked. References include the pinned reference, resource link, and links to the original task’s journal entries and sticky notes.',
+      'Choose `Create copy`. Find the new task in the original project and section, or in Inbox. Use `Undo` from the confirmation to remove the new copy.'],
+    tip:'The copy retains the description, estimate, and priority. It starts as a one-time, unscheduled task with fresh completion and focus history.',
+    action:'planner',actionLabel:'Open Planner',related:['tasks','completion','linked-notes'],
+    keywords:'clone clean duplicate task copy subtasks labels references unchecked fresh'
   },
   {
     id:'waiting-for', group:'Tasks & projects', title:'Track waiting-for tasks and follow-ups',

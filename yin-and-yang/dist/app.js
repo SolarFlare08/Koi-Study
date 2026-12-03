@@ -31,7 +31,7 @@ import {installAutomaticBackup} from './automatic-backup.js';
 import {installFocusCompass,focusCompass,focusWeek} from './focus-compass.js';
 import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,wrapUpMinutes} from './state.js';
 import {calendarBlockDurationChange,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerExtensionConflicts} from './calendar.js';
-import {likelyTaskMatches,quickTask} from './planner-data.js';
+import {cleanTaskCopy,likelyTaskMatches,quickTask} from './planner-data.js';
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
@@ -128,7 +128,7 @@ const workspaceDrafts=new Map();
 let editorScroll=null;
 let taskDraft=null,blockDraft=null,calendarLayoutDay='',calendarOpenMinute,eventDraft=null,focusSwitch=null;
 let railDate='',railMonth=null,railMarkup='';
-let calendarAnchor=null,calendarExit=null,menuTaskId=null,menuAnchor=null,taskColorMenuId=null;
+let calendarAnchor=null,calendarExit=null,menuTaskId=null,menuAnchor=null,taskColorMenuId=null,duplicateTaskId=null;
 const plannerDateCount=43;
 let plannerDays=[],plannerColumnWidth=0,plannerOffset=0,plannerVisibleRange='',plannerScrollEnd;
 let dragOffset=0,workspace='focus';
@@ -5538,6 +5538,7 @@ function runAdminSandbox(action){
 }
 
 function panelContent(id){
+  if(id==='duplicate-task')return duplicateTaskMarkup();
   if(id==='course-sessions')return courseSessionsMarkup();
   if(id==='catch-up')return catchUpMarkup();
   if(id==='calendar-reflow')return calendarReflowMarkup();
@@ -6897,6 +6898,75 @@ function taskButton(id){
   return taskSidebar.querySelector(`[data-task="${CSS.escape(id)}"] .task-more`);
 }
 
+function duplicateTaskMarkup(){
+  const task=state.tasks.find(item=>item.id===duplicateTaskId);
+  if(!task)return header('PLANNER','Task unavailable');
+  const name=`${task.text} (copy)`;
+  const project=state.projects.find(project=>project.id===task.projectId);
+  const section=project?.sections?.find(item=>item.id===task.sectionId);
+  const references=[
+    task.reference?'Pinned reference':'',
+    task.resumeResource?'Resource link':'',
+    task.journalEntryIds?.length?'Journal sources':'',
+    state.stickyNotes.some(note=>noteTaskIds(note).includes(task.id))?'Linked sticky notes':''
+  ].filter(Boolean);
+  const options=[
+    ['subtasks','Subtasks',task.subtasks?.length?`${task.subtasks.length} unchecked ${task.subtasks.length===1?'item':'items'}`:'No subtasks',Boolean(task.subtasks?.length),true],
+    ['labels','Labels',task.labels?.join(', ')||'No labels',Boolean(task.labels?.length),true],
+    ['references','References',references.join(' · ')||'No task references',Boolean(references.length),false]
+  ];
+  return `${header(escape([project?.name||'Inbox',section?.name].filter(Boolean).join(' · ')),'Duplicate task')}
+    <p>The copy starts unscheduled with fresh completion and focus history.</p>
+    <form id="duplicate-task-form" data-source="${escape(task.id)}">
+      <label class="field-label" for="duplicate-task-title">Copy name</label>
+      <input id="duplicate-task-title" name="title" maxlength="${Math.max(300,name.length)}" required value="${escape(name)}">
+      <fieldset class="duplicate-task-options"><legend>Carry over</legend>
+        ${options.map(([key,label,detail,available,checked])=>`<label><input type="checkbox" name="${key}"
+          ${available&&checked?'checked':''} ${available?'':'disabled'}><span><strong>${label}</strong><small>${escape(detail)}</small></span></label>`).join('')}
+      </fieldset>
+      <p class="event-error" role="alert" hidden></p>
+      <div class="panel-actions"><button type="button" class="text-button close-panel">Cancel</button>
+        <button type="submit" class="panel-primary">Create copy</button></div>
+    </form>`;
+}
+
+function saveDuplicateTask(form){
+  const fields=new FormData(form),title=fields.get('title').trim();
+  const task=state.tasks.find(item=>item.id===form.dataset.source&&item.id===duplicateTaskId);
+  const fail=message=>{
+    const error=form.querySelector('[role="alert"]');
+    error.hidden=false;error.textContent=message;
+  };
+  if(!task)return fail('The original task was removed.');
+  if(!title){form.elements.title.focus();return fail('Enter a name for the copy.');}
+  const references=fields.has('references');
+  const copy=cleanTaskCopy(task,{title,subtasks:fields.has('subtasks'),labels:fields.has('labels'),references});
+  const {tasks,stickyNotes}=state;
+  const linked=new Set(references?stickyNotes.filter(note=>noteTaskIds(note).includes(task.id)).map(note=>note.id):[]);
+  state.tasks=[...tasks,copy];
+  if(linked.size)state.stickyNotes=stickyNotes.map(note=>linked.has(note.id)?
+    {...note,taskIds:[...(note.taskIds||[]),copy.id]}:note);
+  if(!persist()){
+    Object.assign(state,{tasks,stickyNotes});
+    return fail('Could not save the copy on this device.');
+  }
+  const remove=captureAddedTask(copy,tasks.length);
+  const undo=withUndoDetails(latest=>{
+    if(latest.stickyNotes.some(note=>!linked.has(note.id)&&noteTaskIds(note).includes(copy.id))||
+      latest.history.some(session=>session.taskId===copy.id||session.replay?.some(event=>event.taskId===copy.id))||
+      latest.courseSessions.some(entry=>entry.timer.courseContext.taskId===copy.id)||
+      latest.timer?.replay?.some(event=>event.taskId===copy.id)||!remove(latest))return false;
+    if(linked.size)latest.stickyNotes=latest.stickyNotes.map(note=>linked.has(note.id)&&note.taskIds?.includes(copy.id)?
+      {...note,taskIds:note.taskIds.filter(id=>id!==copy.id)}:note);
+    return true;
+  },remove.details);
+  closePanel(false);refreshTasks();
+  const visibleCopy=inSchedule()?calendarPanel.querySelector(`.planner-task[data-task="${CSS.escape(copy.id)}"] [data-edit-task]`):taskButton(copy.id);
+  (visibleCopy||(inSchedule()?$('#planner-heading'):taskButton(task.id)||currentTaskButton))?.focus({preventScroll:true});
+  const project=state.projects.find(project=>project.id===copy.projectId);
+  confirmChange(`Copy added to ${project?.name||'Inbox'}.`,undo,`Duplicated ${task.text}`);
+}
+
 function openTaskMenu(id,anchor,x,y){
   const task=state.tasks.find(item=>item.id===id);
   if(!task)return;
@@ -6905,7 +6975,7 @@ function openTaskMenu(id,anchor,x,y){
   menuAnchor=anchor;
   const status=taskStatus(task,taskOccurrence(anchor));
   const actions=[['edit','Edit task'],['copy-title','Copy task title'],['color','Change color…'],['priority',task.priority?'Remove priority':'Prioritize'],['schedule','Add a block…']];
-  actions.push(['duplicate','Duplicate task']);
+  actions.push(['duplicate','Duplicate task…']);
   if(anchor.classList.contains('calendar-block'))actions.unshift(['block-focus','Start focus…']);
   if(anchor.dataset.block)actions.push(['edit-block','Edit block'],['remove-block','Remove block']);
   if(recurringTaskDate(task,anchor))actions.push(['skip-date','Skip this date']);
@@ -7274,12 +7344,7 @@ taskMenu.addEventListener('click',async event=>{
   if(action==='schedule'||action==='edit-block'){openBlockEditor(task.id,anchor,action==='edit-block'?anchor.dataset.block:null);return;}
   if(action==='delete'){deleteTask(task.id);return;}
   if(action==='duplicate'){
-    const copy=structuredClone(task);
-    Object.assign(copy,{id:crypto.randomUUID(),done:false,completedOn:'',completions:[],occurrenceTimes:{},occurrenceMinutes:{},excludedDays:[],reminderShown:false});
-    copy.subtasks?.forEach(subtask=>{subtask.id=crypto.randomUUID();subtask.done=false;});
-    copy.blocks?.forEach(block=>{block.id=crypto.randomUUID();});
-    state.tasks.push(copy);persist();refreshTasks();announce('Task duplicated.');
-    (inSchedule()?$('#planner-heading'):taskButton(copy.id))?.focus({preventScroll:true});return;
+    duplicateTaskId=task.id;openPanel('duplicate-task',anchor);$('#duplicate-task-title')?.select();return;
   }
   if(action==='priority'){
     task.priorityLevel=taskPriority(task)===4?1:4;
@@ -10206,6 +10271,7 @@ root.addEventListener('change',event=>{
 });
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='duplicate-task-form')return saveDuplicateTask(e.target);
   if(e.target.id==='course-session-form')return manageCourseSession(e.target,e.submitter);
   if(e.target.id==='focus-first-step-form')return saveFirstStep(e.target);
   if(e.target.id==='switch-focus-form'||e.target.id==='finish-focus-form'){
