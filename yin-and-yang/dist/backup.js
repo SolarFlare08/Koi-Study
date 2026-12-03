@@ -2,7 +2,7 @@ import {CAPTURE_PREFIX,cleanCaptureContext} from './capture.js';
 import {CROCHET_KEY,loadCrochet} from './crochet.js';
 import {JOURNAL_KEY,loadJournal} from './journal.js';
 import {STORAGE_KEY,freshState,loadState,reset} from './state.js';
-import {scratchNoteId} from './sticky-notes.js';
+import {scratchNoteId,stickyPinIds} from './sticky-notes.js';
 import {validReadingDay} from './reading-progress.js';
 
 const format='yin-and-yang-backup';
@@ -202,6 +202,11 @@ export function planBackupRestore(storage,current,incoming,sections){
   });
   section('notes','Notes','Sticky notes and captured thoughts.',apply=>{
     stateList(apply,'stickyNotes','Sticky notes');stateList(apply,'captureArchive','Archived thoughts',item=>item.key);
+    const byId=new Map([...current.stickyNotes,...incoming.state.stickyNotes].map(note=>[note.id,note]));
+    const allNotes=[...byId.values()],pinned=stickyPinIds([...current.notePins,...incoming.state.notePins],allNotes);
+    const additions=pinned.filter(id=>!current.notePins.includes(id));
+    if(additions.length)details.push({label:'Pinned notes',added:additions.length,replaced:0,unchanged:pinned.length-additions.length,
+      changes:additions.map(id=>({action:'Add',title:byId.get(id).title||'Untitled note'}))});
     const active=[...incoming.captures].map(([key,note])=>({key,...note}));
     const local=active.flatMap(({key})=>{
       const archived=current.captureArchive.find(note=>note.key===key);
@@ -211,6 +216,7 @@ export function planBackupRestore(storage,current,incoming,sections){
     const captures=merge('Unsorted thoughts',local,active,item=>item.key);
     if(apply){
       state.notes=state.stickyNotes.find(note=>note.id===scratchNoteId)?.body||'';
+      state.notePins=pinned;
       state.captureArchive=state.captureArchive.filter(note=>!incoming.captures.has(note.key));
       state.processedCaptures=[...new Set([...current.processedCaptures,...incoming.state.processedCaptures,...state.captureArchive.map(note=>note.key)])]
         .filter(key=>!incoming.captures.has(key));
@@ -267,7 +273,7 @@ const rehearsalSections={
   planner:{lists:['tasks','projects','taskTemplates','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles'],
     fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone']},
   calendar:{lists:['calendars','hiddenCalendars','calendarEvents','calendarDayTemplates','availability','calendarOpenings','calendarImports'],fields:['calendarTheme','ritualSchedules']},
-  notes:{lists:['stickyNotes','captureArchive','processedCaptures'],fields:['notes']},
+  notes:{lists:['stickyNotes','captureArchive','processedCaptures','notePins'],fields:['notes']},
   reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections'],fields:['readingShelfRows'],ritual:'annotate'},
   journal:{lists:['journalTemplates','weeklyReflections'],ritual:'journal'},
   stitchbook:{lists:[],ritual:'crochet'},

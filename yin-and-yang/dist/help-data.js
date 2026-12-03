@@ -934,6 +934,16 @@ export const helpTopics = [
     action:'capture', actionLabel:'Open quick capture', related:['capture','shortcuts'], keywords:'global windows shortcut popup sticky minitab'
   },
   {
+    id:'sticky-note-pins',group:'Thoughts & notes',title:'Pin three notes for today',
+    summary:'Keep up to three sticky notes within reach above the board.',
+    steps:['In Notes, choose `Pin a note` above the board or open a sticky note’s options and choose `Pin for today`.',
+      'Select a pinned note to jump straight to it. When focus is on the Notes board or its controls, press `1`, `2`, or `3` to jump to that slot. Notes inside stacks open to the selected page.',
+      'Use the × beside a pin to free its spot. Pinned notes stay in the strip until you unpin or delete them.'],
+    tip:'Pins survive a reload. Notes backups include pins, and a restore fills any available slots.',
+    action:'notes',actionLabel:'Open sticky notes',related:['sticky-notes','sticky-stacks'],
+    keywords:'pin a note pin for today shortcut sticky board pinned notes'
+  },
+  {
     id:'sticky-notes', group:'Thoughts & notes', title:'Arrange sticky notes',
     summary:'Create movable, resizable notes with editable stacking order.',
     steps:['Open the Notes tab and choose `New note`.',

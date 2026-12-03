@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.8',date:'2026-12-03',title:'Pin three notes for today',changes:[
+    'Keep up to three sticky notes in a compact strip above the board and jump to them by clicking or pressing 1, 2, or 3.',
+    'Pins work with stacked notes, survive a reload, and are included in Notes backups.'
+  ]},
   {version:'6.3.7',date:'2026-12-03',title:'Jump to the next day with work',changes:[
     'Skip empty dates in Calendar and land on the next visible task or event.',
     'The jump respects hidden calendars, project filters, and Show completed in every Planned view.'

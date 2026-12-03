@@ -22,7 +22,7 @@ import {gardenViewport,gardenActivityLayout,loadGardenActivityLayouts} from './g
 import {comparisonPostcardPng,postcardPng,weeklyPostcardPng} from './garden-postcard.js';
 import {crochetResumeDetails,installCrochet,loadCrochet} from './crochet.js';
 import {installJournal,loadJournal} from './journal.js';
-import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId} from './sticky-notes.js';
+import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId,stickyPinIds} from './sticky-notes.js';
 import {currentPageBookmark,ratingTier,radiantRatingLabels} from './reading-progress.js';
 import {annotationContext,bookPageCount,chapterReviewQueue,clearLibraryPageGoal,editFinishedBook,finishedBook,installReadingShelf,manageShelfBook,mergeShelfBooks,readingPagePosition,readingShelf,saveLibraryBook} from './reading-shelf.js';
 import {installBackup,loadRestorePoints,restoreBackup} from './backup.js';
@@ -653,6 +653,7 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
   onChange:()=>{if(inSchedule())renderCalendar();}
 });
 const stickyBoard=installStickyNotes({root:$('#notes-workspace'),getNotes:()=>state.stickyNotes,getTasks:gardenTasks,getRelated:relatedNoteTargets,saveNotes:saveStickyNotes,
+  getPins:()=>state.notePins,savePins:saveStickyPins,
   createTask:(noteId,text,anchor,noteSelection)=>openTaskEditor(null,anchor,{noteId,noteSelection,text:text.split(/\r?\n/)[0].trim().slice(0,160),description:text.slice(0,2000)}),
   notify:confirmChange});
 const focusNotes=installFocusNotes({
@@ -833,17 +834,27 @@ function savePromptSettings(key,value){
   state.settings=previous;return false;
 }
 
+function saveStickyPins(ids){
+  const previous=state.notePins;
+  state.notePins=stickyPinIds(ids,state.stickyNotes);
+  if(persist())return true;
+  state.notePins=previous;
+  return false;
+}
+
 function saveStickyNotes(notes){
-  const previous=state.stickyNotes, scratch=state.notes;
+  const previous=state.stickyNotes, scratch=state.notes,previousPins=state.notePins;
   const oldById=new Map(previous.map(note=>[note.id,note])),now=Date.now();
   state.stickyNotes=notes.map(note=>{
     const old=oldById.get(note.id);
     return !old||old.title!==note.title||old.body!==note.body?{...note,editedAt:now}:note;
   });
+  state.notePins=stickyPinIds(previousPins,state.stickyNotes);
   state.notes=notes.find(note=>note.id===scratchNoteId)?.body||'';
   if(persist())return true;
   state.stickyNotes=previous;
   state.notes=scratch;
+  state.notePins=previousPins;
   return false;
 }
 function saveScratchpad(body){

@@ -298,6 +298,25 @@ test('restore points retain the five newest snapshots and preserve optional capt
   assert.equal(loadState(storage).intention,'');
 });
 
+test('sticky pins load in order and a Notes restore only fills the remaining slots',()=>{
+  const storage=memoryStorage(),current=freshState(),saved=freshState();
+  const note=id=>({id,title:id,body:id});
+  current.stickyNotes=['a','b'].map(note);
+  current.notePins=['b','missing','b','a'];
+  storage.setItem(STORAGE_KEY,JSON.stringify(current));
+  const local=loadState(storage);
+  assert.deepEqual(local.notePins,['b','a']);
+  saved.stickyNotes=['c','d','e'].map(note);
+  saved.notePins=['d','e','c'];
+  const backup=readBackup(JSON.stringify(createBackup(saved,storage,[])));
+  const plan=planBackupRestore(storage,local,backup,new Set(['notes']));
+  applyBackupRestore(storage,plan);
+  assert.deepEqual(loadState(storage).notePins,['b','a','d']);
+  assert.deepEqual(plan.preview.find(section=>section.id==='notes').details.find(entry=>entry.label==='Pinned notes').changes,
+    [{action:'Add',title:'d'}]);
+  assert.deepEqual(backup.state.notePins,['d','e','c']);
+});
+
 test('merged reading logs retain notes and give a range when session pace varies',()=>{
   const state=freshState(), target='["the waves",""]', source='["the wave",""]';
   state.dailyRituals={'2026-11-10':{annotate:{title:'The Waves',position:'20',totalPages:140}},
