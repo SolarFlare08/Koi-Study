@@ -1,12 +1,40 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {applyCalendarReplan,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime} from '../dist/calendar.js';
-import {agendaConflicts,agendaGaps,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('afternoon reflow shortens study, moves a flexible event with its buffers, and keeps fixed work in place',()=>{
+  const day='2026-11-13', now=date(13,13,25);
+  const study=(id,time,estimate,extra={})=>({id,text:id,date:day,time,estimate,...extra});
+  const plan=afternoonReflow({day,from:780,delay:25,cutoff:1080,cooldown:5,
+    tasks:[study('Reading','13:25',60),study('Exam','15:00',30,{pinnedOccurrences:[day]}),study('Later work','17:00',30)],
+    events:[
+      event('Meeting',date(13,12,30),date(13,13)),
+      event('Class',date(13,14,15),date(13,15)),
+      {...event('Office hours',date(13,14),date(13,14,30)),id:'office',manual:true,bufferBefore:10,bufferAfter:5,flexibility:{mode:'flexible'}}
+    ]},now);
+  assert.deepEqual(plan.moves.map(({title,to,minutes})=>[title,to,minutes]),[
+    ['Reading',810,35],['Office hours',945,30]
+  ]);
+  assert.deepEqual(plan.unplaced,[]);
+  assert.deepEqual(plan.conflicts,[]);
+});
+
+test('afternoon reflow reserves blocks that cannot fit instead of moving another block over them',()=>{
+  const day='2026-11-13', now=date(13,13,25);
+  const study=(id,time,estimate,extra={})=>({id,text:id,date:day,time,estimate,...extra});
+  const plan=afternoonReflow({day,from:780,delay:25,cutoff:870,
+    tasks:[study('Reading','13:00',40),study('Must finish','13:45',45,{minimumUsefulMinutes:45})],
+    events:[event('Class',date(13,13,15),date(13,13,30))]},now);
+  assert.deepEqual(plan.moves.map(({title,to,minutes})=>[title,to,minutes]),[['Reading',810,15]]);
+  assert.deepEqual(plan.unplaced,[{title:'Must finish',start:825,end:870}]);
+  assert.deepEqual(plan.conflicts,[{title:'Class',start:795,end:805}]);
+});
 
 test('released time offers ready work and a useful part of tomorrow without moving pins or overlapping buffers',()=>{
   const state=freshState(),tomorrow='2026-11-14',today='2026-11-13',now=date(13,13);

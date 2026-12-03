@@ -77,6 +77,80 @@ function freeRanges(busy, from, to) {
   return ranges;
 }
 
+export function afternoonReflow({day,from,delay,tasks,events,availability=[],rituals=[],focus=new Map(),
+  locked,protectedBlock,cutoff=dayMinutes,cooldown=0},now=new Date()){
+  const date=new Date(`${day}T00:00:00`);
+  if(!Number.isFinite(+date)||dayKey(date)!==day||day<dayKey(now))return {error:'Choose today or a future date.'};
+  if(!Number.isInteger(from)||from<0||from>=dayMinutes||!Number.isInteger(delay)||delay<1||delay>180)
+    return {error:'Enter the original end time and a delay from 1 to 180 minutes.'};
+  const delayedEnd=from+delay;
+  if(delayedEnd>dayMinutes)return {error:'The delay must end on the selected day.'};
+  const allDay=allDayEvents(events,date);
+  if(allDay.length)return {error:`This day is reserved by an all-day event: ${allDay[0].title}.`};
+
+  const currentMinute=day===dayKey(now)?Math.ceil(minuteOfDay(now)):0;
+  const fixed=[...unavailableRanges(availability,date),...rituals];
+  const busy=[...fixed];
+  const candidates=[],flexibleEvents=new Set();
+  for(const block of commitments(tasks,events,date)){
+    const {task,event,start,end,blockId,occurrence}=block;
+    const minutes=end-start;
+    const title=event?.title||task.text;
+    const range={title,start,end};
+    if(event){
+      const flexible=event.manual&&(!event.repeat||event.repeat==='none')&&event.flexibility?.mode==='flexible'&&
+        !block.continues&&event.end<=+shiftDay(date,1)&&start>=Math.max(currentMinute,from)&&(event.end-event.start)===minutes*minuteMs;
+      if(flexible){
+        flexibleEvents.add(event.id);
+        candidates.push({...range,eventId:event.id,minimum:minutes,policy:event.flexibility,
+          before:Math.max(cooldown,event.bufferBefore||0),after:Math.max(cooldown,event.bufferAfter||0)});
+      }else fixed.push(range);
+      continue;
+    }
+    const booking=calendarTaskBlock(task,blockId,occurrence);
+    const reserved=protectedBlock?.taskId===task.id&&protectedBlock.blockId===(blockId||null)&&protectedBlock.day===day;
+    const worked=focus.get(calendarFocusKey(task.id,occurrence,blockId));
+    if(block.continues||occurrence!==day||booking?.minutes!==minutes||booking.pinned||booking.flexibility?.mode==='fixed'||
+      reserved||worked||task.id===locked||start<from){
+      fixed.push(range);
+      busy.push(...withCooldown([range],cooldown));
+    }else candidates.push({...range,taskId:task.id,blockId:blockId||null,occurrence,policy:booking.flexibility,
+      minimum:Math.min(minutes,Math.max(15,task.minimumUsefulMinutes||0)),before:cooldown,after:cooldown});
+  }
+  busy.push(...planningEventRanges(events.filter(event=>!flexibleEvents.has(event.id)),date,cooldown));
+  const conflicts=fixed.flatMap(block=>{
+    const start=Math.max(from,block.start),end=Math.min(delayedEnd,block.end);
+    return end>start?[{title:block.title||block.name||'Unavailable time',start,end}]:[];
+  });
+  const padded=block=>({start:block.start-block.before,end:block.end+block.after});
+  // Reserve the original slots of unplaced blocks, then recalculate around them.
+  const unplaced=new Set();
+  let moves;
+  for(;;){
+    const occupied=[...busy,...[...unplaced].map(padded)].sort((a,b)=>a.start-b.start);
+    let cursor=delayedEnd, retry=false;
+    moves=[];
+    for(const block of candidates){
+      if(unplaced.has(block))continue;
+      if(block.start-block.before>=cursor)break;
+      const length=block.end-block.start;
+      const earliest=block.policy?.earliest?timeMinutes(block.policy.earliest):0;
+      const latest=block.policy?.latest?timeMinutes(block.policy.latest):dayMinutes;
+      const windows=freeRanges(occupied,Math.max(cursor,currentMinute,block.start-block.before),cutoff);
+      const slot=windows.map(range=>{
+        const to=Math.ceil(Math.max(range.start+block.before,earliest));
+        return {to,minutes:Math.min(length,Math.floor(Math.min(range.end-block.after,latest)-to))};
+      }).find(slot=>slot.minutes>=block.minimum);
+      if(!slot){unplaced.add(block);retry=true;break;}
+      const {title,taskId,eventId,blockId,occurrence,start,end}=block;
+      moves.push({title,taskId,eventId,blockId,occurrence,start,end,...slot});
+      cursor=slot.to+slot.minutes+block.after;
+    }
+    if(!retry)break;
+  }
+  return {delayedEnd,cutoff,moves,conflicts,unplaced:[...unplaced].map(({title,start,end})=>({title,start,end}))};
+}
+
 export function agendaGaps(tasks,events,availability,date,cutoff,cooldown,from=workdayStart,replacing){
   if(allDayEvents(events,date).length)return [];
   const busy=[...withCooldown(commitments(tasks,[],date,replacing),cooldown),...planningEventRanges(events,date,cooldown),

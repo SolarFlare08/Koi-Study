@@ -762,6 +762,7 @@ export function installPlanner({root,getState,commit,setDayCapacity,reviewTaskCa
         <button type="button" data-calendar-rituals aria-haspopup="dialog">Rituals</button>
         <details class="calendar-tools"><summary>More</summary><div class="planner-popover">
           ${addTask}${replan}<button type="button" data-open-availability>Availability</button>
+          <button type="button" data-calendar-reflow aria-haspopup="dialog">Reflow the afternoon</button>
           <button type="button" data-open-tradeoffs>Fit a task today</button>
           <button type="button" data-calendar-day-templates>Day templates</button>
           <button type="button" data-manage="calendar-import">Import .ics</button>

@@ -50,7 +50,7 @@ import {installCommandPrompt} from './command-prompt.js';
 import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
-import {agendaConflicts,agendaGaps,canPlanDeadline,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,compareStudyWeeks,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
@@ -5399,6 +5399,7 @@ function runAdminSandbox(action){
 }
 
 function panelContent(id){
+  if(id==='calendar-reflow')return calendarReflowMarkup();
   if(id==='admin-sandbox')return adminSandboxMarkup();
   if(id==='star-constellation')return starConstellationMarkup();
   if(id==='fit-before-class')return `${header('GARDEN','What fits before class?')}
@@ -7807,6 +7808,84 @@ function approveWeekDay(date){
 }
 
 let replanPreview,replanLostMinutes=0;
+let reflowFields,reflowPreview;
+function openCalendarReflow(button){
+  const now=new Date(), today=dayKey(now);
+  const day=dayKey(planner.calendarVisible()?leadingPlannerDay():planner.calendarAnchor());
+  reflowFields={day:day<today?today:day,time:'12:00',delay:'25'};
+  reflowPreview=null;
+  openPanel('calendar-reflow',button);
+}
+function calendarReflowMarkup(){
+  const {day,time,delay}=reflowFields,plan=reflowPreview;
+  const range=(start,end)=>`${timeLabel(start)}–${end===1440?'midnight':timeLabel(end)}`;
+  const rows=(items,next)=>items.map(item=>`<li><strong>${escape(item.title)}</strong>
+    ${next?`<small>${range(item.start,item.end)} → ${range(item.to,item.to+item.minutes)}</small>
+      <small>${item.minutes<item.end-item.start?`Shortened by ${item.end-item.start-item.minutes} min`:'Moved'}</small>`
+      :`<small>${range(item.start,item.end)}</small>`}</li>`).join('');
+  return `${header('CALENDAR','Reflow the afternoon')}
+    <p>Enter when the commitment was supposed to end and how late it ran. Review the impact on the rest of the day before saving.</p>
+    <form id="calendar-reflow-form">
+      <label class="field-label" for="reflow-day">Date</label>
+      <input id="reflow-day" name="day" type="date" min="${dayKey()}" value="${escape(day)}" required>
+      <div class="ritual-goal-fields">
+        <label class="field-label">Original end <input id="reflow-time" name="time" type="time" value="${escape(time)}" required></label>
+        <label class="field-label">Minutes late <input id="reflow-delay" name="delay" type="number" min="1" max="180" value="${escape(delay)}" required></label>
+      </div>
+      <div id="calendar-reflow-result" tabindex="-1" aria-live="polite">
+        ${!plan?'':plan.error?`<p role="alert">${escape(plan.error)}</p>`:`
+          <p><strong>Delayed until ${plan.delayedEnd===1440?'midnight':timeLabel(plan.delayedEnd)}</strong></p>
+          ${plan.conflicts.length?`<h3>Fixed overlaps</h3><p>These commitments stay in place.</p><ul class="availability-rules">${rows(plan.conflicts)}</ul>`:''}
+          ${plan.moves.length?`<h3>Proposed changes</h3><ul class="availability-rules">${rows(plan.moves,true)}</ul>`:`<p>${plan.unplaced.length?'No changes fit before the cutoff.':'No blocks to move.'}</p>`}
+          ${plan.unplaced.length?`<h3>Couldn’t fit</h3><p>These blocks keep their original times.</p><ul class="availability-rules">${rows(plan.unplaced)}</ul>`:''}`}
+      </div>
+      <div class="panel-actions">
+        ${plan?.moves?.length?`<button type="submit" class="text-button" value="preview">Update preview</button>
+          <button type="submit" id="calendar-reflow-apply" class="panel-primary" value="apply">Apply ${plan.moves.length} ${plan.moves.length===1?'change':'changes'}</button>`
+          :'<button type="submit" class="panel-primary" value="preview">Preview changes</button>'}
+      </div>
+    </form>`;
+}
+function submitCalendarReflow(form,apply){
+  const fields=Object.fromEntries(new FormData(form));
+  const date=new Date(fields.day+'T00:00:00'),timer=state.timer;
+  const plan=afternoonReflow({day:fields.day,from:timeMinutes(fields.time),delay:Number(fields.delay),
+    tasks:state.tasks,events:state.calendarEvents,availability:state.availability,
+    rituals:scheduledRituals(state.ritualSchedules,date,'timed').map(ritual=>{
+      const {time,minutes}=state.ritualSchedules[ritual],start=timeMinutes(time);
+      return {title:rituals[ritual].label,start,end:Math.min(1440,start+minutes)};
+    }),
+    focus:focusTotals(),locked:timer.mode==='focus'&&timer.status!=='idle'?(tradeoffLockedTask()||state.activeTask):null,
+    protectedBlock:state.tomorrowPlan,cutoff:schedulingCutoff(),cooldown:state.planningCooldown});
+  const matches=JSON.stringify(fields)===JSON.stringify(reflowFields)&&JSON.stringify(plan)===JSON.stringify(reflowPreview);
+  reflowFields=fields;reflowPreview=plan;
+  if(!apply||!matches||!plan.moves?.length){
+    refreshPanel();
+    $('#calendar-reflow-result').focus();
+    if(apply&&!matches)toast('The draft changed. Review it again before applying.');
+    return;
+  }
+  const tasks=[...state.tasks],calendarEvents=[...state.calendarEvents];
+  for(const move of plan.moves){
+    const {eventId,taskId,occurrence,blockId,to,minutes}=move;
+    if(eventId){
+      const index=calendarEvents.findIndex(item=>item.id===eventId);
+      const start=+new Date(`${fields.day}T${timeValue(to)}`);
+      calendarEvents[index]={...calendarEvents[index],start,end:start+minutes*60000};
+    }else{
+      const index=tasks.findIndex(item=>item.id===taskId),task=structuredClone(tasks[index]);
+      moveTimedTaskBlock(task,occurrence,blockId,fields.day,[{to,minutes}]);
+      if(!blockId)task.occurrenceMinutes={...task.occurrenceMinutes,[occurrence]:minutes};
+      tasks[index]=task;
+    }
+  }
+  const changes={tasks,calendarEvents};
+  const undo=captureCalendarChange(state,changes);
+  if(!commitCalendarCopies(changes))return;
+  closePanel(false);
+  $('#planner-heading').focus({preventScroll:true});
+  confirmChange(`Reflowed ${plan.moves.length} calendar ${plan.moves.length===1?'block':'blocks'}.`,undo);
+}
 const availabilityDays=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 let editingAvailabilityId='';
 function availabilityMarkup(){
@@ -8929,6 +9008,8 @@ calendarPanel.addEventListener('click',event=>{
     openPanel('replan-today',replan);
     return;
   }
+  const reflow=event.target.closest('[data-calendar-reflow]');
+  if(reflow){openCalendarReflow(reflow);return;}
   const ritualSchedule=event.target.closest('[data-calendar-rituals]');
   if(ritualSchedule){openPanel('ritual-schedules',ritualSchedule);return;}
   const ritualButton=event.target.closest('[data-ritual-open],[data-ritual-check]');
@@ -9615,6 +9696,10 @@ root.addEventListener('keydown',event=>{
 });
 root.addEventListener('input',e=>{
   if(e.target.form?.id==='replan-cutoff-form')updateReplanApply();
+  if(e.target.form?.id==='calendar-reflow-form'){
+    const apply=$('#calendar-reflow-apply');
+    if(apply)apply.disabled=true;
+  }
   if(e.target.id==='garden-tool-search'){
     gardenToolQuery=e.target.value;
     filterGardenTools(visiblePanel());
@@ -10044,6 +10129,7 @@ root.addEventListener('submit',e=>{
     return;
   }
   if(e.target.id==='replan-form'){applyReplan(e.target);return;}
+  if(e.target.id==='calendar-reflow-form'){submitCalendarReflow(e.target,e.submitter?.value==='apply');return;}
   if(e.target.id==='daily-ritual-form'){
     const form=e.target,{kind,date}=form.dataset,fields=new FormData(form);
     const prior=state.dailyRituals[date]?.[kind],item={...prior};

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.0',date:'2026-12-03',title:'Reflow the afternoon',changes:[
+    'Preview how a late commitment would move or shorten study blocks. Fixed and pinned commitments stay in place.',
+    'See overlaps and blocks that cannot fit before applying the draft. Undo the approved changes together.'
+  ]},
   {version:'6.2.20',date:'2026-12-02',title:'Read related releases together',changes:[
     'Version History groups patches by release series and shows their notes together, newest first.',
     'Open a major release such as 6.x.x to read all of its series in one view. Collapse or expand its series in the index, which opens the current major by default.'

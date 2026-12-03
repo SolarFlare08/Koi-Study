@@ -758,6 +758,16 @@ export const helpTopics = [
     action:'replan', actionLabel:'Open Replan today', related:['tomorrow','workload'], keywords:'missed overdue reschedule split cutoff'
   },
   {
+    id:'calendar-reflow', group:'Calendar & planning', title:'Reflow the afternoon',
+    summary:'Preview how a late commitment affects the rest of a day in Calendar.',
+    steps:['In Calendar’s Planned view, open `More` and choose `Reflow the afternoon`.',
+      'Choose the day and enter the commitment’s original end time and how many minutes late it ran. Select `Preview changes`.',
+      'Compare the original and proposed times. Study blocks can shorten to fit, and one-off events marked flexible can move at their full length. The preview flags fixed overlaps and blocks that would keep their original time because they could not fit.',
+      'Apply the changes together, or close the preview to keep your schedule. Use Undo or Recent undo to reverse a batch.'],
+    tip:'The delay is used for planning. The original commitment, pinned blocks, recurring events, and work with recorded focus keep their times. Suggestions respect availability, buffers, and the Replan today cutoff.',
+    related:['calendar','replan','availability'],keywords:'meeting overrun late delay shift shrink reschedule'
+  },
+  {
     id:'availability', group:'Calendar & planning', title:'Protect time every week',
     summary:'Keep recurring work hours, evenings, and days off free when planning.',
     steps:['Open Planner or Calendar and choose `Availability`.',
