@@ -666,6 +666,7 @@ export function record(state, outcome, now=Date.now(), {early=false}={}) {
     h.replay=snapshot.replay;
   }
   if(t.mode==='focus'){
+    if(t.taskPlan?.setupStepId&&t.taskPlan.taskId===task?.id)h.setup=true;
     if(early||outcome==='skipped'){
       h.incomplete=true;
       h.remainingMs=remaining(state,now);

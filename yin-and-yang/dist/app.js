@@ -6299,6 +6299,7 @@ function focusReplayMarkup(){
   const duration=formatDuration(session.focusMs);
   return `${header('ACTUAL FOCUS',escape(session.events[0]?.title||session.taskTitle||'Focus session'))}
     <p class="replay-summary"><strong>${duration} focused</strong><span>${status}</span></p>
+    ${session.setup===true?'<p>Setup session</p>':''}
     ${session.overtimeMs?`<p>Overtime · ${formatDuration(session.overtimeMs)}</p>`:''}
     ${session.estimated?`<p>Estimated ${replayClock(session.finishedAt-session.focusMs)}–${replayClock(session.finishedAt)}. This older session only saved its duration and finish time.</p>`:
       `<ol class="replay-events">${session.events.map(item=>`<li><time datetime="${new Date(item.at).toISOString()}">${escape(replayClock(item.at))}</time>

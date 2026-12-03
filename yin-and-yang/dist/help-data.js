@@ -815,10 +815,13 @@ export const helpTopics = [
       'Under Weekly project goals, choose `Set goals` on a project. Set focus minutes, chapters, or both. Select that project when you save a chapter log in Annotate.',
       'Review completed-task and focus totals, plus lists of still-open work from earlier weeks, open work this week, and next week’s tasks.',
       'Under Where planned time went, select Intended task, Other work, or Unused. Open a session to see task switches and pauses, or review the windows with no logged focus under Unused. The breakdown counts overlapping timed Calendar blocks once and ignores time that has yet to pass.',
+      'Open a type under `Overrun patterns` to compare the original estimate, focused time, and resumed pauses for individual tasks. Select `Open replay` to see a session and its pause notes.',
       'Choose `Print summary` for daily focus time, completed tasks, and open work to carry forward. Check `Include handoff notes` before printing if you want saved stopping points and next steps in the copy. The checkbox starts unchecked. Choose a printer or Save as PDF in the print dialog.',
       'Check Hide zero-focus days to omit empty dates from the focus table. Printed next steps show the project or Inbox beside the task name.',
       'Use `Move to today` on eligible carried-over tasks to bring them back into today’s plan.'],
-    action:'review', actionLabel:'Open Weekly review', related:['workload','reporting','tomorrow']
+    tip:'Overrun patterns covers the selected week and the three preceding weeks. It groups completed tasks by recognizable labels or titles, using the first saved label for custom types. It flags overruns of at least one minute. Define first step tracks setup focus, and pause notes mentioning setup or interruptions add evidence without changing the recorded focus time.',
+    action:'review', actionLabel:'Open Weekly review', related:['workload','reporting','tomorrow'],
+    keywords:'overrun patterns find cause underestimate setup interruption task type logged pauses'
   },
   {
     id:'workload', group:'Calendar & planning', title:'Preview workload and daily capacity',

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.3',date:'2026-12-03',title:'Find the cause of an overrun',changes:[
+    'Weekly Review groups four weeks of overruns by task type and compares the original estimate with logged focus and pauses.',
+    'See recorded setup and interruptions, spot consistently short estimates, and open the session replays behind each result.'
+  ]},
   {version:'6.3.2',date:'2026-12-03',title:'See what changed in a project',changes:[
     'Open a project to see task edits, deadline changes, and updated notes since your last visit on this device.',
     'Jump directly to the changed task, sticky note, captured thought, or Resource Shelf note.'

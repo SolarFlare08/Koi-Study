@@ -19,6 +19,7 @@ import {markWaitingTaskReady,waitingDecisionDue} from './task-readiness.js';
 import {rubricPoints,rubricSummary} from './rubric.js';
 import {eventOccurrenceDay} from './calendar.js';
 import {projectVisitChanges,projectVisitSnapshot,readProjectVisit,saveProjectVisit} from './project-changes.js';
+import {weeklyOverruns} from './weekly-overruns.js';
 
 const views={search:'Search',inbox:'Inbox',today:'Today',upcoming:'Upcoming',review:'Weekly review',workload:'Workload',health:'Project health',bundles:'Task bundles',waiting:'Waiting for',filters:'Filters & Labels',reporting:'Reporting'};
 const workViewPresets={
@@ -506,6 +507,42 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     </section>`;
   }
 
+  function weeklyOverrunMarkup(report){
+    const date=key=>parseDay(key).toLocaleDateString(undefined,{dateStyle:'medium'});
+    const stamp=`Completions from ${date(report.first)} to ${date(report.last)}`;
+    const rows=report.groups.map(group=>{
+      const patterns=[
+        group.typicalFocusOver?'Focus often runs over excluding recorded setup':group.focusOver?`Focus over estimate on ${group.focusOver}`:'',
+        group.pauseOnly?`Over only with pauses on ${group.pauseOnly}`:'',
+        group.setup?`Setup recorded on ${group.setup}`:'',
+        group.interrupt?`Interruptions noted on ${group.interrupt}`:'',
+        group.paused?`Pauses on ${group.paused}`:''
+      ].filter(Boolean);
+      const cases=group.cases.map(sample=>{
+        const {event}=sample;
+        const notes=[
+          sample.setupFocus?`${reviewDuration(sample.setupFocus)} setup focus`:'',
+          sample.setupPause?`${reviewDuration(sample.setupPause)} paused for setup`:'',
+          sample.interrupt?`${reviewDuration(sample.interrupt)} in noted interruptions`:''
+        ].filter(Boolean);
+        const links=sample.sessions.map((id,index)=>`<button type="button" data-replay-session="${escape(id)}" aria-haspopup="dialog"
+          aria-label="Open replay ${index+1} for ${escape(event.text)}">${sample.sessions.length===1?'Open replay':`Replay ${index+1}`}</button>`).join('');
+        return `<li><div class="weekly-overrun-case-title"><strong>${escape(event.text)}</strong>
+          <span>${escape(date(dayKey(new Date(event.at))))} · ${reviewDuration(sample.elapsedOver)} over</span></div>
+          <p>${reviewDuration(sample.estimate)} estimated · ${reviewDuration(sample.focus)} focused · ${reviewDuration(sample.paused)} paused</p>
+          ${notes.length?`<p>${notes.join(' · ')}</p>`:''}<div class="weekly-overrun-links">${links}</div></li>`;
+      }).join('');
+      return `<details class="weekly-overrun-type"><summary><strong>${escape(group.label)}</strong>
+        <span>${group.cases.length} of ${group.samples} over</span></summary>
+        <ul class="weekly-overrun-patterns" aria-label="Patterns">${patterns.map(pattern=>`<li>${pattern}</li>`).join('')}</ul>
+        <ul class="weekly-overrun-cases">${cases}</ul></details>`;
+    }).join('');
+    return `<section class="weekly-time weekly-overruns" aria-labelledby="weekly-overruns-title">
+      <header><h3 id="weekly-overruns-title">Overrun patterns</h3><span>${escape(stamp)}</span></header>
+      ${rows||`<p>${report.samples?'No measured task completions ran at least a minute over.':'Finish a task with an estimate and logged focus to build a comparison.'}</p>`}
+      ${rows?'<p>Focus and resumed pauses are measured separately. Setup and interruption details come from setup sessions and pause notes.</p>':''}</section>`;
+  }
+
   function weekMarkup(){
     const tasks=activeTasks();
     const week=summarizeWeek(state(),tasks,reviewWeek);
@@ -532,6 +569,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty">Nothing here.</p>';
     return header+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${week.focus.length}</dd></div><div><dt>Focus time</dt><dd>${hours(week.focus.reduce((sum,item)=>sum+item.focusMs,0)/60000)}</dd></div></dl>
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
+      ${weeklyOverrunMarkup(weeklyOverruns(state(),reviewWeek))}
       ${weeklyGoalsMarkup(week)}
       ${listGroup('review-carried','Still open from earlier weeks',rows(week.carried.map(task=>({task,key:task.date||task.deadline})),true),{count:week.carried.length})}
       ${listGroup('review-unfinished','Open this week',rows(week.unfinished),{count:week.unfinished.length})}

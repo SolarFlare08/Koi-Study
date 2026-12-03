@@ -35,6 +35,18 @@
 #weekly-time-detail small { display: block; }
 #weekly-time-detail button { padding: 0; color: var(--planner-accent); font-weight: 700; text-align: left; overflow-wrap: anywhere; }
 #weekly-time-detail button:hover { text-decoration: underline; }
+.weekly-overruns > p { margin-top: 8px; }
+.weekly-overrun-type { margin-top: 7px; padding: 7px 10px; border: 1px solid var(--planner-line); border-radius: 8px; background: var(--planner-sidebar); }
+.weekly-overrun-type summary { cursor: pointer; overflow-wrap: anywhere; }
+.weekly-overrun-type summary span { margin-inline-start: 6px; color: var(--planner-muted); font-size: .8rem; }
+.weekly-overruns :is(.weekly-overrun-patterns,.weekly-overrun-cases) { list-style: none; padding: 0; margin-top: 7px; }
+.weekly-overrun-patterns { display: flex; flex-wrap: wrap; gap: 4px; }
+.weekly-overrun-patterns li { padding: 3px 6px; border-radius: 5px; background: var(--planner-tint); font-size: .75rem; overflow-wrap: anywhere; }
+.weekly-overrun-cases > li { padding: 7px 0; border-top: 1px solid var(--planner-line); }
+.weekly-overrun-case-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; overflow-wrap: anywhere; }
+.weekly-overrun-case-title span { color: var(--planner-muted); font-size: .75rem; }
+.weekly-overrun-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.weekly-overrun-links button { color: var(--planner-accent); padding: 3px 0; font-size: .75rem; text-decoration: underline; }
 #weekly-study-print { display: none; }
 @media print {
   html:has(#weekly-study-print),body:has(> #weekly-study-print) { background: white; color: #151515; }
