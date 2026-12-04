@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.15',date:'2026-12-04',title:'Project progress map',changes:[
+    'Follow milestones by target date in Project Overview. Completed milestones stay on the path and blocked work branches off it.',
+    'Select a milestone to open its linked tasks, remaining effort, and next task, including prerequisites in other projects.'
+  ]},
   {version:'6.3.14',date:'2026-12-04',title:'Reading Library rooms',changes:[
     'Give each collection its own shelves, book placement, finishes, and bookends. Room layouts are included in Reading backups.',
     'Browse by title with the A–Z index, or pull out a spine to see the cover, bookmark, and next reading goal.'

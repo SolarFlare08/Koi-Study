@@ -322,6 +322,61 @@
 .project-change-groups li button:hover { text-decoration: underline; }
 .project-change-groups small { display: block; font-size: .75rem; }
 #planner-project-context { max-height: min(32vh, 280px); overflow: auto; padding: 0 12px 12px; overflow-wrap: anywhere; }
+.project-map {
+  margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--planner-line);
+  border-radius: 9px; background: var(--surface-field);
+}
+.project-map header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
+.project-map h3 { margin: 0; font: 500 18px/1.2 Georgia,serif; color: var(--planner-ink); }
+.project-map p { margin: 3px 0; color: var(--planner-muted); font-size: 11px; }
+.project-map > button,.project-map [data-map-jump] {
+  padding: 4px 7px; border: 1px solid var(--planner-line); border-radius: 6px; color: var(--planner-accent); font-size: 11px;
+}
+.project-map > button:hover,.project-map [data-map-jump]:hover { background: var(--planner-tint); }
+.project-map-scroll { overflow-x: auto; scrollbar-width: thin; padding: 2px 3px 4px; }
+.project-map-path {
+  position: relative; display: flex; gap: 9px; width: max-content; max-width: none;
+  padding: 0; margin: 4px 0 0; list-style: none;
+}
+.project-map-path::before {
+  content: ""; position: absolute; inset-inline: 13px calc(clamp(152px,22vw,185px) - 13px); top: 10px;
+  border-top: 1px solid color-mix(in srgb,var(--planner-accent) 50%,var(--planner-line));
+}
+.project-map-path > li {
+  --map-marker: var(--planner-accent);
+  position: relative; width: clamp(152px,22vw,185px); padding-top: 22px;
+}
+.project-map-path > li[data-map-branch] { --map-marker: var(--surface-danger); padding-top: 33px; }
+.project-map-path > li[data-map-state="snoozed"] { --map-marker: var(--planner-muted); }
+.project-map-path > li::before {
+  content: ""; position: absolute; top: 12px; height: 10px; inset-inline-start: 12px; z-index: 0;
+  border-inline-start: 1px solid var(--map-marker);
+}
+.project-map-path > li[data-map-branch]::before { height: 21px; border-inline-start-style: dashed; }
+.project-map-marker {
+  position: absolute; z-index: 1; top: 4px; inset-inline-start: 6px; display: grid; place-items: center;
+  width: 13px; height: 13px; border-radius: 50%; border: 1px solid var(--map-marker);
+  background: var(--surface-field); color: var(--surface-field);
+}
+[data-map-state="complete"] .project-map-marker { background: var(--map-marker); }
+[data-map-branch] .project-map-marker { border-radius: 2px; rotate: 45deg; }
+.project-map-marker svg { width: 11px; height: 11px; }
+.project-map-stop {
+  position: relative; display: grid; align-content: start; gap: 3px; width: 100%; min-height: 76px;
+  padding: 6px 8px; border: 1px solid var(--planner-line); border-radius: 7px;
+  background: var(--planner-sidebar); color: var(--planner-ink); text-align: start; overflow-wrap: anywhere;
+}
+.project-map-stop:is(:hover,[data-map-next]) { border-color: var(--map-marker); }
+.project-map-stop:focus-visible { outline: 2px solid var(--map-marker); outline-offset: 1px; }
+.project-map-caption { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 6px; }
+.project-map-caption b { color: var(--map-marker); }
+.project-map-caption,.project-map-stop small,.project-map-offshoot { color: var(--planner-muted); font-size: 10px; }
+.project-map-stop strong { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; }
+.project-map-offshoot {
+  position: relative; display: table; margin: 4px 0 0 12px; padding: 2px 5px 2px 7px;
+  border-inline-start: 1px dashed var(--surface-danger); border-radius: 0 4px 4px 0;
+  color: var(--surface-danger); background: var(--surface-field);
+}
 .project-overview-next { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 8px 0 12px; }
 .project-overview-next button:disabled { opacity: .55; cursor: default; }
 .project-overview-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
@@ -520,8 +575,9 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .milestone-list section { padding: 9px 0; border-top: 1px solid var(--planner-line); }
 .milestone-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .milestone-row h4 { margin: 0; overflow-wrap: anywhere; }
-.milestone-row h4 button, .milestone-dependency-list button, .milestone-dependency-summary button { padding: 0; color: var(--planner-accent); font-weight: 750; text-align: left; overflow-wrap: anywhere; }
-.milestone-row h4 button:hover, .milestone-dependency-list button:hover, .milestone-dependency-summary button:hover { text-decoration: underline; }
+.milestone-row h4 button, .milestone-dependency-list button, .milestone-dependency-summary button, .milestone-completed-list button { padding: 0; color: var(--planner-accent); font-weight: 750; text-align: left; overflow-wrap: anywhere; }
+.milestone-row h4 button:hover, .milestone-dependency-list button:hover, .milestone-dependency-summary button:hover, .milestone-completed-list button:hover { text-decoration: underline; }
+.milestone-completed-list { display: grid; gap: 5px; padding-inline-start: 18px; }
 #planner-dialog[data-view="milestone-detail"] { width: min(600px,calc(100% - 28px)); }
 #planner-dialog[data-view="milestone-detail"] header p { margin: 0 0 3px; }
 #planner-dialog[data-view="milestone-detail"] h4 { margin: 0 0 5px; font-size: .8rem; }
@@ -614,7 +670,6 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .recap-totals div { padding: 9px 8px; background: var(--surface-raised); border-radius: 7px; }
 .recap-totals dt { color: var(--surface-muted); font-size: 10px; }
 .recap-totals dd { margin: 2px 0 0; font-size: 15px; font-weight: 650; }
-.milestone-overview-progress { width: 100%; height: 6px; margin: 4px 0; accent-color: var(--planner-accent); }
 .capture-shortcuts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 11px; }
 .capture-card:focus-within { box-shadow: inset 0 0 0 1px var(--surface-accent); }
 #shutdown-checklist label { font-size: 12px; }

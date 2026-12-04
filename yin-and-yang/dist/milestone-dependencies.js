@@ -2,12 +2,32 @@ import {focusTaskHolds, focusTaskQueue} from './calendar.js';
 import {milestoneProgress, projectFocusTime, remainingTaskWork} from './project-planning.js';
 import {dayKey, unfinishedPrerequisites} from './state.js';
 
+function dependencyContext(tasks,projects,history,now){
+  return {byId:new Map(tasks.map(task=>[task.id,task])),focus:projectFocusTime(history),
+    archived:new Set(projects.filter(project=>project.archived).map(project=>project.id)),now};
+}
+
 export function milestoneDependencies(milestone,tasks,projects,history,now=new Date()){
-  const byId=new Map(tasks.map(task=>[task.id,task]));
+  return describeMilestone(milestone,dependencyContext(tasks,projects,history,now));
+}
+
+export function projectMilestoneMap(project,tasks,projects,history,now=new Date()){
+  const context=dependencyContext(tasks,projects,history,now);
+  return [...(project.milestones||[])].sort((a,b)=>a.date.localeCompare(b.date)).map(milestone=>{
+    const detail=describeMilestone(milestone,context);
+    const {progress,rows,next,missing}=detail;
+    const blocked=rows.filter(node=>node.linked&&(node.prerequisites.length||node.hold?.kind==='waiting'||node.unresolved||node.archived)).length+missing;
+    const status=progress.complete?'complete':!progress.tasks.length?'unlinked':next?'ready':
+      blocked?'blocked':rows.some(node=>node.hold?.kind==='snoozed')?'snoozed':'scheduled';
+    return {...detail,status,blocked};
+  });
+}
+
+function describeMilestone(milestone,{byId,focus,archived,now}){
   const progress=milestoneProgress(milestone,byId);
   const linked=new Set(milestone.taskIds);
   const missing=progress.tasks.filter(item=>!item.task).length;
-  const focus=projectFocusTime(history),nodes=new Map();
+  const nodes=new Map();
   const pending=progress.tasks.filter(item=>item.task&&!item.done).map(item=>item.task);
   for(let i=0;i<pending.length;i++){
     const task=pending[i];
@@ -49,7 +69,6 @@ export function milestoneDependencies(milestone,tasks,projects,history,now=new D
   for(let path=unresolved.length?null:longest;path;path=path.previous)chain.push(path.node);
   chain.reverse();
 
-  const archived=new Set(projects.filter(project=>project.archived).map(project=>project.id));
   const queue=focusTaskQueue([...nodes.values()].map(node=>node.task).filter(task=>!archived.has(task.projectId)),now,[],byId);
   const ready=new Set(queue.map(task=>task.id));
   let next=null;

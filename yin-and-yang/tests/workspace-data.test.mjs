@@ -59,7 +59,37 @@ test('course skies connect earned exams in date order and keep legacy and standa
 });
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from '../dist/day-recap.js';
 import {remainingProjectWork} from '../dist/project-planning.js';
-import {milestoneDependencies} from '../dist/milestone-dependencies.js';
+import {milestoneDependencies,projectMilestoneMap} from '../dist/milestone-dependencies.js';
+
+test('the milestone map orders target dates and distinguishes completed, ready and blocked work',()=>{
+  const now=new Date(2026,11,4,10);
+  const projects=[{id:'report',milestones:[
+    {id:'submit',date:'2026-12-12',taskIds:['submit']},
+    {id:'research',date:'2026-12-01',taskIds:['research']},
+    {id:'outline',date:'2026-12-07',taskIds:['draft','review']},
+    {id:'empty',date:'2026-12-13',taskIds:[]}
+  ]}];
+  const tasks=[
+    {id:'research',done:true},
+    {id:'draft',estimate:40},
+    {id:'review',estimate:20,prerequisiteIds:['draft']},
+    {id:'submit',estimate:15,prerequisiteIds:['feedback']},
+    {id:'feedback',projectId:'class',estimate:10,waitingFor:{subject:'Instructor'}}
+  ];
+  const history=[{taskId:'draft',focusMs:15*60000,mode:'focus',outcome:'completed'}];
+  const map=()=>projectMilestoneMap(projects[0],tasks,projects,history,now);
+  const stops=map();
+  assert.deepEqual(stops.map(stop=>[stop.progress.milestone.id,stop.status]),[
+    ['research','complete'],['outline','ready'],['submit','blocked'],['empty','unlinked']
+  ]);
+  assert.equal(stops[1].blocked,1);
+  assert.equal(stops[1].minutes,45);
+  assert.equal(stops[1].next.task.id,'draft');
+  assert.equal(stops[2].minutes,25);
+  assert.equal(stops[2].next,null);
+  tasks[4].waitingFor=null;
+  assert.equal(map()[2].next.task.id,'feedback');
+});
 
 test('milestone work follows cross-project prerequisites and counts shared work once',()=>{
   const task=(id,estimate,prerequisiteIds=[],extra={})=>({id,estimate,prerequisiteIds,...extra});

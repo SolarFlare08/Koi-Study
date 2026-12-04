@@ -558,17 +558,22 @@ export const helpTopics = [
     summary:'Group related work and choose the task layout that suits you.',
     steps:['In Planner, use the plus beside `Projects` to add a project with a name and color.',
       'Assign tasks to the project in their editors. Within a project, use `+ Section` to group tasks further.',
-      'In a project, choose `Milestones` → `Add milestone`. Set a target date and link the tasks that need to be done. The project shows its next incomplete milestone and how many linked tasks are finished.',
+      'In a project, choose `Milestones` → `Add milestone`. Set a target date and link the tasks that need to be done. Find the milestones and their progress in Project Overview → Milestone map.',
       'Use Inbox for ungrouped tasks, Today for due work and overdue tasks, and Upcoming to browse dates.',
       'Use Display to switch supported views between list, board, week calendar, three-day calendar, and month. Project settings let you edit, favorite, or archive a project.'],
     tip:'Archived projects are kept, but their tasks are left out of the Garden’s active focus queue.',
-    action:'planner', actionLabel:'Open Planner', related:['milestone-dependencies','project-decisions','project-resume','filters','csv-import','calendar']
+    action:'planner', actionLabel:'Open Planner', related:['project-progress-map','milestone-dependencies','project-decisions','project-resume','filters','csv-import','calendar']
   },
+  {id:'project-progress-map',group:'Tasks & projects',title:'Follow the project progress map',summary:'See completed milestones, blocked branches, and the next action.',steps:[
+    'In Planner, choose a project and expand Project Overview. Milestone map connects milestones by target date. Checked markers show completed milestones. Dashed branches show blocked or snoozed milestones. A ready milestone can also show how many of its tasks are blocked.',
+    'Scroll across the path or choose Show next milestone to reach the first unfinished one. Select a milestone to see its linked tasks, remaining estimated work including prerequisites, and the ready task that can move it forward.',
+    'Select a task name to open its editor. Use Edit milestone to change the target date or linked tasks. The map updates when work is completed or reopened.'
+  ],action:'planner',actionLabel:'Open Planner',related:['milestone-dependencies','project-resume']},
   {id:'milestone-dependencies',group:'Tasks & projects',title:'See what’s holding up a milestone',summary:'Follow prerequisite chains and find the next task you can work on.',steps:[
-    'Select a project in Planner and open its next milestone in Project Overview. To inspect another one, choose Milestones and select its name.',
+    'Select a project in Planner and open a milestone on the Milestone map in Project Overview. You can also choose Milestones and select its name.',
     'Next task favors ready work that clears the last prerequisite for other tasks. Work in dependency order shows each task’s blockers and which tasks are waiting, snoozed, or scheduled for later. Select a task name to open its editor.',
     'Estimated work left counts each unfinished task once, including shared prerequisites and work in other projects. Completed focus time is subtracted from estimates. The longest estimated chain shows the known time in one sequence, with missing estimates called out separately.'
-  ],action:'planner',actionLabel:'Open Planner',related:['projects','project-resume']},
+  ],action:'planner',actionLabel:'Open Planner',related:['projects','project-progress-map','project-resume']},
   {
     id:'project-decisions', group:'Tasks & projects', title:'Keep a project decision log',
     summary:'Record what you decided, why, and what work it affects.',
@@ -589,8 +594,8 @@ export const helpTopics = [
   {
     id:'project-resume', group:'Tasks & projects', title:'Resume work on a project',
     summary:'See project context in Planner and bring your next task to Garden.',
-    steps:['Select a project in Planner. Its overview shows the next milestone, upcoming blocks, linked sticky notes, and recent focus sessions.',
-      'Check estimated linked work left beside the milestone. Open the milestone to include its prerequisites and see which task unlocks the next piece of work.',
+    steps:['Select a project in Planner. Its overview shows the Milestone map, upcoming blocks, linked sticky notes, and recent focus sessions.',
+      'Open a milestone to see its estimated time remaining, including prerequisites, and the ready task that unlocks the next piece of work.',
       'Choose `Resume project` to select the project’s first ready task in the Garden focus queue. Finish or reset any current focus session first.',
       'Read the task’s description and saved next step. Use linked notes for context or choose `Back to timer` when you are ready. The project name by the timer reopens this panel.'],
     action:'planner', actionLabel:'Open Planner', related:['projects','linked-notes','focus-queue','project-session-timeline']
