@@ -1,7 +1,7 @@
 import {matchCommands} from './command-palette.js';
 import {installPromptReference} from './prompt-reference.js';
 import {plannerDate,plannerDateWords} from './planner-data.js';
-import {dayKey} from './state.js';
+import {dayKey,parseClockMinutes as promptTime} from './state.js';
 
 const promptWorkspaces={
   garden:'focus',planner:'planner',calendar:'calendar',notes:'notes',reading:'reading',journal:'journal',crochet:'crochet'
@@ -22,14 +22,6 @@ function promptDuration(value){
   if(units)return Number(units[1])*(units[2].toLowerCase()==='m'?60000:1000);
   const clock=/^(\d{1,4}):([0-5]\d)$/.exec(value);
   return clock?(Number(clock[1])*60+Number(clock[2]))*1000:0;
-}
-
-function promptTime(value){
-  const match=/^(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?$/i.exec(value);
-  if(!match)return -1;
-  const hour=Number(match[1]),period=match[3]?.toLowerCase();
-  if(period?(hour<1||hour>12):hour>23)return -1;
-  return (period?hour%12+(period==='pm'?12:0):hour)*60+Number(match[2]||0);
 }
 
 function promptMessage(value){

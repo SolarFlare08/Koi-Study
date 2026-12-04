@@ -9,6 +9,7 @@ import {addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './foc
 import {currentFocusPause,editFocusPause} from './focus-replay.js';
 import {handoffLink,sessionHandoff,nextFocusSubtask} from './session-handoff.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
+import {countdownFinishTime} from './state.js';
 import {installExamPlans} from './exam-plans.js';
 import {installMistakeNotebook,mistakeSource,needsRetry} from './mistake-notebook.js';
 import {bundleProgress,installBundleEditor} from './task-bundles.js';
@@ -10964,14 +10965,21 @@ checkCompletion();render();wake();
 setInterval(()=>{checkCompletion();render();},500);
 
 const editDuration=$('#edit-duration'),durationForm=$('#duration-form'),typed=$('#typed-duration');
+const finishTimeInput=$('#typed-finish-time'),switchDurationMode=$('#switch-duration-mode');
+const maxCountdownMs=180*60000;
 function renderDurationFinish(now=new Date()){
   const output=$('#duration-finish-preview');
-  const ms=parseDuration($('#typed-duration').value);
-  const finish=ms&&new Date(+now+ms);
-  const time=finish&&(ms%60000?secondsClockFormat:clockFormat).format(finish);
-  const day=finish&&dayKey(finish)!==dayKey(now)?` ${weekdayFormat.format(finish)}`:'';
-  const text=finish?`Ends at ${time}${day} if started now`:'';
-  output.hidden=!finish;
+  const byTime=!finishTimeInput.disabled;
+  const durationMs=byTime?null:parseDuration(typed.value);
+  const finish=byTime?countdownFinishTime(finishTimeInput.value,now):durationMs&&new Date(+now+durationMs);
+  const ms=finish?finish-now:0;
+  const time=finish&&(!byTime&&ms%60000?secondsClockFormat:clockFormat).format(finish);
+  const label=finish?`${time}${dayKey(finish)!==dayKey(now)?` ${weekdayFormat.format(finish)}`:''}`:'';
+  const text=byTime
+    ?finish?(ms>=1000&&ms<=maxCountdownMs?`${formatDuration(ms)} countdown · ends at ${label}`:'Choose a time between 1 second and 3 hours from now.')
+      :'Enter a clock time like 4:25 PM or 16:25.'
+    :finish?`Ends at ${label} if started now`:'';
+  output.hidden=!text;
   if(output.textContent!==text)output.textContent=text;
 }
 function readDuration(input){
@@ -10997,23 +11005,50 @@ function formatDurationInput(event){
   input.setSelectionRange(caret,caret);
 }
 function finishEdit(focusTarget=editDuration){durationForm.hidden=true;editDuration.hidden=false;focusTarget.focus({preventScroll:true});}
+function setDurationEditorMode(byTime){
+  typed.hidden=typed.disabled=byTime;
+  $('#finish-time-field').hidden=finishTimeInput.disabled=!byTime;
+  finishTimeInput.setCustomValidity('');
+  switchDurationMode.textContent=byTime?'Use duration':'Finish at…';
+  $('#set-duration').textContent=byTime?'Set & start':'Set';
+  const field=byTime?finishTimeInput:typed;
+  field.focus({preventScroll:true});
+  field.select();
+  renderDurationFinish();
+}
 editDuration.onclick=()=>{
   typed.value=formatDuration(remaining(state)||state.timer.total);
   typed.setCustomValidity('');
+  finishTimeInput.value='';
   editDuration.hidden=true;
   durationForm.hidden=false;
-  typed.focus({preventScroll:true});
-  typed.setSelectionRange(0,typed.value.length);
-  renderDurationFinish();
+  setDurationEditorMode(false);
 };
 $('#cancel-duration').onclick=()=>finishEdit();
+switchDurationMode.onclick=()=>setDurationEditorMode(finishTimeInput.disabled);
 typed.oninput=event=>{formatDurationInput(event);renderDurationFinish();};
-typed.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();finishEdit();}};
+finishTimeInput.oninput=()=>renderDurationFinish();
+durationForm.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finishEdit();}};
 durationForm.onsubmit=e=>{
   e.preventDefault();
-  const ms=readDuration(typed);
+  const byTime=!finishTimeInput.disabled;
+  const now=new Date();
+  const finish=byTime?countdownFinishTime(finishTimeInput.value,now):null;
+  const ms=byTime?finish-now:readDuration(typed);
   if(ms===null)return;
+  if(byTime&&(!finish||ms<1000||ms>maxCountdownMs)){
+    renderDurationFinish(now);
+    announce($('#duration-finish-preview').textContent);
+    finishTimeInput.focus({preventScroll:true});
+    return;
+  }
   const mode=state.timer.mode;
+  const task=byTime?focusedTask(now):null;
+  const bundle=byTime&&mode==='focus'&&!task?activeBundleStatus(now):null;
+  if(bundle?.next&&!bundle.run.paused){
+    announce('Choose a ready task for the current bundle before starting.');
+    return;
+  }
   action(()=>{
     if(state.timer.id)record(state,'skipped');
     const {sequence,goal}=state.timer;
@@ -11021,13 +11056,15 @@ durationForm.onsubmit=e=>{
       const phases=sequence.phases.map((phase,index)=>index===sequence.index?{...phase,ms}:phase);
       loadRoutinePhase(state,{...sequence,phases},sequence.index);
     }else{
-      state.settings[mode]=ms/60000;
+      if(!byTime)state.settings[mode]=ms/60000;
       reset(state,mode);
+      if(byTime)state.timer.total=state.timer.remaining=ms;
     }
     if(goal)state.timer.goal=goal;
+    if(byTime)toggleFocusTimer(task,+now);
   });
   finishEdit(timerButton);
-  announce(`Timer set to ${formatDuration(ms)}.`);
+  announce(byTime?`Timer started. Ends at ${clockFormat.format(finish)}.`:`Timer set to ${formatDuration(ms)}.`);
 };
 
 

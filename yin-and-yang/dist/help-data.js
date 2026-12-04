@@ -175,6 +175,7 @@ export const helpTopics = [
       'Click `Current task` beneath the timer and select what you want to work on.',
       'Click the large countdown to select the entire time. Type over it, then press `Enter` to set it. For 25 minutes, type `2500`.',
       'While editing, check the projected finish time below Set and Cancel. It updates as you type and shows when the current countdown would end if you started now.',
+      'To set an end time, click the countdown, choose Finish at…, and enter 4:25 PM, 16:25, or finish at 4:25 PM. Check the live duration and end time, then choose Set & start. The next occurrence must be within three hours. This replaces any active countdown and leaves your default duration unchanged.',
       'Below the timer, see the next timed event or unfinished task block within the coming week. When it is an hour or less away, the label shows the minutes remaining.',
       'Press `Space` or choose `Begin focus`. Use Pause when you need to stop temporarily.'],
     tip:'You can close Help and come back at any time. The timer keeps running while you browse the guide.',

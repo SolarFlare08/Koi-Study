@@ -1,7 +1,26 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {freshState,startPause,startBlockFocus,skipPhase,remaining,settle,recoverTimer,record,reset,consumeTimerWarning,parseDuration,formatTypedDuration,todayProgress,loadState,STORAGE_KEY,dayKey,taskStatus,completeTask} from '../dist/state.js';
-import {incompleteFocusSessions,loadRoutinePhase,loadFocusSetups} from '../dist/state.js';
+import {countdownFinishTime,incompleteFocusSessions,loadRoutinePhase,loadFocusSetups} from '../dist/state.js';
+
+test('countdown finish times accept clock phrases and calculate from the current second',()=>{
+  const now=new Date(2026,11,4,15,57,29,123);
+  const finish=new Date(2026,11,4,16,25);
+  for(const input of ['finish at 4:25 PM','16:25','4:25pm']){
+    assert.deepEqual(countdownFinishTime(input,now),finish);
+    assert.equal(countdownFinishTime(input,now)-now,1650877);
+  }
+  for(const input of ['','4:62 pm','24:00','0:10 AM','finish at sometime']){
+    assert.equal(countdownFinishTime(input,now),null);
+  }
+});
+
+test('a finish time near midnight targets the next calendar day',()=>{
+  const now=new Date(2026,11,31,23,56);
+  const finish=countdownFinishTime('12:05 AM',now);
+  assert.deepEqual(finish,new Date(2027,0,1,0,5));
+  assert.equal(finish-now,9*60000);
+});
 
 test('focus setup layouts persist through reload and into the next routine phase',()=>{
   const state=freshState();

@@ -215,6 +215,27 @@ export function parseDuration(text) {
   const seconds = Number(match[1]) * 60 + Number(match[2] || 0);
   return seconds >= 1 && seconds <= 10800 ? seconds * 1000 : null;
 }
+export function parseClockMinutes(text) {
+  const match=/^(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?$/i.exec(text.trim());
+  if(!match)return -1;
+  const hour=Number(match[1]),period=match[3]?.toLowerCase();
+  if(period?(hour<1||hour>12):hour>23)return -1;
+  return (period?hour%12+(period==='pm'?12:0):hour)*60+Number(match[2]||0);
+}
+export function countdownFinishTime(text,now=new Date()){
+  const minutes=parseClockMinutes(text.trim().replace(/^finish\s+at\s+/i,''));
+  if(minutes<0)return null;
+  const hour=Math.floor(minutes/60),minute=minutes%60;
+  const finish=new Date(now);
+  finish.setHours(hour,minute,0,0);
+  if(finish<=now){
+    finish.setDate(finish.getDate()+1);
+    finish.setHours(hour,minute,0,0);
+  }
+  // A clock time skipped by daylight saving does not exist on that day.
+  if(finish.getHours()!==hour||finish.getMinutes()!==minute)return null;
+  return finish;
+}
 export function formatDuration(ms) {
   const seconds = Math.ceil(ms / 1000);
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;

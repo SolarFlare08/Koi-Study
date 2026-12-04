@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.3.11',date:'2026-12-04',title:'Set a countdown end time',changes:[
+    'Choose Finish at… in Garden’s countdown editor to preview the duration and start a timer that ends at the clock time you entered.'
+  ]},
   {version:'6.3.10',date:'2026-12-04',title:'Copy a journal passage with its date',changes:[
     'Highlight text in a Journal entry or draft and choose Copy passage to include the entry title and date.'
   ]},
