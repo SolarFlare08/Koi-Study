@@ -1089,6 +1089,15 @@ export const helpTopics = [
     action:'journal-anniversaries', actionLabel:'Open Past years', related:['journal','journal-patterns']
   },
   {
+    id:'crochet-counter-change',group:'Stitchbook',title:'Find and undo the last counter change',
+    summary:'See how much the row count changed and when it happened.',
+    steps:['In Stitchbook, look under the main Rows counter or a named counter for `Last change`, its signed row count, and time.',
+      'Choose `Undo` beside that change to restore the previous count. Each counter keeps its own most recent change.',
+      'Count edits, resets, and Prompt row adjustments also update the same record. In Prompt, `row status` includes the last change.'],
+    tip:'The last change and its Undo survive a reload. Existing counters start showing a timestamp after their next change.',
+    related:['crochet-projects'],keywords:'counter last change undo rows accidental extra row history timestamp'
+  },
+  {
     id:'crochet-projects', group:'Stitchbook', title:'Track crochet projects, rows, and time',
     summary:'Keep patterns, row goals, project status, and hours worked together.',
     steps:['Open Crochet → Projects → `New project`.',

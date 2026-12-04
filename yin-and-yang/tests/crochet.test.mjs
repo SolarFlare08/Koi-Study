@@ -1,9 +1,39 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {CROCHET_KEY,crochetResumeDetails,loadCrochet,logYarnUse,projectYarnForecast,yarnShoppingList,yarnStashYards,yarnSubstitution} from '../dist/crochet.js';
+import {CROCHET_KEY,crochetResumeDetails,loadCrochet,logYarnUse,projectYarnForecast,setCrochetCount,undoCrochetCount,yarnShoppingList,yarnStashYards,yarnSubstitution} from '../dist/crochet.js';
 import {createBackup,readBackup} from '../dist/backup.js';
 import {loadCheckpointPhotos} from '../dist/checkpoint-photos.js';
 import {freshState} from '../dist/state.js';
+
+test('row history and Undo survive a backup independently for each counter',()=>{
+  const project={id:'p',name:'Cardigan',rows:14,counters:[{id:'c',name:'Sleeve',count:6}]};
+  const counter=project.counters[0];
+  assert.equal(setCrochetCount(project,null,15,{now:2000}),true);
+  assert.equal(setCrochetCount(project,counter,8,{now:3000}),true);
+  const storage={getItem:key=>key===CROCHET_KEY?JSON.stringify({projects:[project]}):null};
+  const backup=readBackup(JSON.stringify(createBackup(freshState(),storage,[])));
+  const restored=backup.crochet.projects[0],sleeve=restored.counters[0];
+  assert.deepEqual(restored.lastCountChange,project.lastCountChange);
+  assert.deepEqual(sleeve.lastCountChange,counter.lastCountChange);
+  assert.equal(undoCrochetCount(restored,null,restored.lastCountChange.id,4000),true);
+  assert.deepEqual([restored.rows,restored.lastCountChange.from,restored.lastCountChange.to,restored.lastCountChange.undone,sleeve.count],[14,15,14,true,8]);
+  assert.equal(undoCrochetCount(restored,null,restored.lastCountChange.id,5000),false);
+});
+
+test('counter Undo requires the latest change even when the count returns to the same number and resets restore the yarn baseline',()=>{
+  const project={rows:10,yarnResetAt:1000};
+  setCrochetCount(project,null,11,{now:2000});
+  const older=project.lastCountChange.id;
+  setCrochetCount(project,null,12,{now:2000});
+  setCrochetCount(project,null,11,{now:2000});
+  assert.equal(undoCrochetCount(project,null,older,3000),false);
+  assert.equal(project.rows,11);
+  setCrochetCount(project,null,0,{now:4000,reset:true});
+  assert.equal(project.yarnResetAt,4000);
+  assert.equal(undoCrochetCount(project,null,project.lastCountChange.id,5000),true);
+  assert.equal(project.rows,11);
+  assert.equal(project.yarnResetAt,1000);
+});
 
 test('project resume uses the latest checkpoint and shows only upcoming instructions',()=>{
   const project={id:'cardigan',name:'Cardigan',rows:20,rowInstruction:{row:20,text:'Finish the body'},

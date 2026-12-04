@@ -20,7 +20,7 @@ import {gardenPalettes,lightingOptions,seasonOptions,sceneryMotionOptions,weathe
 import {createGardenStudio} from './garden-studio.js';
 import {gardenViewport,gardenActivityLayout,loadGardenActivityLayouts} from './garden-layout.js';
 import {comparisonPostcardPng,postcardPng,weeklyPostcardPng} from './garden-postcard.js';
-import {crochetResumeDetails,installCrochet,loadCrochet} from './crochet.js';
+import {crochetCountChangeLabel,crochetResumeDetails,installCrochet,loadCrochet} from './crochet.js';
 import {installJournal,loadJournal} from './journal.js';
 import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId,stickyPinIds} from './sticky-notes.js';
 import {currentPageBookmark,ratingTier,radiantRatingLabels} from './reading-progress.js';
@@ -1966,10 +1966,11 @@ function savePromptBookGoal(id,page){
 function promptRowStatus({projectId,counterId}){
   const result=crochet.counterStatus(projectId,counterId);
   if(result.error)return result.error;
-  const {name,project,count,instruction,checkpoint}=result;
+  const {name,project,count,instruction,checkpoint,lastCountChange}=result;
   return [
     `${name} · ${project}`,
     `Count: ${count.toLocaleString()} ${count===1?'row':'rows'}`,
+    ...(lastCountChange?[`${lastCountChange.undone?'Undo applied':'Last change'}: ${crochetCountChangeLabel(lastCountChange)}`]:[]),
     instruction?`${instruction.row>count?'Next instruction':'Saved instruction'}: Row ${instruction.row.toLocaleString()} · ${instruction.text}`:'No row instruction saved.',
     checkpoint?`Last checkpoint: Row ${checkpoint.row.toLocaleString()}${checkpoint.note?` · ${checkpoint.note}`:''}`:'No checkpoint saved for this counter.'
   ].join('\n');

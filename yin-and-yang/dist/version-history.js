@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.9',date:'2026-12-04',title:'Find the last change to a row counter',changes:[
+    'See the date, time, and number of rows added or removed on each Stitchbook counter.',
+    'Undo the latest count change with one click, including edits, resets, and Prompt adjustments.'
+  ]},
   {version:'6.3.8',date:'2026-12-03',title:'Pin three notes for today',changes:[
     'Keep up to three sticky notes in a compact strip above the board and jump to them by clicking or pressing 1, 2, or 3.',
     'Pins work with stacked notes, survive a reload, and are included in Notes backups.'

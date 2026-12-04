@@ -8,6 +8,44 @@ const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<'
 const clean=(value,limit)=>typeof value==='string'?value.trim().slice(0,limit):'';
 const whole=(value,max=100000)=>Math.min(max,Math.max(0,Math.trunc(Number(value)||0)));
 const validStamp=value=>Number.isSafeInteger(value)&&value>0&&value<=8.64e15;
+const validCount=value=>Number.isInteger(value)&&value>=0&&value<=100000;
+const countChangeDate=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
+const countDelta=new Intl.NumberFormat(undefined,{signDisplay:'always'});
+function cleanCountChange(change,count){
+  if(typeof change?.id!=='string'||!change.id||!validStamp(change.at)||!validCount(change.from)||
+    change.to!==count||change.from===count)return null;
+  return {id:change.id,at:change.at,from:change.from,to:count,
+    ...(change.undone===true?{undone:true}:{}),
+    ...(change.to===0&&(change.previousResetAt===null||validStamp(change.previousResetAt))?{previousResetAt:change.previousResetAt}:{})};
+}
+const counterCount=(project,counter)=>counter?counter.count:project.rows;
+
+export function setCrochetCount(project,counter,to,{now=Date.now(),reset=false,undone=false}={}){
+  const from=counterCount(project,counter);
+  if(!validCount(to)||to===from)return false;
+  const target=counter||project;
+  const change={id:crypto.randomUUID(),at:now,from,to};
+  if(reset){
+    change.previousResetAt=target.yarnResetAt??null;
+    target.yarnResetAt=now;
+  }
+  if(undone)change.undone=true;
+  if(counter)counter.count=to;else project.rows=to;
+  target.lastCountChange=change;
+  return true;
+}
+
+export function undoCrochetCount(project,counter,id,now=Date.now()){
+  const target=counter||project,change=target.lastCountChange;
+  if(!change||change.id!==id||change.undone||change.to!==counterCount(project,counter))return false;
+  if(Object.hasOwn(change,'previousResetAt')){
+    if(target.yarnResetAt!==change.at)return false;
+    if(change.previousResetAt===null)delete target.yarnResetAt;else target.yarnResetAt=change.previousResetAt;
+  }
+  return setCrochetCount(project,counter,change.from,{now,undone:true});
+}
+
+export const crochetCountChangeLabel=change=>`${countDelta.format(change.to-change.from)} · ${countChangeDate.format(change.at)}`;
 function cleanYarnSample(sample){
   const {basis,from,to}=sample||{};
   return typeof basis==='string'&&Number.isInteger(from)&&Number.isInteger(to)&&from>=0&&to>from&&to<=100000?{basis,from,to}:null;
@@ -58,10 +96,13 @@ function cleanProject(item){
   const counters=Array.isArray(item.counters)?item.counters.filter(counter=>typeof counter?.id==='string'&&clean(counter.name,60))
     .map(counter=>{
       const count=whole(counter.count),instruction=rowInstruction(counter.instruction,count);
+      const lastCountChange=cleanCountChange(counter.lastCountChange,count);
       return {id:counter.id,name:clean(counter.name,60),count,...(instruction&&{instruction}),
+        ...(lastCountChange&&{lastCountChange}),
         ...(whole(counter.goal)?{goal:whole(counter.goal)}:{}),...(validStamp(counter.yarnResetAt)?{yarnResetAt:counter.yarnResetAt}:{})};
     }):[];
   const instruction=rowInstruction(item.rowInstruction,rows);
+  const lastCountChange=cleanCountChange(item.lastCountChange,rows);
   const checkpoints=Array.isArray(item.checkpoints)?item.checkpoints.filter(point=>typeof point?.id==='string'&&Number.isFinite(point.at)&&clean(point.note,1000))
     .map(point=>({id:point.id,at:point.at,note:clean(point.note,1000),rows:whole(point.rows),
       ...(typeof point.counterId==='string'&&point.counterId?{counterId:point.counterId}:{}),
@@ -74,6 +115,7 @@ function cleanProject(item){
   const yarnIds=Array.isArray(item.yarnIds)?[...new Set(item.yarnIds.filter(id=>typeof id==='string'))]:[];
   return {id:item.id,name:clean(item.name,100),status:Object.hasOwn(statuses,item.status)?item.status:'planned',
     rows,...(instruction&&{rowInstruction:instruction}),goal:whole(item.goal),hook:clean(item.hook,40),pattern:patternUrl(clean(item.pattern,1000)),
+    ...(lastCountChange&&{lastCountChange}),
     ...(counters.some(counter=>counter.id===item.yarnForecastCounterId)?{yarnForecastCounterId:item.yarnForecastCounterId}:{}),
     ...(validStamp(item.yarnResetAt)?{yarnResetAt:item.yarnResetAt}:{}),
     notes:clean(item.notes,3000),counters,checkpoints,patternChanges,yarnIds,
@@ -237,14 +279,29 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     data=next;
     return true;
   }
-  function changeCounter(source,projectId,counterId,step){
-    const next=structuredClone(source),project=next.projects.find(item=>item.id===projectId);
+  function editCounterCount(projectId,counterId,apply){
+    const next=loadCrochet(storage),project=next.projects.find(item=>item.id===projectId);
     const counter=project?.counters.find(item=>item.id===counterId);
     if(!project||(counterId!=null&&!counter))return {error:'This counter is no longer available.'};
-    const count=(counter?counter.count:project.rows)+step;
-    if(!Number.isInteger(count)||count<0||count>100000)return {error:'The resulting row count must be between 0 and 100,000.'};
-    if(counter)counter.count=count;else project.rows=count;
-    return commit(next)?{project,counter,count}:{error:'Could not save the counter on this device.'};
+    const error=apply(project,counter);
+    if(error)return {error};
+    return commit(next)?{project,counter,count:counterCount(project,counter)}:{error:'Could not save the counter on this device.'};
+  }
+  function changeCounter(projectId,counterId,step){
+    return editCounterCount(projectId,counterId,(project,counter)=>{
+      const count=counterCount(project,counter)+step;
+      if(!validCount(count))return 'The resulting row count must be between 0 and 100,000.';
+      setCrochetCount(project,counter,count);
+    });
+  }
+  function countChangeMarkup(change,name){
+    if(!change)return '';
+    return `<span>${change.undone?'Undo applied':'Last change'} <strong>${countDelta.format(change.to-change.from)}</strong>
+      <time datetime="${new Date(change.at).toISOString()}">${escape(countChangeDate.format(change.at))}</time></span>
+      ${change.undone?'':`<button type="button" class="crochet-link" data-counter-undo="${escape(change.id)}" aria-label="Undo last change to ${escape(name)}">Undo</button>`}`;
+  }
+  function countChangeRow(target,name){
+    return `<div class="crochet-counter-change" data-counter-change ${target.lastCountChange?'':'hidden'}>${countChangeMarkup(target.lastCountChange,name)}</div>`;
   }
   function instructionMarkup(instruction,count){
     if(!instruction)return '';
@@ -293,6 +350,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       <div class="crochet-card-heading"><div><span class="crochet-status" data-status="${project.status}">${statuses[project.status]}</span><h3>${escape(project.name)}</h3></div><button type="button" class="crochet-link" data-crochet-edit="projects" aria-label="Edit ${escape(project.name)}">Edit</button></div>
       <div class="crochet-project-meta">${[project.hook?`Hook ${escape(project.hook)}`:'',project.pattern?`<a href="${escape(project.pattern)}" target="_blank" rel="noopener noreferrer">Pattern ↗</a>`:'',used?`${number(used)} g used`:''].filter(Boolean).join('<span aria-hidden="true"> · </span>')||'Project details'}</div>
       <div class="crochet-counter"><div><span>Rows</span><output aria-label="Rows for ${escape(project.name)}">${number(project.rows)}${project.goal?` <small>/ ${number(project.goal)}</small>`:''}</output></div><div class="crochet-counter-buttons"><button type="button" data-row-step="-1" aria-label="Subtract a row from ${escape(project.name)}" ${project.rows?'':'disabled'}>−</button><button type="button" data-row-step="1" aria-label="Add a row to ${escape(project.name)}" ${project.rows>=100000?'disabled':''}>+</button></div><button type="button" class="crochet-link" data-counter-reset aria-label="Reset rows for ${escape(project.name)}" ${project.rows?'':'disabled'}>Reset</button></div>
+      ${countChangeRow(project,'Rows')}
       ${instructionMarkup(project.rowInstruction,project.rows)}
       ${checkpointMarkup(counterCheckpoint(project))}
       ${percent===null?'':`<progress aria-label="Row goal progress for ${escape(project.name)}" max="100" value="${percent}"></progress>`}
@@ -302,7 +360,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
         <button type="button" data-counter-step="1" aria-label="Increase ${escape(counter.name)}" ${counter.count>=100000?'disabled':''}>+</button></div>
         <button type="button" class="crochet-link" data-crochet-counter aria-label="Edit ${escape(counter.name)} counter">Edit</button>
         <button type="button" class="crochet-link" data-counter-reset aria-label="Reset ${escape(counter.name)} counter" ${counter.count?'':'disabled'}>Reset</button>
-        </div>${instructionMarkup(counter.instruction,counter.count)}${checkpointMarkup(counterCheckpoint(project,counter))}</div>`).join('')}</div>
+        </div>${countChangeRow(counter,counter.name)}${instructionMarkup(counter.instruction,counter.count)}${checkpointMarkup(counterCheckpoint(project,counter))}</div>`).join('')}</div>
       <div class="crochet-checkpoint-actions"><button type="button" class="crochet-link" data-crochet-counter>Add counter</button>
         <button type="button" class="crochet-link" data-crochet-checkpoint>${checkpoint?'Checkpoints':'Save checkpoint'}</button></div>
       ${checkpoint?.photos?.length?`<div class="crochet-resume"><details class="crochet-photo-details"><summary>Latest checkpoint photos (${checkpoint.photos.length})</summary>${checkpointGallery(checkpoint.photos)}</details></div>`:''}
@@ -462,7 +520,9 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     const counter=item?.counters?.find(record=>record.id===counterId);
     const point=item?.checkpoints?.find(record=>record.id===checkpointId);
     if(checkpointId&&!point)return;
-    editor={kind,id,counterId,checkpointId,usageProject,initialPhotos:point?.photos||[]};
+    const countTarget=kind==='counter'?counter:kind==='projects'?item:null;
+    editor={kind,id,counterId,checkpointId,usageProject,initialPhotos:point?.photos||[],
+      openedCount:kind==='counter'?counter?.count:item?.rows,openedChange:countTarget?.lastCountChange?.id};
     if(!dialog.open)anchor=trigger;
     const title=kind==='pattern-change'?'Pattern changes':kind==='counter'?(counter?'Edit counter':'Add counter'):kind==='checkpoint'?(point?'Checkpoint photos':'Checkpoints'):kind==='time'?'Log crochet time':kind==='use'?'Log yarn used':kind==='projects'?(item?'Edit project':'New project'):(item?'Edit yarn':'Add yarn');
     const linked=kind==='use'?data.projects.filter(project=>project.yarnIds.includes(id)):[];
@@ -486,7 +546,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     const count=counterId===undefined?project?.rows:counter?.count;
     if(!count)return;
     const name=counter?.name??'Rows';
-    editor={kind:'reset',id,counterId,count};
+    editor={kind:'reset',id,counterId,count,openedChange:(counter||project).lastCountChange?.id};
     anchor=button;
     dialog.innerHTML=`<form><header><h3 id="crochet-dialog-title">Reset counter?</h3></header><div class="crochet-dialog-fields">
       <p class="crochet-use-context"><strong>${escape(name)}</strong> will go from ${number(count)} to 0. Saved checkpoints will still show their recorded counts.</p>
@@ -496,18 +556,17 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     dialog.showModal();
   }
 
-  function resetCounter({id,counterId,count}){
+  function resetCounter({id,counterId,count,openedChange}){
     const next=loadCrochet(storage),project=next.projects.find(item=>item.id===id);
     const counter=project?.counters.find(item=>item.id===counterId);
     const current=counterId===undefined?project?.rows:counter?.count;
-    if(current!==count){
+    if(current!==count||(counter||project)?.lastCountChange?.id!==openedChange){
       const error=$('#crochet-form-error');
       error.textContent='This counter changed. Close this dialog to check the latest count.';
       error.hidden=false;
       return;
     }
-    if(counter)counter.count=0;else project.rows=0;
-    (counter||project).yarnResetAt=Date.now();
+    setCrochetCount(project,counter,0,{reset:true});
     if(!commit(next)){
       const error=$('#crochet-form-error');
       error.textContent='The reset could not be saved on this device.';
@@ -522,11 +581,13 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
   }
 
   function saveEditor(form,remove,photos=[],fields=new FormData(form)){
-    const {kind,id,counterId,checkpointId,usageProject,initialPhotos}=editor;
-    const next=kind==='use'?loadCrochet(storage):structuredClone(data);
+    const {kind,id,counterId,checkpointId,usageProject,initialPhotos,openedCount,openedChange}=editor;
+    const next=['use','counter','projects'].includes(kind)?loadCrochet(storage):structuredClone(data);
     const readInstruction=count=>rowInstruction({text:fields.get('instructionText'),row:fields.get('instructionRow')},count);
     const error=$('#crochet-form-error');
     const fail=message=>{error.hidden=false;error.textContent=message;};
+    const countConflict=(target,count,requested)=>requested!==openedCount&&
+      (count!==openedCount||target.lastCountChange?.id!==openedChange);
     if(kind==='counter'||kind==='checkpoint'||kind==='pattern-change'){
       const project=next.projects.find(item=>item.id===id);
       if(!project)return fail('This project was removed in another tab.');
@@ -557,10 +618,11 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
         else{
           const name=clean(fields.get('name'),60);
           if(!name)return fail('Enter a counter name.');
-          const count=whole(fields.get('count')),instruction=readInstruction(count);
-          const prior=project.counters[index],goal=whole(fields.get('counterGoal'));
-          const yarnResetAt=prior?.count&&!count?Date.now():prior?.yarnResetAt;
-          const counter={id:counterId||crypto.randomUUID(),name,count,...(instruction&&{instruction}),...(goal?{goal}:{}),...(yarnResetAt?{yarnResetAt}:{})};
+          const prior=project.counters[index],goal=whole(fields.get('counterGoal')),requested=whole(fields.get('count'));
+          if(prior&&countConflict(prior,prior.count,requested))return fail('The count changed in another window. Reopen the counter before changing it.');
+          const count=prior&&requested===openedCount?prior.count:requested;
+          const counter={...prior,id:counterId||crypto.randomUUID(),name,count:prior?.count??count,instruction:readInstruction(count),goal:goal||undefined};
+          if(prior)setCrochetCount(project,counter,count,{reset:count===0});
           if(index<0)project.counters.push(counter);else project.counters[index]=counter;
         }
       }
@@ -583,9 +645,12 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       const yarnIds=fields.getAll('yarnIds').filter(yarnId=>next.yarn.some(item=>item.id===yarnId));
       const index=next[kind].findIndex(record=>record.id===id);
       if (id&&index<0) return fail('This item was removed in another tab.');
-      if(kind==='projects'&&next.projects[index]?.rows&&!whole(values.rows))values.yarnResetAt=Date.now();
       const yarnNeeds=Object.fromEntries(yarnIds.map(id=>[id,Number(fields.get(`need:${id}`))]));
-      const item=kind==='projects'?cleanProject({...next.projects[index],...values,yarnIds,yarnNeeds,rowInstruction:readInstruction(whole(values.rows))}):cleanYarn(values);
+      const prior=next.projects[index],requested=whole(values.rows);
+      if(kind==='projects'&&prior&&countConflict(prior,prior.rows,requested))return fail('The row count changed in another window. Reopen the project before changing it.');
+      const rows=kind==='projects'&&prior&&requested===openedCount?prior.rows:requested;
+      const item=kind==='projects'?cleanProject({...prior,...values,rows:prior?.rows??rows,yarnIds,yarnNeeds,rowInstruction:readInstruction(rows)}):cleanYarn(values);
+      if(kind==='projects'&&prior)setCrochetCount(item,null,rows,{reset:rows===0});
       if (index<0) next[kind].unshift(item); else next[kind][index]=item;
     }
     if (!commit(next)) return fail(photos.length?'Could not save these photos. This browser may be low on storage. Try fewer photos or remove an older photo.':'Changes could not be saved on this device.');
@@ -611,6 +676,27 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
   dialog.addEventListener('change',event=>{
     if(editor?.kind==='use'&&event.target.name==='projectId')dialog.querySelector('[data-yarn-measurement]').innerHTML=measurementFields(event.target.value,editor.id);
   });
+  function refreshCounter(card,row,project,counter,activeButton){
+    const target=counter||project,count=counterCount(project,counter);
+    row.querySelector(':scope > .crochet-counter output').innerHTML=`${number(count)}${target.goal?` <small>/ ${number(target.goal)}</small>`:''}`;
+    const instruction=row.querySelector(':scope > .crochet-row-instruction [data-instruction-done]');
+    if(instruction)instruction.hidden=count<(counter?counter.instruction:project.rowInstruction).row;
+    if(!counter){
+      const progress=card.querySelector('progress');
+      if(progress)progress.value=Math.min(100,Math.floor(count/project.goal*100));
+    }
+    const step=counter?'data-counter-step':'data-row-step';
+    row.querySelector(`:scope > .crochet-counter [${step}="-1"]`).disabled=count===0;
+    row.querySelector(`:scope > .crochet-counter [${step}="1"]`).disabled=count>=100000;
+    row.querySelector(':scope > .crochet-counter [data-counter-reset]').disabled=count===0;
+    const change=row.querySelector(':scope > [data-counter-change]');
+    change.hidden=!target.lastCountChange;
+    change.innerHTML=countChangeMarkup(target.lastCountChange,counter?.name||'Rows');
+    if(activeButton.disabled||!activeButton.isConnected)
+      (row.querySelector(`:scope > .crochet-counter [${step}="1"]:not(:disabled)`)||
+        row.querySelector(`:scope > .crochet-counter [${step}="-1"]:not(:disabled)`))?.focus();
+    refreshProjectForecast(card,project);
+  }
   root.addEventListener('click',event=>{
     const button=event.target.closest('button');
     if (!button) return;
@@ -635,31 +721,15 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       error.hidden=false;error.textContent=editor.kind==='counter'?'Remove this counter? Saved checkpoints keep its recorded count.':
         editor.kind==='yarn'?'This also unlinks the yarn from its projects.':'This removes the project, its counters, checkpoints, and time log.';
     }
-    if(action.counterStep){
-      const row=button.closest('[data-counter-id]');
-      const {project,counter}=changeCounter(data,id,row.dataset.counterId,Number(action.counterStep));
-      if(!counter)return;
-      row.querySelector('output').innerHTML=`${number(counter.count)}${counter.goal?` <small>/ ${number(counter.goal)}</small>`:''}`;
-      if(counter.instruction)row.querySelector('[data-instruction-done]').hidden=counter.count<counter.instruction.row;
-      row.querySelector('[data-counter-step="-1"]').disabled=counter.count===0;
-      row.querySelector('[data-counter-step="1"]').disabled=counter.count>=100000;
-      row.querySelector('[data-counter-reset]').disabled=counter.count===0;
-      if(button.disabled)row.querySelector('[data-counter-step]:not(:disabled)')?.focus();
-      refreshProjectForecast(button.closest('[data-crochet-id]'),project);
-    }
-    if (action.rowStep) {
-      const {project}=changeCounter(data,id,null,Number(action.rowStep));
-      if (!project) return;
-      const card=button.closest('[data-crochet-id]');
-      card.querySelector('output').innerHTML=`${number(project.rows)}${project.goal?` <small>/ ${number(project.goal)}</small>`:''}`;
-      if(project.rowInstruction)card.querySelector(':scope > .crochet-row-instruction [data-instruction-done]').hidden=project.rows<project.rowInstruction.row;
-      const progress=card.querySelector('progress');
-      if (progress) progress.value=Math.min(100,Math.floor(project.rows/project.goal*100));
-      card.querySelector('[data-row-step="-1"]').disabled=project.rows===0;
-      card.querySelector('[data-row-step="1"]').disabled=project.rows>=100000;
-      card.querySelector('[data-counter-reset]').disabled=project.rows===0;
-      if (button.disabled) card.querySelector('[data-row-step]:not(:disabled)')?.focus();
-      refreshProjectForecast(card,project);
+    if(action.counterStep||action.rowStep||action.counterUndo){
+      const card=button.closest('[data-crochet-id]'),row=button.closest('[data-counter-id]')||card;
+      const counterId=row.dataset.counterId;
+      const result=action.counterUndo?editCounterCount(id,counterId,(project,counter)=>
+        undoCrochetCount(project,counter,action.counterUndo)?'':'This counter has a newer change. Review its current count.'):
+        changeCounter(id,counterId,Number(action.counterStep||action.rowStep));
+      if(result.error){notify(result.error);return;}
+      refreshCounter(card,row,result.project,result.counter,button);
+      if(action.counterUndo)notify(`Restored ${result.counter?.name||'Rows'} to ${number(result.count)}.`);
     }
   });
   content.addEventListener('input',event=>{
@@ -704,7 +774,8 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       const counter=project?.counters.find(item=>item.id===counterId);
       if(!project||(counterId!=null&&!counter))return {error:'This counter is no longer available.'};
       return {name:counter?.name??'Rows',project:project.name,count:counter?.count??project.rows,
-        instruction:counter?counter.instruction:project.rowInstruction,checkpoint:counterCheckpoint(project,counter)};
+        instruction:counter?counter.instruction:project.rowInstruction,checkpoint:counterCheckpoint(project,counter),
+        lastCountChange:(counter||project).lastCountChange};
     },
     checkpointCounter(projectId,counterId,note){
       const next=loadCrochet(storage),project=next.projects.find(item=>item.id===projectId);
@@ -717,7 +788,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
       return {name:counter?.name??'Rows',project:project.name,count:counter?.count??project.rows};
     },
     adjustCounter(projectId,counterId,step){
-      const result=changeCounter(loadCrochet(storage),projectId,counterId,step);
+      const result=changeCounter(projectId,counterId,step);
       if(result.error)return result;
       render();
       const {project,counter,count}=result;
