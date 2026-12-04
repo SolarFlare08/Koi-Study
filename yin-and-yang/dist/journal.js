@@ -200,10 +200,35 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
         <details><summary>Save as template</summary><label>Template name<input id="journal-template-name" maxlength="80"></label>
           <button type="button" data-journal-template="save">Save current text as template</button></details></div>`}</div>
       <label class="journal-writing"><span class="sr-only">Entry</span><textarea name="body" placeholder="What stayed with you today?" required></textarea></label>
-      <div><p id="journal-error" role="alert" hidden></p><footer><div class="journal-editor-status"><span id="journal-word-count"></span><span id="journal-draft-status" role="status"></span></div>${entryId?'<button type="button" data-journal-file>Turn selection into…</button><button type="button" data-margin>Margin notes</button>':''}<button type="submit" value="save">${entryId?'Save completed entry':'Mark complete'}</button><button type="submit" value="delete" formnovalidate ${item?'':'hidden'}>${item?.draft?'Discard draft':'Delete entry'}</button></footer></div></form>`;
-    const body=dialog.querySelector('[name="body"]');
+      <div><p id="journal-error" role="alert" hidden></p><footer>
+        <div class="journal-editor-status"><span id="journal-word-count"></span><span id="journal-draft-status" role="status"></span><span id="journal-copy-status" role="status"></span></div>
+        <button type="button" data-journal-copy>Copy passage</button>
+        ${entryId?'<button type="button" data-journal-file>Turn selection into…</button><button type="button" data-margin>Margin notes</button>':''}
+        <button type="submit" value="save">${entryId?'Save completed entry':'Mark complete'}</button>
+        <button type="submit" value="delete" formnovalidate ${item?'':'hidden'}>${item?.draft?'Discard draft':'Delete entry'}</button>
+      </footer></div></form>`;
+    const form=dialog.querySelector('form');
+    const {body}=form.elements;
     const status=dialog.querySelector('#journal-draft-status');
     body.value=item?.body??'';
+    const copyStatus=dialog.querySelector('#journal-copy-status');
+    form.querySelector('[data-journal-copy]').onclick=async()=>{
+      const passage=body.value.slice(body.selectionStart,body.selectionEnd);
+      if(!passage.trim()){
+        body.focus({preventScroll:true});
+        copyStatus.textContent='Highlight the text you want to copy.';
+        return;
+      }
+      const title=form.elements.title.value.trim()||'Untitled entry';
+      const day=form.elements.date.value||form.dataset.date;
+      try{
+        await navigator.clipboard.writeText(`${passage}\n\n— ${title} · ${journalDate(day)}`);
+        copyStatus.textContent='Passage copied with title and date.';
+      }catch{
+        copyStatus.textContent='Could not copy automatically. Your passage is still selected.';
+        body.focus({preventScroll:true});
+      }
+    };
     const readCursor=()=>({start:body.selectionStart,end:body.selectionEnd,direction:body.selectionDirection,scrollTop:body.scrollTop});
     let cursorTimer,statusTimer;
     const saveCursor=()=>{
@@ -229,8 +254,9 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       const count=body.value.match(/\S+/g)?.length||0;
       dialog.querySelector('#journal-word-count').textContent=`${count} ${count===1?'word':'words'}`;
     };
-    dialog.querySelector('form').addEventListener('input',event=>{
+    form.addEventListener('input',event=>{
       if(!event.target.name)return;
+      copyStatus.textContent='';
       if(event.target===body)updateWordCount();
       const form=event.currentTarget,data=new FormData(form);
       const record={id:draftId,draft:true,draftFor:entryId||'',title:data.get('title'),body:body.value,cursor:readCursor(),

@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.3.10',date:'2026-12-04',title:'Copy a journal passage with its date',changes:[
+    'Highlight text in a Journal entry or draft and choose Copy passage to include the entry title and date.'
+  ]},
   {version:'6.3.9',date:'2026-12-04',title:'Find the last change to a row counter',changes:[
     'See the date, time, and number of rows added or removed on each Stitchbook counter.',
     'Undo the latest count change with one click, including edits, resets, and Prompt adjustments.'
