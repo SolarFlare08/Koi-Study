@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.12',date:'2026-12-04',title:'Calendar Day Canvas',changes:[
+    'Day view gives scheduled hours more room, with a compact all-day strip, selectable short blocks, and shaded event buffers.',
+    'Select open time in Planned to see ready tasks that fit or create a new block at the selected time.'
+  ]},
   {version:'6.3.11',date:'2026-12-04',title:'Set a countdown end time',changes:[
     'Choose Finish at… in Garden’s countdown editor to preview the duration and start a timer that ends at the clock time you entered.'
   ]},

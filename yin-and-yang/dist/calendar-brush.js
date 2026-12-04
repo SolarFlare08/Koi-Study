@@ -65,7 +65,9 @@ export function installBrush({button,grid,scroller,sources,canPaint,getState,pla
     for(const slot of slots.values()){
       const column=grid.querySelector('.calendar-day[data-date="'+slot.date+'"]');if(!column)continue;
       const ghost=document.createElement('div');ghost.className='brush-ghost';ghost.textContent=timeLabel(slot.minute);
-      ghost.style.top=slot.minute/14.4+'%';ghost.style.height=Math.min(Number(length.value),1440-slot.minute)/14.4+'%';column.append(ghost);
+      ghost.style.setProperty('--start',slot.minute);
+      ghost.style.setProperty('--length',Math.min(Number(length.value),1440-slot.minute));
+      column.append(ghost);
     }
     panel.querySelector('[role=status]').textContent=slots.size?slots.size+' selected':'Click or drag over the timeline';
     panel.querySelector('[data-save]').disabled=panel.querySelector('[data-undo]').disabled=!slots.size;

@@ -112,7 +112,7 @@ export function resizedCalendarItem(state,source,{start,end}){
   },source,start,minutes);
 }
 
-export function installCalendarResize(grid,{canResize,getState,previewExtra,save,notify}){
+export function installCalendarResize(grid,{canResize,getState,previewExtra,save,notify,minuteAt}){
   let drag=null,suppressClick=false;
   const tip=document.createElement('div');tip.className='calendar-resize-tip';tip.setAttribute('role','status');
   function clear(){
@@ -136,10 +136,9 @@ export function installCalendarResize(grid,{canResize,getState,previewExtra,save
   grid.addEventListener('pointermove',event=>{
     if(event.pointerId!==drag?.pointer)return;
     const {column,source,edge}=drag;
-    const bounds=column.getBoundingClientRect();
     if(!drag.draft&&Math.abs(event.clientY-drag.y)<3)return;
     const offset=dateOffset(source.date,column.dataset.date)*1440;
-    drag.draft=resizePlacement(source,edge,column.dataset.date,(event.clientY-bounds.top)/bounds.height*1440);
+    drag.draft=resizePlacement(source,edge,column.dataset.date,minuteAt(event,column));
     const {start,end}=drag.draft;
     drag.block.style.setProperty('--start',Math.max(0,start-offset));
     drag.block.style.setProperty('--length',Math.max(1,Math.min(1440,end-offset)-Math.max(0,start-offset)));

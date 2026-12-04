@@ -37,6 +37,7 @@ import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromp
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
 import {installCalendarResize} from './calendar-resize.js';
+import {dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
 import {installBatchMove} from './calendar-batch.js';
 import {installBrush} from './calendar-brush.js';
 import {installOfficeHours,meetingItems,officeHoursQuestion,officeRetryOutcome,recordOfficeRetry} from './office-hours.js';
@@ -5710,6 +5711,7 @@ function panelContent(id){
   if(id==='event-editor')return calendarEventEditor();
   if(id==='calendar-list-editor')return calendarListEditor();
   if(id==='replan-today')return replanMarkup();
+  if(id==='day-canvas-gap')return dayCanvasGapMarkup();
   if(id==='schedule-opening')return scheduleOpeningMarkup();
   if(id==='plan-tomorrow')return planTomorrowMarkup();
   if(id==='plan-deadline')return deadlinePlannerMarkup();
@@ -5912,7 +5914,7 @@ function parkWorkspaceEditor(){
   const slot=workspace==='calendar'&&planner.calendarVisible()?calendarGrid.querySelector('.calendar-day'):null;
   workspaceDrafts.set(workspace,{id,panel,focus,anchor:lastAnchor,editorScroll,recapReturn,editingTaskId,taskDraft,eventDraft,
     taskEditorBaseline,taskEditorOriginal,reviewedTaskEdit,eventEditorBaseline,returnToCaptureInbox,
-    day:slot?leadingPlannerDay():undefined,minute:slot?.offsetHeight?Math.round(calendarScroll.scrollTop*1440/slot.offsetHeight):undefined});
+    day:slot?leadingPlannerDay():undefined,minute:slot?.offsetHeight?Math.round(timelineMinuteAt(calendarScroll.scrollTop,slot.offsetHeight)):undefined});
   closePanel(false,true);
   returnToCaptureInbox=false;
 }
@@ -6054,7 +6056,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
-  if(id==='schedule-opening')panel.classList.add('task-editor','event-editor');
+  if(id==='schedule-opening'||id==='day-canvas-gap')panel.classList.add('task-editor','event-editor');
   if(id==='progress')panel.classList.add('focus-today-panel');
   if(id==='day-recap')panel.classList.add('day-recap-panel');
   if(id==='garden-tools'){panel.classList.add('garden-tools-panel');filterGardenTools(panel);}
@@ -6318,7 +6320,7 @@ function commitCalendarCopies(changes){
     refreshTasks();return true;
 }
 installCalendarResize(calendarGrid,{canResize:()=>workspace==='calendar'&&!actualCalendar&&!$('.brush-active'),getState:()=>state,
-  previewExtra:timedCalendarRituals,notify:toast,save:(result,message)=>{
+  minuteAt:rawCalendarPointerMinute,previewExtra:timedCalendarRituals,notify:toast,save:(result,message)=>{
     if(commitCalendarCopies(result.changes))confirmChange(message,result.undo);
   }});
 function showBrushAction(stroke,redo,message){
@@ -6382,7 +6384,7 @@ function showPlannerCalendar(date,visibleDays,enteringTimeline){
     Number(calendarPanel.dataset.visibleDays)!==visibleDays;
   // Use minutes so the same time stays under the sticky date header in the new view.
   const previousHeight=switchingTimedView?calendarGrid.querySelector('.calendar-day')?.offsetHeight:0;
-  const visibleMinute=previousHeight?calendarScroll.scrollTop*1440/previousHeight:undefined;
+  const visibleMinute=previousHeight?timelineMinuteAt(calendarScroll.scrollTop,previousHeight):undefined;
   calendarGrid.style.setProperty('--planner-visible-days',visibleDays);
   calendarPanel.dataset.visibleDays=visibleDays;
   const period={1:'day',3:'three days',7:'week'}[visibleDays];
@@ -6506,6 +6508,16 @@ function monthRituals(date){
   return renderDailyRituals(key)+timedCalendarRituals(date).map(booking=>`<div class="calendar-month-ritual"><small>${timeLabel(booking.start)}</small>${renderDailyRituals(key,[booking.ritual],false)}</div>`).join('');
 }
 let timelineDates=[],timelineColumns=[],timelineHydrated=new Set(),buildTimelineDay,plannerScrollFrame=0;
+let timelineScales=[],canvasScale=null;
+function isDayCanvas(){
+  return workspace==='calendar'&&calendarPanel.dataset.visibleDays==='1';
+}
+function timelineMinuteAt(offset,height){
+  return canvasScale?canvasScale.minute(offset):offset*1440/height;
+}
+function timelineTop(minute){
+  return canvasScale?`${canvasScale.offset(minute)}px`:`${minute/14.4}%`;
+}
 function renderPlannerDays(now=new Date()){
   const today=dayKey(now),minute=now.getHours()*60+now.getMinutes();
   const tasks=planner.calendarTasks(),showCompleted=$('#planner-completed').checked,events=shownCalendarEvents();
@@ -6516,6 +6528,9 @@ function renderPlannerDays(now=new Date()){
     recurring:event.manual&&repeats(event)}));
   const sessions=actual?replaySessions(state.history,state.timer,+now):null;
   replayRenderKey=actual?actualReplayKey(now):'';
+  const canvas=isDayCanvas();
+  calendarGrid.toggleAttribute('data-day-canvas',canvas);
+  if(!canvas)canvasScale=null;
   buildTimelineDay=date=>{
     const key=dayKey(date),current=key===today;
     const from=+shiftDay(date,0)-180*60000,to=+shiftDay(date,1)+180*60000;
@@ -6529,15 +6544,17 @@ function renderPlannerDays(now=new Date()){
     const header=`${heading}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
       ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>`<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape(task.text)}">${escape(task.text)}</button>`).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
     const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>calendarBlockIsVisible(block,showCompleted,item=>progressForBlock(item).focusMs));
-    const blocks=actual?layoutBlocks(replayBlocks(sessions,date,$('#calendar-project').value)).map(actualBlockMarkup).join(''):
-      layoutBlocks([...planned,...timedCalendarRituals(date)]).map(block=>calendarBlockMarkup(block,date)).join('');
+    const layout=layoutBlocks(actual?replayBlocks(sessions,date,$('#calendar-project').value):[...planned,...timedCalendarRituals(date)]);
+    const blocks=layout.map(block=>actual?actualBlockMarkup(block):calendarBlockMarkup(block,date)).join('');
     const bufferedEvents=create?nearbyEvents.filter(event=>event.bufferBefore||event.bufferAfter):[];
-    const buffers=calendarBufferBands(bufferedEvents,date).map(({edge,start,end})=>
+    const bands=calendarBufferBands(bufferedEvents,date);
+    const buffers=bands.map(({edge,start,end})=>
       `<span class="calendar-buffer-band" data-buffer-edge="${edge}" style="--start:${start};--length:${end-start}" aria-hidden="true"></span>`).join('');
     const nowLine=current?`<div class="mini-now calendar-now" style="--now-minute:${minute}" title="Current time"></div>`:'';
-    return {header,blocks:buffers+blocks+nowLine};
+    const rules=canvas?Array.from({length:24},(_,hour)=>`<span class="day-canvas-rule" style="--start:${hour*60};--length:60" aria-hidden="true"></span>`).join(''):'';
+    return {header,blocks:rules+buffers+blocks+nowLine,scale:canvas?dayCanvasScale([...layout,...bands]):null};
   };
-  const hours=Array.from({length:24},(_,hour)=>`<div>${timeLabel(hour*60)}</div>`).join('');
+  const hours=Array.from({length:24},(_,hour)=>`<div${canvas?` style="--start:${hour*60};--length:60"`:''}>${timeLabel(hour*60)}</div>`).join('');
   const headers=plannerDays.map(date=>{
     const key=dayKey(date),current=key===today;
     return `<div class="calendar-date${current?' calendar-today':''}" data-date="${key}" aria-hidden="true"${current?' aria-current="date"':''}></div>`;
@@ -6547,10 +6564,11 @@ function renderPlannerDays(now=new Date()){
     return `<div class="calendar-day${key===today?' calendar-day-current':''}" data-date="${key}" aria-hidden="true" aria-label="${date.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})}"></div>`;
   }).join('');
   calendarGrid.style.setProperty('--planner-date-count',plannerDays.length);
-  calendarGrid.innerHTML=`<div class="calendar-days"><div class="calendar-corner"></div>${headers}</div><div class="calendar-week"><div class="calendar-hours" aria-hidden="true">${hours}</div>${columns}</div>`;
+  calendarGrid.innerHTML=`<div class="calendar-days"><div class="calendar-corner">${canvas&&!actual?'<span>All day</span>':''}</div>${headers}</div><div class="calendar-week"><div class="calendar-hours" aria-hidden="true">${hours}</div>${columns}</div>`;
   timelineDates=[...calendarGrid.querySelectorAll('.calendar-date')];
   timelineColumns=[...calendarGrid.querySelectorAll('.calendar-day')];
   timelineHydrated=new Set();
+  timelineScales=[];
   plannerVisibleRange='';
 }
 
@@ -6568,6 +6586,7 @@ function fillTimelineViewport(first,last){
     const column=timelineColumns[index],heading=timelineDates[index];
     if(!timelineHydrated.has(index)){
       const markup=buildTimelineDay(plannerDays[index]);
+      timelineScales[index]=markup.scale;
       column.innerHTML=markup.blocks;heading.innerHTML=markup.header;timelineHydrated.add(index);
     }
     const visible=index>=first&&index<=last;
@@ -6576,6 +6595,15 @@ function fillTimelineViewport(first,last){
       cell.toggleAttribute('data-last-visible',index===last);
       for(const button of cell.querySelectorAll('button'))button.tabIndex=visible?0:-1;
     }
+  }
+  const scale=timelineScales[first];
+  if(scale&&(canvasScale?.start!==scale.start||canvasScale?.span!==scale.span)){
+    const minute=canvasScale?canvasScale.minute(calendarScroll.scrollTop):0;
+    canvasScale=scale;
+    for(const key of ['start','span','base','extra']){
+      calendarGrid.style.setProperty(`--canvas-${key}`,scale[key]+(['base','extra'].includes(key)?'px':''));
+    }
+    calendarScroll.scrollTop=canvasScale.offset(minute);
   }
   renderCalendarCursor();
 }
@@ -6647,7 +6675,7 @@ function scrollCalendarTo(date=new Date(),minute){
   positionPlanner(index);
   if(minute!==undefined){
     const day=calendarGrid.querySelector('.calendar-day');
-    calendarScroll.scrollTop=day.offsetHeight*minute/1440;
+    calendarScroll.scrollTop=canvasScale?canvasScale.offset(minute):day.offsetHeight*minute/1440;
   }
 }
 
@@ -6788,7 +6816,8 @@ function renderCalendarCursor(){
   const column=canUseCalendarCursor()&&calendarKeyboardSlot&&calendarGrid.querySelector(`.calendar-day[data-date="${calendarKeyboardSlot.day}"]`);
   if(!column){calendarCursor.remove();return;}
   const {minute}=calendarKeyboardSlot;
-  calendarCursor.style.top=`${minute/14.4}%`;
+  calendarCursor.style.setProperty('--start',minute);
+  calendarCursor.style.top=timelineTop(minute);
   calendarCursor.textContent=`+ ${timeLabel(minute)}`;
   if(calendarCursor.parentElement!==column)column.append(calendarCursor);
 }
@@ -6806,7 +6835,7 @@ function syncCalendarCursor(){
   const day=dayKey(leadingPlannerDay()),column=calendarGrid.querySelector(`.calendar-day[data-date="${day}"]`);
   if(!column)return;
   const bounds=column.getBoundingClientRect();
-  calendarKeyboardSlot={day,minute:calendarSlotMinute(viewport.top-bounds.top,bounds.height)};
+  calendarKeyboardSlot={day,minute:calendarPointerMinute({clientY:viewport.top},column)};
   renderCalendarCursor();
 }
 function selectCalendarSlot(slot){
@@ -6830,17 +6859,21 @@ calendarScroll.addEventListener('focus',()=>{
   syncCalendarCursor();
   if(calendarKeyboardSlot)selectCalendarSlot(calendarKeyboardSlot);
 });
-function calendarPointerMinute(event,column){
+function rawCalendarPointerMinute(event,column){
   const bounds=column.getBoundingClientRect();
-  return calendarSlotMinute(event.clientY-bounds.top,bounds.height);
+  return timelineMinuteAt(event.clientY-bounds.top,bounds.height);
+}
+function calendarPointerMinute(event,column){
+  return calendarSlotMinute(rawCalendarPointerMinute(event,column),1440);
 }
 calendarScroll.addEventListener('pointermove',event=>{
   const column=workspace==='calendar'&&!actualCalendar&&!activePanel&&event.pointerType==='mouse'&&
     !event.target.closest('button')&&event.target.closest('.calendar-day');
   if(!column){calendarSlotPreview.remove();return;}
   const minute=calendarPointerMinute(event,column);
-  calendarSlotPreview.style.top=`${minute/14.4}%`;
-  calendarSlotPreview.textContent=`+ ${timeLabel(minute)}`;
+  calendarSlotPreview.style.setProperty('--start',minute);
+  calendarSlotPreview.style.top=timelineTop(minute);
+  calendarSlotPreview.textContent=`${isDayCanvas()?'Find a fit ·': '+'} ${timeLabel(minute)}`;
   if(calendarSlotPreview.parentElement!==column)column.append(calendarSlotPreview);
 });
 calendarScroll.addEventListener('pointerleave',()=>calendarSlotPreview.remove());
@@ -6859,7 +6892,10 @@ calendarScroll.addEventListener('keydown',event=>{
     if(!calendarKeyboardSlot)return;
     const {day,minute}=calendarKeyboardSlot;
     if(key==='Enter'){
-      if(!event.repeat)openCalendarEvent(calendarScroll,{date:day,time:timeValue(minute),keyboardSlot:calendarKeyboardSlot});
+      if(!event.repeat){
+        if(isDayCanvas()&&event.shiftKey)openDayCanvasGap(day,minute);
+        else openCalendarEvent(calendarScroll,{date:day,time:timeValue(minute),keyboardSlot:calendarKeyboardSlot});
+      }
     }else if(key==='ArrowUp'||key==='ArrowDown'){
       selectCalendarSlot({day,minute:Math.max(0,Math.min(1425,minute+(key==='ArrowDown'?15:-15)))});
     }else{
@@ -7450,7 +7486,8 @@ for(const surface of [taskSidebar,calendarPanel]){
     event.dataTransfer.setData(calendarDragType,JSON.stringify({task:card.dataset.task,move:card.classList.contains('calendar-block'),block:card.dataset.block||null,occurrence:card.dataset.occurrence}));
     event.dataTransfer.effectAllowed='move';
     const day=card.closest('.calendar-day');
-    dragOffset=day?(event.clientY-card.getBoundingClientRect().top)*Number(day.dataset.span||1440)/day.offsetHeight:0;
+    dragOffset=day?day.dataset.span?(event.clientY-card.getBoundingClientRect().top)*Number(day.dataset.span)/day.offsetHeight:
+      rawCalendarPointerMinute(event,day)-Number(card.style.getPropertyValue('--start')):0;
     card.classList.add('task-dragging');
   });
 }
@@ -7462,7 +7499,7 @@ function clearDropTarget(){
 function dropMinute(event,column){
   const bounds=column.getBoundingClientRect();
   const span=Number(column.dataset.span||1440);
-  const offset=(event.clientY-bounds.top)/bounds.height*span-dragOffset;
+  const offset=(column.dataset.span?(event.clientY-bounds.top)/bounds.height*span:rawCalendarPointerMinute(event,column))-dragOffset;
   return Math.min(span-15,Math.max(0,Math.floor(offset/15)*15));
 }
 
@@ -7617,6 +7654,46 @@ function calendarDraft(){
 }
 
 function schedulingCutoff(){return timeMinutes(state.replanCutoff)||24*60;}
+let selectedCanvasGap;
+function openDayCanvasGap(day,minute){
+  selectedCanvasGap={day,minute};
+  openPanel('day-canvas-gap',calendarScroll);
+}
+function canvasGapOptions({day,minute}){
+  const date=new Date(day+'T00:00:00'),now=new Date();
+  const past=day<dayKey(now)||day===dayKey(now)&&minute<now.getHours()*60+now.getMinutes();
+  const available=past?[]:agendaGaps(gardenTasks(),state.calendarEvents,state.availability,date,schedulingCutoff(),state.planningCooldown,minute);
+  const gap=dayCanvasGap(available,timedCalendarRituals(date),minute);
+  if(!gap)return {gap,past,fits:[]};
+  const minutes=gap.end-gap.start;
+  const queue=gardenFocusQueue(date,planner.calendarTasks());
+  const fits=tasksWithinTime(queue,minutes).map(task=>({task,...taskTimeFit(task,minutes)}));
+  return {gap,past,fits};
+}
+function dayCanvasGapMarkup(){
+  const {day,minute}=selectedCanvasGap;
+  const {gap,past,fits}=canvasGapOptions(selectedCanvasGap);
+  return `${header('DAY CANVAS',gap?`${minutesLabel(gap.end-gap.start)} open`:'Selected time')}
+    <p class="day-canvas-gap-range"><time>${shortScheduleDate(day)} · ${timeLabel(minute)}${gap?`–${timeLabel(gap.end)}`:''}</time></p>
+    ${fits.length?`<h3>Tasks that fit</h3><ul class="day-canvas-fit-list">${fits.map(({task,minutes,partial})=>
+      `<li><button type="button" data-canvas-fit="${escape(task.id)}"><strong>${escape(task.text)}</strong>
+      <span>${minutesLabel(minutes)}${partial?' · Useful first step':''} · Schedule</span></button></li>`).join('')}</ul>`:
+      `<p>${past?'This time has passed.':gap?'No ready tasks fit this opening.':'This time is outside your planning hours or reserved by a commitment, buffer, or availability rule.'}</p>`}
+    <div class="panel-actions"><button type="button" class="panel-primary" data-canvas-create="event">New event</button>
+    <button type="button" class="text-button" data-canvas-create="task">New task</button></div>`;
+}
+function useDayCanvasGap(button){
+  const {day,minute}=selectedCanvasGap;
+  const {gap,fits}=canvasGapOptions(selectedCanvasGap);
+  const defaults={date:day,time:timeValue(minute)};
+  if(button.dataset.canvasCreate){
+    openCalendarEvent(calendarScroll,{...defaults,type:button.dataset.canvasCreate,minutes:gap?Math.min(60,gap.end-minute):60});
+    return;
+  }
+  const fit=fits.find(({task})=>task.id===button.dataset.canvasFit);
+  if(fit)openBlockEditor(fit.task.id,calendarScroll,null,{...defaults,minutes:fit.minutes});
+  else refreshPanel();
+}
 function minutesLabel(minutes){
   const hours=Math.floor(minutes/60),rest=minutes%60;
   if(!hours)return `${rest} min`;
@@ -9027,7 +9104,7 @@ function calendarEventEditor(){
   const type=source||draft.type==='task'?'task':'event';
   const activeProject=$('#calendar-project').value,projectId=source?.projectId??activeProject;
   const start=event?.start!==undefined?new Date(event.start):new Date(`${event?.day||source?.date||draft.date}T${source?.time||draft.time||'09:00'}:00`);
-  const end=event?.end!==undefined?new Date(event.end):new Date(+start+(source?.estimate||60)*60000);
+  const end=event?.end!==undefined?new Date(event.end):new Date(+start+(source?.estimate||draft.minutes||60)*60000);
   const title=event?.title??source?.text??'';
   const allDay=event?Boolean(event.day):source?!source.time:Boolean(draft.allDay);
   const endDay=event?.day?dayKey(shiftDay(new Date(event.endDay+'T00:00:00'),-1)):allDay?dayKey(start):dayKey(end);
@@ -9423,9 +9500,11 @@ calendarPanel.addEventListener('click',event=>{
     }
     const column=!button&&event.target.closest('#calendar-scroll .calendar-day[data-date]');
     if(column){
-      const time=timeValue(calendarPointerMinute(event,column));
+      const minute=calendarPointerMinute(event,column),day=column.dataset.date;
       calendarSlotPreview.remove();
-      openCalendarEvent(calendarScroll,{date:column.dataset.date,time});return;
+      if(isDayCanvas())openDayCanvasGap(day,minute);
+      else openCalendarEvent(calendarScroll,{date:day,time:timeValue(minute)});
+      return;
     }
   }
   const trayTask=event.target.closest('.calendar-tray-task');
@@ -9832,6 +9911,7 @@ root.addEventListener('click',e=>{
   const btn=e.target.closest('button');if(!btn)return;
   if(handleTaskCaptureClick(btn))return;
   if(btn.dataset.openingChoice&&activePanel==='schedule-opening'){applyOpeningChoice(btn.dataset.openingChoice);return;}
+  if(activePanel==='day-canvas-gap'&&(btn.dataset.canvasFit||btn.dataset.canvasCreate)){useDayCanvasGap(btn);return;}
   if(btn.hasAttribute('data-cancel-calendar-date')&&lastAnchor?.dataset.calendarEvent){
     skipCalendarDate(null,lastAnchor);return;
   }

@@ -27,6 +27,10 @@ export const helpTopics = [
     'Garden subtracts focus time already logged today. Its suggestion makes room for protected work, prep time, and any timer breaks. It prioritizes near deadlines and can suggest a useful first step if the task has a minimum useful time.',
     'Choose Review to open Workload. Protected includes upcoming work already booked today, the current session, and tasks due through the next two days or overdue, including their unfinished prerequisites. Can defer shows estimated, ready work that doesn’t fit after that. Select any task to open it for review.'
   ],tip:'Change Normal daily capacity in Workload. The review suggests changes while keeping your existing schedule and deadlines in place.',related:['garden-home','workload','deadline-plan']},
+  {id:'calendar-day-canvas',group:'Calendar',title:'Use the Day Canvas',summary:'See a roomier schedule and find tasks that fit open time.',steps:[
+    'In Calendar, choose Day. The timeline gives scheduled hours extra space and keeps all-day items in the top strip. Select a short block to see its details. Shaded extensions show time reserved before or after an event.',
+    'In Planned, click a blank quarter-hour or use Shift+Enter on the keyboard cursor. The preview checks buffers, availability, and the planning cutoff. Pick a task to review its proposed block, or choose New event or New task to use the selected time.'
+  ],related:['calendar-timeline','calendar-keyboard','calendar']},
   {id:'calendar-timeline',group:'Calendar',title:'Read short blocks, overlaps, and buffers',summary:'Use the timeline labels and the legend below the grid.',steps:[
     'In Calendar’s Day, 3 days, or Week view, short blocks show the title on one line. The shortest blocks appear as narrow time marks. Hover or Tab to either one to see its full title and time.',
     'In Planned view, a corner mark means the block shares time with another visible block. Stripes along the day’s right edge indicate travel, setup, or recovery time saved under Planning buffers.',

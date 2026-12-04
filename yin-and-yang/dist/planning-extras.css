@@ -1249,6 +1249,65 @@ button.project-context-item:hover { color: var(--planner-accent); }
 #calendar-panel:not([data-visible-days="1"]) .calendar-day[data-last-visible] .calendar-block[data-timeline-label]::after {
   inset-inline: auto 0;
 }
+/* The shared Canvas scale maps the same wall-clock minute in every lane. */
+[data-day-canvas] { --canvas-start: 480; --canvas-span: 600; --canvas-base: .8px; --canvas-extra: .95px; }
+[data-day-canvas] :is(.calendar-day,.calendar-hours > div,.calendar-block,.calendar-buffer-band,.brush-ghost,.day-canvas-rule,.calendar-now,.calendar-slot-preview) {
+  --canvas-end: calc(var(--start) + var(--length));
+  --canvas-at: calc(var(--start) * var(--canvas-base) + clamp(0,var(--start) - var(--canvas-start),var(--canvas-span)) * var(--canvas-extra));
+  --canvas-height: calc(var(--length) * var(--canvas-base) +
+    (clamp(0,var(--canvas-end) - var(--canvas-start),var(--canvas-span)) - clamp(0,var(--start) - var(--canvas-start),var(--canvas-span))) * var(--canvas-extra));
+}
+#calendar-grid[data-day-canvas] .calendar-day {
+  --start: 0; --length: 1440;
+  height: var(--canvas-height); background-image: none;
+}
+[data-day-canvas] .calendar-hours > div {
+  height: var(--canvas-height); border: 0; padding: 6px 7px 0 0; font-size: 11px; color: var(--planner-muted);
+}
+[data-day-canvas] :is(.calendar-block,.calendar-buffer-band,.brush-ghost,.day-canvas-rule,.calendar-now) { top: var(--canvas-at); }
+[data-day-canvas] :is(.calendar-block,.calendar-buffer-band,.brush-ghost,.day-canvas-rule,.calendar-slot-preview) { height: var(--canvas-height); }
+[data-day-canvas] .calendar-now { --start: var(--now-minute); }
+[data-day-canvas] .calendar-slot-preview { --length: 15; }
+[data-day-canvas] .calendar-drop-target::after {
+  top: calc(var(--drop-minute) * var(--canvas-base) + clamp(0,var(--drop-minute) - var(--canvas-start),var(--canvas-span)) * var(--canvas-extra));
+}
+:not([data-day-canvas]) > .calendar-week .brush-ghost {
+  top: calc(var(--start) * var(--calendar-hour) / 60);
+  height: calc(var(--length) * var(--calendar-hour) / 60);
+}
+.day-canvas-rule {
+  position: absolute; inset-inline: 0; pointer-events: none;
+  border-top: 1px solid var(--planner-line);
+  background: linear-gradient(to bottom,transparent 50%,color-mix(in srgb,var(--planner-line) 55%,transparent) 50% calc(50% + 1px),transparent calc(50% + 1px));
+}
+[data-day-canvas] .calendar-corner { display: grid; align-items: end; padding: 0 6px 7px; font-size: 10px; color: var(--planner-muted); text-align: end; }
+#planner-calendar-view [data-day-canvas] .calendar-date {
+  flex-direction: row; align-items: center; flex-wrap: wrap; justify-content: flex-start;
+  gap: 4px 10px; min-width: 0; min-height: 39px; padding: 4px 8px;
+}
+[data-day-canvas] .calendar-date .calendar-day-heading { flex: none; width: auto; margin: 0; padding: 3px 5px; }
+[data-day-canvas] .calendar-all-day {
+  display: flex; align-items: center; flex: 1 1 140px; min-width: 0; gap: 5px;
+  overflow: auto; max-height: 29px; padding-block: 2px;
+}
+[data-day-canvas] .calendar-all-day :is(.calendar-all-day-task,.calendar-all-day-new) {
+  flex: none; max-width: min(220px,44vw); padding: 3px 8px; border-radius: 5px;
+}
+[data-day-canvas] .calendar-block { border-radius: 7px; padding-inline: 8px; }
+[data-day-canvas] .calendar-block[data-timeline-density="full"] > strong { font-size: 12px; }
+[data-day-canvas] .calendar-block[data-timeline-density="compact"] > strong { font-size: 11px; }
+[data-day-canvas] .calendar-buffer-band {
+  inset-inline: 2px; border-inline-start: 2px solid color-mix(in srgb,currentColor 52%,transparent);
+  background: color-mix(in srgb,currentColor 17%,transparent); border-radius: 5px;
+}
+.day-canvas-gap-range { font-variant-numeric: tabular-nums; color: var(--surface-muted); }
+.day-canvas-fit-list { display: grid; gap: 5px; padding: 0; list-style: none; }
+.day-canvas-fit-list button {
+  display: grid; width: 100%; gap: 2px; padding: 8px 10px; text-align: left;
+  border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-field);
+}
+.day-canvas-fit-list button:hover { background: var(--surface-raised); }
+.day-canvas-fit-list button span { color: var(--surface-muted); font-size: 11px; }
 #app[data-workspace="calendar"] #calendar-panel :is(#calendar-scroll,#calendar-layout-controls,.calendar-nav) { background: var(--calendar-grid-paper); }
 #app[data-workspace="calendar"] #calendar-panel :is(.calendar-today,.calendar-day-current,.planner-month-cell.other-month) { background-color: var(--calendar-current); }
 #app[data-workspace="calendar"] #calendar-panel :is([data-calendar-layout],[data-calendar-activity],.calendar-day-heading):hover,

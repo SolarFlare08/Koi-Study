@@ -7,8 +7,29 @@ import {ritualComplete} from '../dist/daily-rituals.js';
 import {calendarTaskBlock,calendarBlockDurationChange,calendarEntryOnDay,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
+import {dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('Day Canvas expands scheduled hours and round-trips times through every section',()=>{
+  const scale=dayCanvasScale([{start:600,end:675},{start:840,end:870}]);
+  assert.equal(scale.start,540);
+  assert.equal(scale.start+scale.span,900);
+  assert.ok(scale.offset(660)-scale.offset(600)>scale.offset(60)-scale.offset(0));
+  for(let minute=0;minute<=1440;minute+=5){
+    assert.ok(Math.abs(scale.minute(scale.offset(minute))-minute)<1e-8);
+  }
+  assert.equal(dayCanvasScale([{start:1435,end:1440}]).start,1380);
+});
+
+test('Day Canvas only suggests work in the selected gap and stops at timed rituals',()=>{
+  const ranges=[{start:550,end:650},{start:720,end:900}];
+  const rituals=[{start:590,end:610}];
+  assert.deepEqual(dayCanvasGap(ranges,rituals,570),{start:570,end:590});
+  assert.equal(dayCanvasGap(ranges,rituals,590),null);
+  assert.equal(dayCanvasGap(ranges,rituals,650),null);
+  assert.deepEqual(dayCanvasGap(ranges,rituals,750),{start:750,end:900});
+});
 
 test('next day with work jumps over empty dates to distant bookings and keeps the start time',()=>{
   const distant={id:'event',start:+new Date('2030-02-03T14:00:00'),end:+new Date('2030-02-03T15:00:00')};
