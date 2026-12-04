@@ -11,6 +11,7 @@ import {CROCHET_KEY,loadCrochet,logCrochetTime} from '../dist/crochet.js';
 import {JOURNAL_KEY,loadJournal} from '../dist/journal.js';
 import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readingForecast,readingShelf,saveLibraryBook} from '../dist/reading-shelf.js';
 import {loadReadingPlan,readingDay,readingWeekPlan,updatePageBookmark} from '../dist/reading-progress.js';
+import {readingIndexKey,readingRoomLayout,updateReadingRoom} from '../dist/reading-rooms.js';
 import {youtubeContent,youtubeLinks} from '../dist/youtube-embed.js';
 import {dayKey,STORAGE_KEY,freshState,loadState,taskPriority} from '../dist/state.js';
 import {matchCommands} from '../dist/command-palette.js';
@@ -1168,4 +1169,39 @@ test('shelf arrangement and archive survive reload, and deletion clears derived 
   apply(manageShelfBook(state,first,'delete'));
   assert.deepEqual(state.dailyRituals['2026-11-16'].annotate,{done:true});
   assert.ok(readingShelf(state.dailyRituals,state.readingNotes,state.finishedBooks,state.libraryBooks).every(book=>book.id!==first));
+});
+
+test('Reading rooms preserve separate positions and decoration through renames and backups',()=>{
+  const storage=memoryStorage(),state=freshState();
+  const first=saveLibraryBook(state,'',{title:'Élan'});
+  Object.assign(state,first.changes);
+  state.readingCollections=[{id:'course',name:'Seminar',kind:'course',books:[first.bookId]},
+    {id:'theme',name:'Rereads',kind:'theme',books:[first.bookId]}];
+  const second=saveLibraryBook(state,'',{title:'1984'},'course');
+  Object.assign(state,second.changes);
+  const shelf=()=>readingShelf(state.dailyRituals,state.readingNotes,state.finishedBooks,state.libraryBooks);
+  const edit=(id,action,target)=>{
+    const result=updateReadingRoom(state.readingCollections[0],shelf(),id,action,target);
+    assert.ok(result.collection,result.error);
+    state.readingCollections[0]=result.collection;
+  };
+  edit(first.bookId,'place',17);
+  edit('', 'finish','walnut');
+  edit(undefined,'save-bookend',{position:18,kind:'cat',facing:'right'});
+  assert.ok(updateReadingRoom(state.readingCollections[0],shelf(),first.bookId,'place',18).error);
+  assert.equal(readingRoomLayout(state.readingCollections[1],shelf()).slots.get(0).id,first.bookId);
+  assert.equal(state.libraryBooks[0].shelfOrder,undefined);
+  const renamed=saveLibraryBook(state,first.bookId,{title:'Élan revised'});
+  Object.assign(state,renamed.changes);
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  const restored=memoryStorage();
+  applyBackupRestore(restored,planBackupRestore(restored,freshState(),backup,new Set(['reading'])));
+  const loaded=loadState(restored);
+  assert.deepEqual(loaded.readingCollections,state.readingCollections);
+  const room=readingRoomLayout(loaded.readingCollections[0],shelf());
+  assert.equal(room.slots.get(17).id,renamed.bookId);
+  assert.equal(room.slots.get(18).bookend.kind,'cat');
+  assert.equal(room.room.finish,'walnut');
+  assert.equal(readingIndexKey('Élan revised'),'E');
+  assert.equal(readingIndexKey('1984'),'#');
 });

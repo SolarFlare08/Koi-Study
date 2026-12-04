@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.14',date:'2026-12-04',title:'Reading Library rooms',changes:[
+    'Give each collection its own shelves, book placement, finishes, and bookends. Room layouts are included in Reading backups.',
+    'Browse by title with the A–Z index, or pull out a spine to see the cover, bookmark, and next reading goal.'
+  ]},
   {version:'6.3.13',date:'2026-12-04',title:'Garden Deskscape',changes:[
     'Open Deskscape below your current task to keep its reference, checklist, and last handoff beside the timer.',
     'Check off subtasks in the drawer, see their progress, and collapse it to a one-line control when you want the lake back.'

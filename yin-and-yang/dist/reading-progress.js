@@ -1,3 +1,5 @@
+import {loadReadingRoom} from './reading-rooms.js';
+
 const pad=value=>String(value).padStart(2,'0');
 export function readingDay(now=new Date(),offset=0){
   const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()+offset);
@@ -84,7 +86,8 @@ export function loadReadingCollections(value){
     if(typeof item?.id!=='string'||!item.id||seen.has(item.id)||typeof item.name!=='string'||!item.name.trim()||!Object.hasOwn(collectionKinds,item.kind))return [];
     seen.add(item.id);
     const books=Array.isArray(item.books)?[...new Set(item.books.filter(id=>typeof id==='string'&&id))]:[];
-    return [{id:item.id,name:item.name.trim().slice(0,80),kind:item.kind,books}];
+    const room=loadReadingRoom(item.room,books);
+    return [{id:item.id,name:item.name.trim().slice(0,80),kind:item.kind,books,...(room?{room}:{})}];
   });
 }
 
@@ -92,7 +95,12 @@ export function relinkReadingCollections(collections,from,to){
   return (collections||[]).map(collection=>{
     if(!collection.books.includes(from)||from===to)return collection;
     const books=collection.books.includes(to)?collection.books.filter(id=>id!==from):collection.books.map(id=>id===from?to:id);
-    return {...collection,books};
+    if(!collection.room)return {...collection,books};
+    const positions=collection.room.positions||[];
+    const keepTarget=positions.some(item=>item.id===to);
+    const room=loadReadingRoom({...collection.room,positions:positions.flatMap(item=>
+      item.id!==from?[item]:keepTarget?[]:[{...item,id:to}])},books);
+    return {...collection,books,room};
   });
 }
 

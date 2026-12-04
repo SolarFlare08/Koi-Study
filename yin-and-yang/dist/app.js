@@ -671,7 +671,7 @@ const reading=installReadingShelf({root:$('#reading-workspace'),getRituals:()=>s
     return false;
   },openCalendar:()=>calendarToggle.click(),linkedNotes:id=>linkedStickyNotes('book',id),
   getShelfRows:()=>state.readingShelfRows,getBookends:()=>state.readingBookends,
-  getLibrary:()=>state.libraryBooks,saveLibrary:(id,values)=>saveReadingChanges(saveLibraryBook(state,id,values)),
+  getLibrary:()=>state.libraryBooks,saveLibrary:(id,values,room)=>saveReadingChanges(saveLibraryBook(state,id,values,room)),
   manageBook:(id,action,target)=>saveReadingChanges(manageShelfBook(state,id,action,target)),
   getFinished:()=>state.finishedBooks,bookReward:id=>gardenReward(state.gardenGrowth,'book',id),
   getCollections:()=>state.readingCollections,saveCollections:collections=>{

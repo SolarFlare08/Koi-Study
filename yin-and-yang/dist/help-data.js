@@ -1004,7 +1004,7 @@ export const helpTopics = [
     id:'reading-shelf', group:'Reading & journal', title:'Build your Reading library',
     summary:'Add books directly to your bookshelf and open their reviews and annotation history.',
     steps:['Open Reading and click Add book. Enter a title, optional author and page count, and choose Want to read or Reading.',
-      'Hover over a spine or focus it with Tab to preview its cover. Select the spine to open its details. Every rated spine has a badge. A ringed planet marks 6/5, a crystal marks 5–5.9/5, and gold, silver, bronze, and poop mark the lower ratings.',
+      'Hover over a spine or focus it with Tab to pull out its cover and see your bookmark and next goal. Select the spine to open its details. Every rated spine has a badge. A ringed planet marks 6/5, a crystal marks 5–5.9/5, and gold, silver, bronze, and poop mark the lower ratings.',
       'Choose Shelf order to use multiple shelves. Books in adjacent slots sit flush. Spine thickness follows the page count and uses 350 pages for sizing when the count is missing. Leave an empty slot when you want a gap. Drag a spine into any slot, or open Place on shelf in book details to choose a shelf and slot on touch screens. Dragging onto another book swaps their positions. Add shelf makes another row.',
       'In Shelf order, choose Add bookend and select a design and an empty slot. Click a placed bookend to move, mirror, or remove it.',
       'Open a book and choose Archive book to move it to Archived. Restore to shelf brings it back. Delete book asks you to confirm before removing the book, its reading records, and its Garden lantern.',
@@ -1018,12 +1018,13 @@ export const helpTopics = [
     action:'reading', actionLabel:'Open Reading', related:['reading-week-plan','reading-collections','chapter-reviews','reading-discussion','finished-books','reading-goal','search']
   },
   {
-    id:'reading-collections', group:'Reading & journal', title:'Arrange books in collections',
-    summary:'Group and order books by series, course, or theme.',
-    steps:['Open Reading → `Collections`. Enter a name and type, then choose `Create collection`.',
-      'Choose a book from your shelf and select `Add book`. Use the up and down buttons to change the reading order.',
-      'Choose a book in the collection to open it. A book can belong to several collections.'],
-    action:'reading', actionLabel:'Open Reading', related:['reading-shelf','finished-books']
+    id:'reading-collections', group:'Reading & journal', title:'Arrange and decorate Reading Library rooms',
+    summary:'Give each series, course, or theme its own shelf and use the A–Z index to find a title.',
+    steps:['Open Reading → Collections. Enter a name and type, then choose Create collection. Use Library room to switch between the main shelf and a collection, or choose Open room from Collections.',
+      'Add an existing book from the collection editor. Add book while inside a room adds a new title to both that room and your library. A book can belong to several rooms. Use the arrows in Collections for series order.',
+      'In Shelf order, drag spines or use Place on shelf in book details. Use Shelf finish to change the wood or color and Add bookend to decorate an empty slot. Each room saves its own placement, added shelves, finish, and bookends.',
+      'Open A–Z index and pick a letter to browse titles in the current room and filter. Select a title to open it. In Shelf order, hover or Tab to a spine for the cover, bookmark, and next goal.'],
+    action:'reading', actionLabel:'Open Reading', related:['reading-shelf','finished-books','reading-week-plan']
   },
   {
     id:'chapter-reviews', group:'Reading & journal', title:'Schedule chapter reviews',
