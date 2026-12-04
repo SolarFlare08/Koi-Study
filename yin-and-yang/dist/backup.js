@@ -200,8 +200,8 @@ export function planBackupRestore(storage,current,incoming,sections){
     stateList(apply,'calendarOpenings','Calendar openings');
     stateList(apply,'calendarImports','Calendar import dates');
   });
-  section('notes','Notes','Sticky notes and captured thoughts.',apply=>{
-    stateList(apply,'stickyNotes','Sticky notes');stateList(apply,'captureArchive','Archived thoughts',item=>item.key);
+  section('notes','Notes','Sticky notes, board areas, and captured thoughts.',apply=>{
+    stateList(apply,'stickyNotes','Sticky notes');stateList(apply,'noteAreas','Board areas');stateList(apply,'captureArchive','Archived thoughts',item=>item.key);
     const byId=new Map([...current.stickyNotes,...incoming.state.stickyNotes].map(note=>[note.id,note]));
     const allNotes=[...byId.values()],pinned=stickyPinIds([...current.notePins,...incoming.state.notePins],allNotes);
     const additions=pinned.filter(id=>!current.notePins.includes(id));
@@ -273,7 +273,7 @@ const rehearsalSections={
   planner:{lists:['tasks','projects','taskTemplates','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles'],
     fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone']},
   calendar:{lists:['calendars','hiddenCalendars','calendarEvents','calendarDayTemplates','availability','calendarOpenings','calendarImports'],fields:['calendarTheme','ritualSchedules']},
-  notes:{lists:['stickyNotes','captureArchive','processedCaptures','notePins'],fields:['notes']},
+  notes:{lists:['stickyNotes','captureArchive','processedCaptures','notePins','noteAreas'],fields:['notes']},
   reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections'],fields:['readingShelfRows'],ritual:'annotate'},
   journal:{lists:['journalTemplates','weeklyReflections'],ritual:'journal'},
   stitchbook:{lists:[],ritual:'crochet'},

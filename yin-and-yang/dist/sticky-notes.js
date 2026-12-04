@@ -1,3 +1,5 @@
+import {installNotesBoard,notesBoardMarkup} from './notes-board.js';
+
 export const scratchNoteId='quick-notes';
 export const stickyPinLimit=3;
 const colors=['jade','sand','rose'];
@@ -174,9 +176,9 @@ const icons={
 };
 const control=(action,label)=>`<button type="button" data-note-action="${action}" title="${label}" aria-label="${label}" ${action==='move'||action==='resize'?'aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"':''}><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">${icons[action]}</svg></button>`;
 
-export function installStickyNotes({root,getNotes,getPins,savePins,getTasks,getRelated=()=>[],saveNotes,createTask,notify}){
+export function installStickyNotes({root,getNotes,getPins,savePins,getAreas,saveAreas,getTasks,getRelated=()=>[],saveNotes,createTask,notify}){
   root.innerHTML=`<header class="sticky-heading">
-    <div><span class="sticky-kicker">GARDEN DESK</span><h2 id="notes-heading">Notes</h2><p>Drag to arrange, resize, or stack your notes.</p></div>
+    <div><h2 id="notes-heading">Notes</h2></div>
     <div class="note-workspace-actions"><button type="button" id="notes-back-to-search" hidden>Back to search</button>
     <button type="button" id="open-capture-inbox" aria-haspopup="dialog">Note inbox</button>
     <button type="button" id="sticky-add"><span aria-hidden="true">+</span> New note</button></div>
@@ -186,7 +188,7 @@ export function installStickyNotes({root,getNotes,getPins,savePins,getTasks,getR
     <ol id="sticky-pins-list"></ol>
     <button type="button" id="sticky-pin-add" aria-haspopup="dialog">+ Pin a note</button>
   </section>
-  <div class="sticky-viewport" role="region" aria-label="Sticky note board" tabindex="0"><div class="sticky-board"></div></div>
+  ${notesBoardMarkup}
   <dialog id="sticky-pin-dialog" class="workspace-dialog" aria-labelledby="sticky-pin-title">
     <form><header><h2 id="sticky-pin-title">Pin a note</h2><button type="button" data-pin-close aria-label="Close pin picker">×</button></header>
       <label>Sticky note<select name="note" required></select></label>
@@ -203,6 +205,7 @@ export function installStickyNotes({root,getNotes,getPins,savePins,getTasks,getR
   </dialog>`;
   const board=root.querySelector('.sticky-board');
   const viewport=root.querySelector('.sticky-viewport');
+  const boardView=installNotesBoard({root,getAreas,saveAreas,getVisibleNotes:visibleNotes,notify});
   const add=root.querySelector('#sticky-add');
   const pinsList=root.querySelector('#sticky-pins-list'),pinAdd=root.querySelector('#sticky-pin-add');
   const pinDialog=root.querySelector('#sticky-pin-dialog');
@@ -279,11 +282,7 @@ export function installStickyNotes({root,getNotes,getPins,savePins,getTasks,getR
     return cards.get(id)?.element;
   }
   function sizeBoard(){
-    const notes=visibleNotes();
-    const width=notes.reduce((extent,note)=>Math.max(extent,note.x+note.width+20),0);
-    const height=notes.reduce((extent,note)=>Math.max(extent,note.y+note.height+20),0);
-    board.style.setProperty('--board-width',`${width}px`);
-    board.style.setProperty('--board-height',`${height}px`);
+    boardView.update();
   }
   const pinTitle=note=>note.title.trim()||note.body.trim().split(/\r?\n/,1)[0].slice(0,65)||'Untitled note';
   const pins=()=>stickyPinIds(getPins(),getNotes());
@@ -386,15 +385,18 @@ ${escape(note.body)}</textarea>
   }
   function newNote(body='',title=''){
     const notes=visibleNotes();
-    const available=viewport.clientWidth||root.parentElement.clientWidth-48;
+    const zoom=boardView.zoom();
+    const available=viewport.clientWidth?viewport.clientWidth/zoom:root.parentElement.clientWidth-48;
     const width=Math.min(252,Math.max(bounds.minWidth,available-36));
     const height=216;
     const columns=Math.max(1,Math.floor((available-16)/(width+18)));
-    let x=18,y=18;
+    const left=Math.min(bounds.maxOffset,Math.round(viewport.scrollLeft/zoom)+18);
+    const top=Math.min(bounds.maxOffset,Math.round(viewport.scrollTop/zoom)+18);
+    let x=left,y=top;
     // Find the first free spot so a new note doesn't cover the one you were reading.
     for(let index=0;index<=notes.length*4;index++){
-      x=18+index%columns*(width+18);
-      y=Math.min(bounds.maxOffset,18+Math.floor(index/columns)*(height+18));
+      x=Math.min(bounds.maxOffset,left+index%columns*(width+18));
+      y=Math.min(bounds.maxOffset,top+Math.floor(index/columns)*(height+18));
       if(!notes.some(note=>x<note.x+note.width+8&&x+width+8>note.x&&y<note.y+note.height+8&&y+height+8>note.y))break;
     }
     return {id:crypto.randomUUID(),title,body,taskId:'',editedAt:Date.now(),x,y,width,height,color:colors[notes.length%colors.length]};
@@ -584,13 +586,13 @@ ${escape(note.body)}</textarea>
     const note=getNotes().find(item=>item.id===card.dataset.stickyId);
     if(!note)return;
     handle.setPointerCapture(event.pointerId);
-    gesture={handle,card,note,action,pointerId:event.pointerId,x:event.clientX+viewport.scrollLeft,y:event.clientY+viewport.scrollTop,rect:note};
+    gesture={handle,card,note,action,pointerId:event.pointerId,x:event.clientX+viewport.scrollLeft,y:event.clientY+viewport.scrollTop,rect:note,zoom:boardView.zoom()};
     card.classList.add('sticky-adjusting');
   });
   board.addEventListener('pointermove',event=>{
     if(gesture?.pointerId!==event.pointerId)return;
-    const {note,action,x,y,card}=gesture;
-    gesture.rect=adjusted(note,action,event.clientX+viewport.scrollLeft-x,event.clientY+viewport.scrollTop-y);
+    const {note,action,x,y,card,zoom}=gesture;
+    gesture.rect=adjusted(note,action,(event.clientX+viewport.scrollLeft-x)/zoom,(event.clientY+viewport.scrollTop-y)/zoom);
     setRect(card,gesture.rect);
     if(action==='move'){
       gesture.over?.classList.remove('sticky-stack-target');

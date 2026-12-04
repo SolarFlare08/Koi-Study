@@ -24,6 +24,7 @@ import {comparisonPostcardPng,postcardPng,weeklyPostcardPng} from './garden-post
 import {crochetCountChangeLabel,crochetResumeDetails,installCrochet,loadCrochet} from './crochet.js';
 import {installJournal,loadJournal} from './journal.js';
 import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId,stickyPinIds} from './sticky-notes.js';
+import {loadNoteAreas} from './notes-board.js';
 import {currentPageBookmark,ratingTier,radiantRatingLabels} from './reading-progress.js';
 import {annotationContext,bookPageCount,chapterReviewQueue,clearLibraryPageGoal,editFinishedBook,finishedBook,installReadingShelf,manageShelfBook,mergeShelfBooks,readingPagePosition,readingShelf,saveLibraryBook} from './reading-shelf.js';
 import {installBackup,loadRestorePoints,restoreBackup} from './backup.js';
@@ -655,6 +656,7 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
   onChange:()=>{if(inSchedule())renderCalendar();}
 });
 const stickyBoard=installStickyNotes({root:$('#notes-workspace'),getNotes:()=>state.stickyNotes,getTasks:gardenTasks,getRelated:relatedNoteTargets,saveNotes:saveStickyNotes,
+  getAreas:()=>state.noteAreas,saveAreas:saveStickyAreas,
   getPins:()=>state.notePins,savePins:saveStickyPins,
   createTask:(noteId,text,anchor,noteSelection)=>openTaskEditor(null,anchor,{noteId,noteSelection,text:text.split(/\r?\n/)[0].trim().slice(0,160),description:text.slice(0,2000)}),
   notify:confirmChange});
@@ -842,6 +844,13 @@ function saveStickyPins(ids){
   if(persist())return true;
   state.notePins=previous;
   return false;
+}
+
+function saveStickyAreas(areas){
+  const previous=state.noteAreas;
+  state.noteAreas=loadNoteAreas(areas);
+  if(persist())return true;
+  state.noteAreas=previous;return false;
 }
 
 function saveStickyNotes(notes){

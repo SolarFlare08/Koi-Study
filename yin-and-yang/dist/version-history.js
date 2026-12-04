@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.17',date:'2026-12-04',title:'Notes board zoom and map',changes:[
+    'Pan and zoom the Notes board, or jump across it from the minimap.',
+    'Add named, movable frames around related notes. Board areas are included in Notes backups.'
+  ]},
   {version:'6.3.16',date:'2026-12-04',title:'Journal two-page view',changes:[
     'Read a past entry, its mood, date, and margin notes while writing your draft.',
     'Choose Full width to return to the same place in your draft.'

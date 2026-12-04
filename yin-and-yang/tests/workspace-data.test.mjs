@@ -9,6 +9,7 @@ import {applyBackupRestore,applyProtectedBackupRestore,createBackup,loadRestoreP
 import {CAPTURE_PREFIX,readCaptures} from '../dist/capture.js';
 import {CROCHET_KEY,loadCrochet,logCrochetTime} from '../dist/crochet.js';
 import {JOURNAL_KEY,loadJournal} from '../dist/journal.js';
+import {boardMapProjection,loadNoteAreas} from '../dist/notes-board.js';
 import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readingForecast,readingShelf,saveLibraryBook} from '../dist/reading-shelf.js';
 import {loadReadingPlan,readingDay,readingWeekPlan,updatePageBookmark} from '../dist/reading-progress.js';
 import {readingIndexKey,readingRoomLayout,updateReadingRoom} from '../dist/reading-rooms.js';
@@ -22,6 +23,19 @@ import {pavilionFoundation} from '../dist/garden-ornaments.js';
 import {gardenPieceOptions,gardenPropCategories,gardenPropTypes,gardenPropLimit,gardenPropsInOrder,moveGardenPropLayer,dropGardenPropLayer,gardenPropMoveBounds,duplicateGardenProps,loadGardenProps,defaultGardenDesign,gardenLandmarkKey,gardenViewport,loadGardenDesign,gardenActivityLayout,loadGardenActivityLayouts} from '../dist/garden-layout.js';
 import {eveningCamera,renderLandscape,gardenGrowthMarkup,gardenLandmarkPositions} from '../dist/scenery.js';
 import {gardenPropBounds,gardenScenery,gardenSceneryObject,snapGardenPoint,loadGardenArrangements,placeGardenArrangement} from '../dist/garden-layout.js';
+
+test('named board areas round-trip through Notes backups without modifying note stacks',()=>{
+  const storage=memoryStorage(),state=freshState();
+  state.noteAreas=loadNoteAreas([{id:'exam',name:' Exam prep ',tone:'lake',x:3500,y:200,width:600,height:390}]);
+  state.stickyNotes=[{id:'outline',title:'Outline',body:'Study outline',x:3520,y:230,width:250,height:170}];
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['notes'])));
+  const restored=loadState(storage);
+  assert.deepEqual(restored.noteAreas,state.noteAreas);
+  assert.equal(restored.stickyNotes[0].stackId,undefined);
+  assert.deepEqual([restored.stickyNotes[0].x,restored.stickyNotes[0].y],[3520,230]);
+  assert.deepEqual(boardMapProjection(4000,1000,200,100),{ratio:.05,x:0,y:25});
+});
 
 test('landmark placement survives loading and keeps grouped landmarks in the same area',()=>{
   let history=earnGardenDetail([],'project','a','Project','2026-09-01',{zone:'east',group:'Fall'});
