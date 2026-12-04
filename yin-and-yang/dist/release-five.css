@@ -47,11 +47,16 @@
 .capacity-modes button[aria-pressed=true] { font-weight:750; box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 34%,transparent); }
 #focus-wrap-preview { order:3; }
 #pick-up-here {
-  display:flex; align-items:center; gap:8px; justify-self:start; padding:5px 9px; min-height:28px;
-  border-radius:7px; font-size:11px; font-weight:650; color:var(--scene-ink);
+  display:flex; align-items:center; gap:8px; padding:5px 9px; min-height:30px;
+  border:1px solid var(--scene-line,var(--surface-line)); border-radius:8px; margin:2px 4px 4px;
+  font-size:11px; font-weight:700; color:var(--scene-ink); text-align:left;
 }
 #pick-up-here:hover, #pick-up-here[aria-expanded=true] { background:color-mix(in srgb,currentColor 10%,transparent); }
 #pick-up-here svg, #next-calendar-commitment svg { width:13px; height:13px; }
+#deskscape-summary { margin-inline-start:auto; color:var(--scene-muted,var(--scene-ink)); font-weight:500; }
+.deskscape-chevron { margin-inline-start:auto; }
+#deskscape-summary:not(:empty) + .deskscape-chevron { margin-inline-start:0; }
+#pick-up-here[aria-expanded=true] .deskscape-chevron, #close-focus-pick-up svg { rotate:180deg; }
 .course-sessions-launch { justify-self:start; margin:1px 5px 3px; }
 .course-current,.paused-course { border:1px solid var(--surface-line); border-radius:10px; padding:10px; overflow-wrap:anywhere; }
 .course-current h3,.paused-course h3 { margin:0; font-size:.92rem; }
@@ -173,22 +178,28 @@
 .star-constellation-sketch svg { width:155px; height:114px; margin:auto; }
 .replay-pause-note { display:block; margin-top:4px; white-space:pre-wrap; color:var(--surface-muted); }
 #focus-pick-up {
-  position:absolute; z-index:6; top:18%; left:clamp(12px,3vw,40px);
-  width:min(330px,calc(50vw - 234px)); max-height:65%; overflow:auto; overscroll-behavior:contain;
+  --deskscape-top:max(104px,calc(50% - 152px));
+  position:absolute; z-index:6; top:var(--deskscape-top); right:calc(50% + 192px);
+  width:min(295px,calc(50% - 213px)); max-height:min(490px,calc(100% - var(--deskscape-top) - 87px));
+  overflow:auto; overscroll-behavior:contain;
   scrollbar-width:thin; scrollbar-color:var(--surface-line) transparent;
-  padding:16px; border:1px solid var(--surface-line); border-radius:15px;
-  color:var(--surface-ink); background:var(--surface-paper); box-shadow:0 12px 32px #10273335;
+  padding:0 11px 11px; border:1px solid var(--surface-line); border-radius:14px;
+  color:var(--surface-ink); background:var(--surface-paper); box-shadow:0 10px 26px #10273332;
   overflow-wrap:anywhere;
 }
 #focus-pick-up header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.pick-up-header { position:sticky; top:-16px; z-index:1; padding:8px 0; margin-top:-8px; background:var(--surface-paper); }
-.pick-up-header h2 { margin:0; font:normal 24px/1.15 Georgia,serif; }
-.pick-up-header p { margin:4px 0 0; font-size:12px; color:var(--surface-muted); }
+.pick-up-header { position:sticky; top:0; z-index:1; padding:8px 11px; margin-inline:-11px;
+  border-bottom:1px solid var(--surface-line); background:var(--surface-paper); }
+.pick-up-header h2 { display:flex; align-items:center; gap:7px; margin:0; font:normal 19px/1.15 Georgia,serif; }
+.pick-up-header h2 svg { width:15px; height:15px; color:var(--surface-accent); }
 #close-focus-pick-up { flex:none; align-self:start; }
-.pick-up-section { margin-top:12px; padding:9px 10px; border:1px solid var(--surface-line); border-radius:9px; background:var(--surface-raised); }
+.deskscape-current { display:grid; gap:3px; padding:8px 3px 1px; }
+.deskscape-current span { font-size:10px; color:var(--surface-muted); }
+.deskscape-current strong { font-size:14px; line-height:1.3; }
+.pick-up-section { margin-top:7px; padding:7px 8px; border:1px solid var(--surface-line); border-radius:8px; background:var(--surface-raised); }
 .pick-up-section header { flex-wrap:wrap; }
 .pick-up-section h3 { margin:0; font-size:12px; }
-#focus-reference-title { scroll-margin-block-start:70px; }
+#focus-reference-title { scroll-margin-block-start:55px; }
 .pick-up-section p { margin:5px 0 0; font-size:12px; line-height:1.4; }
 .pick-up-section .handoff-field-label { display:block; color:var(--surface-muted); font-size:11px; }
 .pick-up-section .pick-up-empty, #focus-reference-empty { color:var(--surface-muted); }
@@ -196,15 +207,17 @@
 #focus-pick-up button { min-height:28px; padding:4px 7px; border:1px solid var(--surface-line); border-radius:6px; background:var(--surface-paper); font-size:11px; }
 #focus-pick-up button:hover { background:var(--surface-field); }
 #focus-pick-up :focus-visible { outline:2px solid var(--surface-accent); outline-offset:2px; }
-#focus-reference [data-reference-text] { margin:6px 0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
-#focus-reference img { display:block; max-width:100%; max-height:180px; margin:6px auto 0; object-fit:contain; }
+#focus-reference [data-reference-text] { margin:6px 0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; line-height:1.5; }
+#focus-reference img { display:block; max-width:100%; max-height:190px; margin:6px auto 0; object-fit:contain; }
+#deskscape-progress-label { color:var(--surface-muted); font-size:10px; }
+#deskscape-progress { display:block; width:100%; height:5px; margin:5px 0 2px; accent-color:var(--surface-accent); }
+#deskscape-checklist .focus-subtask-list label { padding:5px 0; cursor:pointer; font-size:12px; }
+#deskscape-edit-task { margin-top:5px; }
 @media(max-width:980px) {
-  #focus-pick-up { top:108px; left:12px; width:min(330px,calc(100% - 24px)); max-height:min(33dvh,calc(50svh - 222px)); }
-}
-@media(max-width:600px), (max-width:980px) and (max-height:620px) {
+  #app:has(#focus-pick-up:not([hidden])) .sky { translate:0 clamp(-106px,-14svh,-75px); }
   #focus-pick-up {
-    inset:auto 12px 66px; width:auto; max-width:350px; margin-inline:auto;
-    max-height:clamp(150px,calc(50svh - 154px),250px);
+    inset:auto 12px 66px; width:auto; max-width:360px; margin-inline:auto;
+    max-height:min(300px,32svh);
   }
 }
 .calendar-block [data-resize-edge] { position:absolute; z-index:2; inset-inline:0; height:min(8px,42%); touch-action:none; cursor:ns-resize; }

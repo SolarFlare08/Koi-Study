@@ -871,6 +871,7 @@ function saveScratchpad(body){
 
 function setTaskSidebar(open){
   open=open&&!state.focusMode;
+  if(open&&!desktopTasks.matches&&!pickupPanel.hidden)closePickup();
   taskSidebar.hidden=!open;
   const toggle=$('[data-panel="tasks"]');
   toggle.setAttribute('aria-expanded',String(open));
@@ -1398,7 +1399,7 @@ function blockLeadTime(ms){
 function promptOpenReference(){
   const task=focusedTask();
   if(!task)return 'There’s no current Garden task. Select a task in Garden first.';
-  if(!task.reference)return `${task.text} has no pinned reference. In Garden, open Pick up here → Pin reference to add one.`;
+  if(!task.reference)return `${task.text} has no pinned reference. In Garden, open Deskscape → Pin reference to add one.`;
   visitWorkspace('focus');
   if(workspace!=='focus')return 'Could not open Garden. Close the current panel and try again.';
   openPickup(task,$('#focus-reference-title'));
@@ -2379,10 +2380,50 @@ function closePickup(restoreFocus=false){
   pickupButton.setAttribute('aria-expanded','false');
   if(restoreFocus&&!pickupButton.hidden)pickupButton.focus({preventScroll:true});
 }
+let deskscapeChecklistKey='';
+function focusChecklist(task){
+  const items=task?.subtasks||[];
+  return items.length?`<ul class="focus-subtask-list">${items.map(item=>`<li><label>
+    <input type="checkbox" data-focus-subtask="${escape(item.id)}" data-subtask-parent="${escape(task.id)}" ${item.done?'checked':''}>
+    <span>${escape(item.text)}</span></label></li>`).join('')}</ul>`:'<p class="pick-up-empty">No subtasks yet.</p>';
+}
+function renderDeskscapeChecklist(task,items,completed){
+  const checklist=$('#deskscape-checklist'),bar=$('#deskscape-progress'),label=$('#deskscape-progress-label');
+  const key=JSON.stringify([task.id,items.map(({id,text})=>[id,text])]);
+  if(key!==deskscapeChecklistKey){
+    const focused=document.activeElement;
+    const restore=checklist.contains(focused);
+    checklist.innerHTML=focusChecklist(task);
+    deskscapeChecklistKey=key;
+    if(restore){
+      const replacement=[...checklist.querySelectorAll('input')].find(input=>
+        input.dataset.subtaskParent===focused.dataset.subtaskParent&&input.dataset.focusSubtask===focused.dataset.focusSubtask);
+      (replacement||$('#focus-pick-up-title')).focus({preventScroll:true});
+    }
+  }
+  checklist.querySelectorAll('input').forEach((input,index)=>{input.checked=items[index].done;});
+  const count=items.length?`${completed} of ${items.length} done`:'';
+  if(label.textContent!==count)label.textContent=count;
+  bar.hidden=!items.length;
+  if(items.length){bar.max=items.length;bar.value=completed;}
+}
 function renderPickup(task){
   pickupButton.hidden=workspace!=='focus'||!task;
+  const items=task?.subtasks||[],completed=items.filter(item=>item.done).length;
+  const summary=$('#deskscape-summary');
+  const caption=items.length?`${completed}/${items.length} subtasks`:task?.reference?'Reference pinned':'';
+  if(summary.textContent!==caption)summary.textContent=caption;
   if(pickupPanel.hidden)return;
-  if(pickupButton.hidden||pickupPanel.dataset.taskId!==task.id){closePickup(pickupPanel.contains(document.activeElement));return;}
+  if(pickupButton.hidden){
+    const restore=pickupPanel.contains(document.activeElement);
+    closePickup();
+    if(restore)currentTaskButton.focus({preventScroll:true});
+    return;
+  }
+  if(pickupPanel.dataset.taskId!==task.id){
+    pickupPanel.dataset.taskId=task.id;
+    pickupPanel.scrollTop=0;
+  }
   task=courseTaskContext(task,state.timer);
   const name=$('#focus-pick-up-task'),handoff=$('#focus-handoff'),resume=$('#resume-task');
   if(name.textContent!==task.text)name.textContent=task.text;
@@ -2394,9 +2435,11 @@ function renderPickup(task){
   if(handoffMarkup!==html){handoff.innerHTML=html;handoffMarkup=html;}
   renderReference(task,true);
   $('#focus-reference-empty').hidden=Boolean(task.reference);
+  renderDeskscapeChecklist(task,items,completed);
 }
 function openPickup(task,target=$('#focus-pick-up-title')){
   if(!task||workspace!=='focus')return;
+  if(!desktopTasks.matches)setTaskSidebar(false);
   pickupPanel.dataset.taskId=task.id;
   pickupPanel.hidden=false;
   pickupButton.setAttribute('aria-expanded','true');
@@ -2893,6 +2936,11 @@ $('#resume-task').onclick=()=>openPanel('resume',$('#resume-task'));
 pickupButton.onclick=()=>pickupPanel.hidden?openPickup(pickupTask()):closePickup(true);
 coursesButton.onclick=()=>{checkCompletion();openPanel('course-sessions',coursesButton);};
 $('#close-focus-pick-up').onclick=()=>closePickup(true);
+$('#deskscape-edit-task').onclick=event=>{
+  const id=pickupPanel.dataset.taskId;
+  if(id)openTaskEditor(id,event.currentTarget);
+};
+$('#deskscape-checklist').addEventListener('change',event=>updateFocusSubtask(event.target));
 $('#focus-bundle').onclick=()=>openPanel('focus-bundle',$('#focus-bundle'));
 $('#focus-project-context').onclick=()=>openPanel('project-context',$('#focus-project-context'));
 taskBoardToggle.onclick=()=>{
@@ -4161,6 +4209,14 @@ function saveSubtaskDone(subtask,done){
   if(persist())return true;
   subtask.done=before;return false;
 }
+function updateFocusSubtask(input){
+  const task=state.tasks.find(item=>item.id===input.dataset.subtaskParent);
+  const subtask=task?.subtasks?.find(item=>item.id===input.dataset.focusSubtask);
+  if(!subtask)return;
+  if(!saveSubtaskDone(subtask,input.checked)){input.checked=subtask.done;return;}
+  refreshTasks();
+  announce(subtask.done?'Subtask completed.':'Subtask reopened.');
+}
 function focusSetupsMarkup(){
   const routine=[...builtinRoutines,...state.routines];
   const recent=state.focusSetups.find(item=>item.id===state.lastFocusSetupId);
@@ -5044,7 +5100,7 @@ function calendarBlockPreview(){
     ${resume?`<section class="calendar-resume-context calendar-handoff" aria-labelledby="block-handoff-title">
       <h3 id="block-handoff-title">${hasHandoff(task)?'Last handoff':'Pinned reference'}</h3>
       ${hasHandoff(task)?handoffDetails(task,true):''}
-      ${hasReference?'<p class="block-reference-hint">Open Pick up here in Garden to see the pinned reference.</p>':''}
+      ${hasReference?'<p class="block-reference-hint">Open Deskscape in Garden to see the pinned reference.</p>':''}
     </section>`:''}
     ${task&&sessionId&&source.id!==task.id?`<div id="block-stopping-point" data-task-id="${escape(source.id)}" data-session-id="${escape(sessionId)}">
       ${stoppingPointField(source,{named:true})}<p class="event-error" role="alert" hidden></p></div>`:''}
@@ -5590,11 +5646,8 @@ function panelContent(id){
       </div>
     </form>`;
   if(id==='focus-subtasks'){
-    const task=focusedTask(),items=task?.subtasks||[];
-    return header('CURRENT TASK',escape(task?.text||'Subtasks'))+
-      (items.length?`<ul class="focus-subtask-list">${items.map(item=>`<li><label>
-        <input type="checkbox" data-focus-subtask="${escape(item.id)}" data-subtask-parent="${escape(task.id)}" ${item.done?'checked':''}>
-        <span>${escape(item.text)}</span></label></li>`).join('')}</ul>`:'<p>No subtasks for the current task.</p>')+
+    const task=focusedTask();
+    return header('CURRENT TASK',escape(task?.text||'Subtasks'))+focusChecklist(task)+
       (canStartSetup(task)?'<div class="panel-actions"><button class="panel-primary" type="button" data-define-first-step>Add a setup step</button></div>':'');
   }
   if(id==='focus-first-step'){
@@ -10029,7 +10082,7 @@ root.addEventListener('click',e=>{
     refreshTasks();wake();
     $('#toggle-timer').focus({preventScroll:true});
     const message=result.skipped?'Block focus started. The previous session was skipped.':'Block focus started.';
-    toast(message);announce(message+(hasHandoff(task)||task?.reference?' Open Pick up here for saved focus context.':''));
+    toast(message);announce(message+(hasHandoff(task)||task?.reference?' Open Deskscape for saved focus context.':''));
   }
   if(btn.id==='panel-timer-toggle')$('#toggle-timer').click();
   if(btn.id==='timer-notifications')toggleNotifications();
@@ -10277,16 +10330,7 @@ root.addEventListener('change',event=>{
     return;
   }
   if(event.target.id==='soundtrack-picker'){applySoundtrack(event.target.value);return;}
-  const itemId=event.target.dataset.focusSubtask;
-  if(itemId){
-    const task=state.tasks.find(item=>item.id===event.target.dataset.subtaskParent);
-    const sub=task?.subtasks.find(item=>item.id===itemId);
-    if(!sub)return;
-    if(!saveSubtaskDone(sub,event.target.checked)){event.target.checked=sub.done;return;}
-    refreshTasks();
-    announce(sub.done?'Subtask completed.':'Subtask reopened.');
-    return;
-  }
+  if(event.target.hasAttribute('data-focus-subtask')){updateFocusSubtask(event.target);return;}
   if(event.target.id==='task-important'){
     if(event.target.checked){event.target.dataset.previous=$('#task-priority').value;$('#task-priority').value='1';}
     else $('#task-priority').value=['2','3'].includes(event.target.dataset.previous)?event.target.dataset.previous:'4';

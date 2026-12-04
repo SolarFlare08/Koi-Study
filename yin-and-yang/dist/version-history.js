@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.13',date:'2026-12-04',title:'Garden Deskscape',changes:[
+    'Open Deskscape below your current task to keep its reference, checklist, and last handoff beside the timer.',
+    'Check off subtasks in the drawer, see their progress, and collapse it to a one-line control when you want the lake back.'
+  ]},
   {version:'6.3.12',date:'2026-12-04',title:'Calendar Day Canvas',changes:[
     'Day view gives scheduled hours more room, with a compact all-day strip, selectable short blocks, and shaded event buffers.',
     'Select open time in Planned to see ready tasks that fit or create a new block at the selected time.'
