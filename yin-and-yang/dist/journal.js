@@ -5,6 +5,8 @@ export const JOURNAL_KEY='yin-and-yang.journal.v1';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const moods=['Calm','Energized','Steady','Tired','Overwhelmed'];
 const journalDate=day=>new Date(day+'T12:00:00').toLocaleDateString([],{dateStyle:'medium'});
+const marginNotesMarkup=notes=>notes.map(note=>`<article><time datetime="${esc(note.day)}">${esc(journalDate(note.day))}</time>
+  <blockquote>${esc(note.quote)}</blockquote>${note.question?`<strong>${esc(note.question)}</strong>`:''}<p>${esc(note.reply)}</p></article>`).join('');
 const builtInTemplates=[
   {id:'reflection',name:'Daily reflection',body:'What went well?\n\nWhat got in the way?\n\nWhat will I try tomorrow?'},
   {id:'study',name:'Study recap',body:'What did I learn?\n\nWhat still needs practice?\n\nWhat will I study next?'}
@@ -173,12 +175,64 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       ${items.length&&!editingReflection?`<details class="journal-week-list"><summary>All entries this week</summary><ul class="journal-week-entries">${links(items.map(entry=>({entry})))}</ul></details>`:''}`;
   }
   let anchor, returnFocus, flushDraftCursor;
+  function updatePastPage(){
+    const form=dialog.querySelector('form'),picker=form.querySelector('#journal-past-entry');
+    const date=form.elements.date.value||form.dataset.date;
+    const id=picker.value;
+    const past=entries.filter(entry=>!entry.draft&&entry.id!==form.dataset.entryId&&entry.date<date)
+      .sort((a,b)=>b.date.localeCompare(a.date)||(b.updatedAt||0)-(a.updatedAt||0));
+    const selected=past.find(entry=>entry.id===id)||past[0];
+    const options=past.map(entry=>`<option value="${esc(entry.id)}">${esc(journalDate(entry.date))} · ${esc(entry.title||'Untitled entry')}</option>`).join('');
+    if(picker.dataset.options!==options){
+      picker.innerHTML=options||'<option>No past entries</option>';
+      picker.dataset.options=options;
+    }
+    picker.disabled=!selected;
+    if(selected)picker.value=selected.id;
+    const metadata=form.querySelector('.journal-past-meta');
+    const reading=form.querySelector('#journal-past-body');
+    const notes=form.querySelector('#journal-past-margins');
+    const heading=form.querySelector('#journal-past-title');
+    heading.hidden=!selected;
+    heading.textContent=selected?.title||'Untitled entry';
+    const details=selected?`<time datetime="${esc(selected.date)}">${esc(journalDate(selected.date))}</time>
+      <span>${esc(selected.mood||'No mood recorded')}</span>`:'';
+    if(metadata.dataset.value!==details){metadata.innerHTML=details;metadata.dataset.value=details;}
+    const text=selected?.body||'No completed entry before the draft date yet.';
+    if(reading.textContent!==text||reading.dataset.entry!==selected?.id){
+      reading.textContent=text;
+      reading.dataset.entry=selected?.id||'';
+      reading.scrollTop=0;
+    }
+    reading.tabIndex=selected?0:-1;
+    const comments=selected?marginNotesMarkup(selected.margins||[]):'';
+    if(notes.dataset.value!==comments){
+      notes.innerHTML=comments||'<p>No margin notes yet.</p>';
+      notes.dataset.value=comments;
+      notes.scrollTop=0;
+    }
+    notes.tabIndex=comments?0:-1;
+    notes.parentElement.hidden=!selected;
+  }
+  function setTwoPage(enabled){
+    const form=dialog.querySelector('form'),button=form.querySelector('[data-journal-two-page]');
+    const comparison=form.querySelector('#journal-past-page');
+    dialog.toggleAttribute('data-two-page',enabled);
+    comparison.hidden=!enabled;
+    button.setAttribute('aria-expanded',String(enabled));
+    button.textContent=enabled?'Full width':'Two-page view';
+    if(enabled){
+      entries=loadJournal(storage);
+      updatePastPage();
+    }else form.elements.body.focus({preventScroll:true});
+  }
   function templateOptions(){
     return '<option value="">Blank entry</option>'+[...builtInTemplates,...getTemplates()].map(template=>
       `<option value="${esc(template.id)}">${esc(template.name)}</option>`).join('');
   }
   function open(item,trigger,date=dayKey(),restore){
     flushDraftCursor?.();
+    dialog.removeAttribute('data-two-page');
     if(item&&!item.draft)item=entries.find(entry=>entry.draftFor===item.id)||item;
     anchor=trigger;
     returnFocus=restore;
@@ -187,8 +241,22 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     dialog.innerHTML=`<form data-entry-id="${esc(entryId)}" data-draft-id="${esc(draftId)}" data-date="${esc(item?.date||date)}"><header>
       <h3 id="journal-editor-title" class="sr-only">${item?'Edit entry':'New entry'}</h3>
       <label class="journal-title-field"><span class="sr-only">Title</span><input class="journal-title" name="title" required maxlength="120" value="${esc(item?.title)}" placeholder="Entry title"></label>
+      <button type="button" data-journal-two-page aria-controls="journal-past-page" aria-expanded="false">Two-page view</button>
       <button type="button" data-journal-close aria-label="Close journal editor">×</button>
       </header>
+      <div class="journal-pages">
+        <aside id="journal-past-page" aria-label="Past journal entry" hidden>
+          <div class="journal-past-heading">
+            <label>Past entry<select id="journal-past-entry"></select></label>
+            <h4 id="journal-past-title"></h4><div class="journal-past-meta"></div>
+          </div>
+          <div id="journal-past-body" role="region" aria-label="Past entry text"></div>
+          <section class="journal-past-notes" aria-labelledby="journal-past-notes-title">
+            <h4 id="journal-past-notes-title">Margin notes</h4>
+            <div id="journal-past-margins" role="region" aria-label="Past entry margin notes"></div>
+          </section>
+        </aside>
+        <div class="journal-draft-page">
       <div class="journal-fields"><label>Date<input name="date" type="date" required value="${esc(item?.date||date)}"></label>
       <label>Mood<select name="mood"><option value="">Optional</option>${moods.map(mood=>`<option ${item?.mood===mood?'selected':''}>${mood}</option>`).join('')}</select></label>
       <label>Crochet project<select name="projectId"><option value="">General journal</option>${projects().map(project=>`<option value="${esc(project.id)}" ${project.id===item?.projectId?'selected':''}>${esc(project.name)}</option>`).join('')}</select></label>
@@ -206,7 +274,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
         ${entryId?'<button type="button" data-journal-file>Turn selection into…</button><button type="button" data-margin>Margin notes</button>':''}
         <button type="submit" value="save">${entryId?'Save completed entry':'Mark complete'}</button>
         <button type="submit" value="delete" formnovalidate ${item?'':'hidden'}>${item?.draft?'Discard draft':'Delete entry'}</button>
-      </footer></div></form>`;
+      </footer></div></div></div></form>`;
     const form=dialog.querySelector('form');
     const {body}=form.elements;
     const status=dialog.querySelector('#journal-draft-status');
@@ -400,8 +468,12 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     panel.onclose=()=>{panel.remove();if(dialog.open)trigger.focus({preventScroll:true});};
     document.body.append(panel);panel.showModal();
   }
-  dialog.addEventListener('change',event=>{if(event.target.id==='journal-template')updateTemplateControls();});
+  dialog.addEventListener('change',event=>{
+    if(event.target.id==='journal-template')updateTemplateControls();
+    if(dialog.hasAttribute('data-two-page')&&(event.target.id==='journal-past-entry'||event.target.name==='date'))updatePastPage();
+  });
   dialog.addEventListener('click',event=>{
+    if(event.target.closest('[data-journal-two-page]')){setTwoPage(!dialog.hasAttribute('data-two-page'));return;}
     const followUp=event.target.closest('[data-journal-file]');
     if(followUp){openSelectionActions(followUp);return;}
     if(event.target.closest('[data-margin]')){
@@ -410,7 +482,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       const notes=loadJournal(storage).find(entry=>entry.id===id)?.margins||[];
       const panel=document.createElement('dialog');panel.className='workspace-dialog study-companion';panel.setAttribute('aria-label','Journal margin notes');
       panel.innerHTML=`<header><h2>Margin notes</h2><button type="button" aria-label="Close">×</button></header>
-        ${notes.map(n=>`<article><small>${esc(n.day)}</small><blockquote>${esc(n.quote)}</blockquote>${n.question?`<strong>${esc(n.question)}</strong>`:''}<p>${esc(n.reply)}</p></article>`).join('')}
+        ${marginNotesMarkup(notes)}
         ${quote?`<form><blockquote>${esc(quote)}</blockquote><label>Today’s response<textarea required maxlength="3000"></textarea></label><button class="workspace-primary">Save margin note</button></form>
           <details><summary>Ask your future self</summary><form id="journal-future-form"><label>Question<textarea required maxlength="500"></textarea></label>
           <label>Revisit on<input type="date" min="${dayKey()}" required></label><button class="workspace-primary">Schedule question</button></form></details>`:'<p>Select a sentence in the entry, then open Margin notes to respond.</p>'}<p role="status"></p>`;
@@ -499,7 +571,12 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     else (anchor?.isConnected?anchor:add).focus({preventScroll:true});
   });
   window.addEventListener('pagehide',()=>{if(dialog.open)flushDraftCursor?.();});
-  window.addEventListener('storage',event=>{const key=storageEvent(event.key);if(key===JOURNAL_KEY||key===null){entries=loadJournal(storage);render();onChange();}});
+  window.addEventListener('storage',event=>{
+    const key=storageEvent(event.key);
+    if(key!==JOURNAL_KEY&&key!==null)return;
+    entries=loadJournal(storage);render();onChange();
+    if(dialog.open&&dialog.hasAttribute('data-two-page'))updatePastPage();
+  });
   window.addEventListener('focus',()=>{if(!root.hidden)render();});
   new MutationObserver(()=>{if(!root.hidden)render();}).observe(root,{attributes:true,attributeFilter:['hidden']});
   render();

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.16',date:'2026-12-04',title:'Journal two-page view',changes:[
+    'Read a past entry, its mood, date, and margin notes while writing your draft.',
+    'Choose Full width to return to the same place in your draft.'
+  ]},
   {version:'6.3.15',date:'2026-12-04',title:'Project progress map',changes:[
     'Follow milestones by target date in Project Overview. Completed milestones stay on the path and blocked work branches off it.',
     'Select a milestone to open its linked tasks, remaining effort, and next task, including prerequisites in other projects.'
