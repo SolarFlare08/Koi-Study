@@ -1255,7 +1255,7 @@ button.project-context-item:hover { color: var(--planner-accent); }
 }
 #calendar-scroll:not(:focus) .calendar-keyboard-cursor,
 .brush-active .calendar-keyboard-cursor,
-#calendar-scroll:focus:has(.calendar-keyboard-cursor) .calendar-slot-preview:not(.calendar-keyboard-cursor) { visibility: hidden; }
+#calendar-scroll:has(.calendar-slot-preview:not(.calendar-keyboard-cursor)) .calendar-keyboard-cursor { visibility: hidden; }
 
 .task-color-picker { margin: 9px 0; padding: 8px; min-width: 0; border: 1px solid var(--surface-line); border-radius: 8px; }
 .task-color-picker legend { padding: 0 4px; color: var(--surface-muted); font-size: 11px; }

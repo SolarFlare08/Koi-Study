@@ -6910,6 +6910,7 @@ function syncCalendarCursor(){
   renderCalendarCursor();
 }
 function selectCalendarSlot(slot){
+  calendarSlotPreview.remove();
   calendarKeyboardSlot=slot;
   renderCalendarCursor();
   const date=new Date(`${slot.day}T12:00:00`);
@@ -6964,6 +6965,7 @@ calendarScroll.addEventListener('keydown',event=>{
     const {day,minute}=calendarKeyboardSlot;
     if(key==='Enter'){
       if(!event.repeat){
+        calendarSlotPreview.remove();
         if(isDayCanvas()&&event.shiftKey)openDayCanvasGap(day,minute);
         else openCalendarEvent(calendarScroll,{date:day,time:timeValue(minute),keyboardSlot:calendarKeyboardSlot});
       }

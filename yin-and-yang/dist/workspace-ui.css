@@ -1,0 +1,181 @@
+/* Shared controls use the active workspace's accent on its own surfaces. */
+#app {
+  --ui-day: #29675c;
+  --ui-night: #a9decf;
+  --ui-accent: var(--ui-night);
+  --ui-control-radius: 8px;
+  --ui-control-height: 34px;
+}
+#app[data-lighting="day"] { --ui-accent: var(--ui-day); }
+#app[data-workspace="planner"] { --ui-day: #5b4a8c; --ui-night: #cdc0f5; }
+#app[data-workspace="calendar"] { --ui-accent: #285f7b; }
+#app[data-workspace="calendar"][data-calendar-theme="dusk"] { --ui-accent: #f3c2a8; }
+#app[data-workspace="calendar"][data-calendar-theme="night"] { --ui-accent: #a8d5f0; }
+#app[data-workspace="notes"] { --ui-day: #775613; --ui-night: #efce85; }
+#app[data-workspace="reading"] { --ui-day: #793d62; --ui-night: #efb6da; }
+#app[data-workspace="journal"] { --ui-day: #9a4556; --ui-night: #f4b9bd; }
+#app[data-workspace="crochet"] { --ui-day: #874739; --ui-night: #f1b5a1; }
+#app[data-workspace="prompt"] { --ui-day: #286744; --ui-night: #a7efba; }
+
+#app #workspace-tabs {
+  --workspace-selected: var(--ui-accent);
+  --workspace-selected-ink: var(--surface-field);
+}
+#app[data-workspace="journal"] #workspace-tabs {
+  --workspace-selected: var(--ui-night);
+  --workspace-selected-ink: var(--journal-field,#111f2b);
+  --ui-accent: var(--ui-night);
+}
+#app[data-workspace="planner"] #calendar-panel { --planner-accent: var(--ui-accent); }
+#app[data-workspace="calendar"] #calendar-panel { --planner-accent: var(--ui-accent); }
+
+#app :is(.panel:not(.garden-studio-panel,.landmark-panel),.workspace-dialog,#task-menu,#calendar-panel,#task-sidebar,#workspace-tabs,#notes-workspace,#reading-workspace,#journal-workspace,#crochet-workspace,#prompt-workspace)
+  :is(button,a,input,textarea,select,summary):focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+#app :is(#workspace-tabs button,#calendar-panel .calendar-block,#mini-calendar .calendar-block):focus-visible { outline-offset: -2px; }
+#app #workspace-tabs button:is([aria-pressed="true"],.workspace-more-current):focus-visible { outline-color: var(--workspace-selected-ink); }
+#crochet-workspace, #crochet-dialog { --ui-accent: var(--ui-day); }
+#journal-workspace, #prompt-workspace { --ui-accent: var(--ui-night); }
+
+#app :is(button.panel-primary,button.planner-primary,button.workspace-primary,button.crochet-primary,#sidebar-add-task,#sticky-add,#planner-heading-actions .planner-heading-add,#planner-sidebar .planner-add) {
+  min-height: var(--ui-control-height);
+  border-radius: var(--ui-control-radius);
+  padding-block: 6px;
+  font-weight: 650;
+}
+#app :is(.workspace-editor .panel-primary,.task-editor-leave-actions .workspace-primary,#sidebar-add-task,#sticky-add,#planner-sidebar .planner-add,#planner-heading-actions .planner-heading-add,#calendar-panel .planner-primary) {
+  background: var(--ui-accent);
+  border-color: transparent;
+  color: var(--surface-field);
+}
+#app :is(.workspace-editor .panel-primary,.task-editor-leave-actions .workspace-primary,#sidebar-add-task,#sticky-add,#planner-sidebar .planner-add,#planner-heading-actions .planner-heading-add,#calendar-panel .planner-primary):hover {
+  background: color-mix(in srgb,var(--ui-accent) 89%,var(--surface-ink));
+}
+#app :is(#planner-heading-actions .planner-heading-add,#planner-sidebar .planner-add) svg { color: inherit; }
+
+/* The header and actions stay in view while the form body scrolls. */
+#panel-root:has(.workspace-editor)::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: #101d2c80;
+}
+#app #panel-root > .workspace-editor {
+  --editor-inset: clamp(14px,3vw,26px);
+  --editor-width: 510px;
+  display: flex;
+  flex-direction: column;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  transform: translate(-50%,-50%);
+  width: min(var(--editor-width),calc(100% - 24px));
+  max-height: min(830px,calc(100svh - 24px));
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  accent-color: var(--ui-accent);
+  backdrop-filter: none;
+}
+#app #panel-root > .workspace-editor.task-detail-panel { --editor-width: 900px; }
+.workspace-editor > .panel-header {
+  flex: none;
+  align-items: center;
+  margin: 0;
+  padding: 13px var(--editor-inset);
+  border-bottom: 1px solid var(--surface-line);
+  background: color-mix(in srgb,var(--ui-accent) 7%,var(--surface-paper));
+}
+.workspace-editor .panel-header .eyebrow { margin-bottom: 3px; color: var(--ui-accent); font-size: 10px; }
+.workspace-editor .panel-header h2 { font-size: clamp(22px,3vw,27px); }
+.workspace-editor .panel-header h2:focus { outline: none; }
+.workspace-editor .panel-header .close-panel {
+  flex: none;
+  width: var(--ui-control-height);
+  height: var(--ui-control-height);
+  margin: 0;
+  border: 1px solid var(--surface-line);
+  border-radius: var(--ui-control-radius);
+}
+.workspace-editor > :is(.series-edit-label,.calendar-series-note) { margin-inline: var(--editor-inset); }
+.workspace-editor .workspace-editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+}
+.workspace-editor-body {
+  min-height: 0;
+  overflow: auto;
+  scroll-padding-block: 10px;
+  scrollbar-width: thin;
+}
+.workspace-editor-body:not(.task-detail-grid) { padding: 14px var(--editor-inset); }
+#calendar-event-form .workspace-editor-body { display: grid; gap: 12px; }
+.workspace-editor .workspace-editor-context { margin: 0 0 10px; color: var(--surface-ink); font-weight: 650; }
+.workspace-editor .task-detail-properties {
+  background: color-mix(in srgb,var(--ui-accent) 6%,var(--surface-field));
+  border-color: var(--surface-line);
+}
+.workspace-editor .task-detail-main, .workspace-editor .task-detail-properties { padding: 16px var(--editor-inset); }
+.workspace-editor :is(.task-detail-section,.task-detail-property) { border-color: var(--surface-line); }
+.workspace-editor :is(label.field-label,label.event-field) { color: var(--surface-muted); font-size: 12px; font-weight: 600; }
+.task-name-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.workspace-editor .task-name-heading label { margin-top: 0; }
+.workspace-editor .task-name-heading button { display: none; color: var(--ui-accent); font-size: 12px; }
+.task-detail-schedule .task-editor-grid > div { display: flex; flex-direction: column; }
+.task-detail-schedule .task-editor-grid label { flex: 1; }
+.workspace-editor :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),select,textarea) {
+  min-width: 0;
+  border-radius: var(--ui-control-radius);
+}
+.workspace-editor :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),select) { min-height: var(--ui-control-height); }
+.workspace-editor .task-detail-title { align-items: center; }
+.workspace-editor .task-detail-check { margin: 0; color: var(--ui-accent); border-color: var(--ui-accent); }
+.workspace-editor .task-detail-check:is(:hover,[aria-pressed="true"]) { background: color-mix(in srgb,var(--ui-accent) 20%,var(--surface-field)); }
+.workspace-editor.task-detail-panel #task-title {
+  padding: 7px 9px;
+  background: var(--surface-field);
+  border-color: var(--surface-line);
+  font-size: clamp(18px,2.2vw,26px);
+}
+.workspace-editor .workspace-editor-footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px 9px;
+  margin: 0;
+  padding: 10px var(--editor-inset);
+  border-top: 1px solid var(--surface-line);
+  background: var(--surface-paper);
+}
+.workspace-editor-footer .text-button {
+  min-height: var(--ui-control-height);
+  border-radius: var(--ui-control-radius);
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.workspace-editor-footer button.text-button:hover { background: var(--surface-raised); }
+.workspace-editor-footer button.workspace-editor-danger { margin-inline-end: auto; color: var(--surface-danger); }
+.workspace-editor-footer .panel-primary { padding-inline: 15px; font-size: 12px; }
+
+#app :is(.workspace-empty,.task-empty,.sticky-empty,.journal-empty,.crochet-empty,#reading-books.reading-shelf-empty) {
+  border: 1px dashed color-mix(in srgb,var(--ui-accent) 48%,var(--surface-line));
+  border-radius: 10px;
+  background: color-mix(in srgb,var(--ui-accent) 6%,transparent);
+  padding: 10px 12px;
+  line-height: 1.5;
+}
+#app #task-sidebar .task-empty { color: var(--surface-muted); }
+#app #calendar-panel .workspace-empty { padding-inline: 12px; color: var(--planner-muted); }
+#app #actual-calendar-message.workspace-empty { margin-inline: var(--calendar-inset,16px); }
+#app .sticky-empty span { color: var(--ui-accent); }
+
+@media (max-width: 680px) {
+  .workspace-editor .task-name-heading button { display: inline-block; }
+}
+

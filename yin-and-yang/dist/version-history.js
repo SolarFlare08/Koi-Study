@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.3.22',date:'2026-12-05',title:'Calendar hover preview fix',changes:[
+    'Restore the dashed slot preview when you hover over Calendar after creating a task. Arrow keys still bring back the keyboard cursor.'
+  ]},
   {version:'6.3.21',date:'2026-12-05',title:'One visual language',changes:[
     'Give each workspace its own accent and share button shapes, keyboard focus outlines, and empty-state styling.',
     'Unify the task editor across Garden, Planner, and Calendar. Task, block, and event editors keep their main actions visible while you scroll.'
