@@ -1138,6 +1138,11 @@ export const helpTopics = [
     tip:'Link a project from Calendar’s daily Crochet item for quick access. Time logs, row counts, and yarn use are separate, so you can update just what changed.',
     action:'crochet', actionLabel:'Open Stitchbook', related:['yarn','shopping-list','journal','daily-rituals'], keywords:'stitchbook crochet hours duration log time pattern hook rows'
   },
+  {id:'stitchbook-pattern-board',group:'Stitchbook',title:'Use the Stitchbook Pattern board',summary:'See a progress photo, the active counter, and the next row instruction together.',steps:[
+    'Open a Stitchbook project’s Pattern board. Choose Active counter and use + or − to update it. The project remembers your counter choice.',
+    'Choose a Progress photo and a saved Checkpoint. Use Place pin, then click the photo or use the arrow keys to position it. Choose Save pin. Select a numbered pin to read the checkpoint’s saved counts and note.',
+    'Use Move pin or Remove pin to adjust a marker. Add checkpoint photo opens the regular checkpoint editor. Pins are included with their photos in Stitchbook backups.'
+  ],related:['checkpoint-photos','crochet-projects']},
   {
     id:'checkpoint-photos',group:'Stitchbook',title:'Attach progress photos to checkpoints',
     summary:'Keep a reference picture of a sleeve, seam, or stitch repeat with your resume note.',

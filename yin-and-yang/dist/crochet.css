@@ -147,5 +147,57 @@
 .crochet-photo-gallery figure { min-width: 0; margin: 0; padding: 5px; border: 1px solid var(--stitch-line); border-radius: 7px; }
 .crochet-photo-gallery img { display: block; width: 100%; max-height: 280px; object-fit: contain; }
 .crochet-photo-gallery figure label { display: flex; align-items: center; margin-top: 5px; }
+#crochet-pattern-board {
+  width: min(930px,calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto;
+  padding: 0; border: 1px solid var(--stitch-line); border-radius: 14px;
+  background: var(--stitch-card); color: var(--stitch-ink); box-shadow: 0 13px 44px #32221d66;
+}
+#crochet-pattern-board::backdrop { background: #32252381; }
+.pattern-board-header {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 12px 16px; border-bottom: 1px solid var(--stitch-line);
+}
+.pattern-board-header span { font-size: 11px; font-weight: 700; color: var(--stitch-accent); }
+.pattern-board-header h3 { margin: 2px 0 0; font: clamp(22px,3vw,32px)/1.12 Georgia,serif; overflow-wrap: anywhere; }
+.pattern-board-header button { flex: none; font-size: 23px; }
+.pattern-board-layout { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1fr); gap: 12px; padding: 12px 16px; }
+.pattern-board-layout > section { min-width: 0; }
+.pattern-board-photo { display: grid; gap: 7px; align-content: start; }
+.pattern-board-counter {
+  display: grid; gap: 10px; align-content: start; padding: 12px;
+  border: 1px solid var(--stitch-line); border-radius: 9px; background: var(--stitch-paper);
+}
+.pattern-board-layout label { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--stitch-muted); }
+.pattern-board-layout select {
+  width: 100%; min-width: 0; padding: 7px; border: 1px solid var(--stitch-line); border-radius: 6px;
+  background: var(--stitch-card); color: var(--stitch-ink); font: inherit;
+}
+.pattern-board-mat { display: grid; place-items: center; padding: 14px; border: 1px solid var(--stitch-line); border-radius: 9px; background: #eee0d5; }
+.pattern-board-image { position: relative; width: fit-content; max-width: 100%; }
+.pattern-board-image img { display: block; width: auto; height: auto; max-width: 100%; max-height: min(44dvh,440px); border-radius: 4px; }
+.pattern-board-pin {
+  position: absolute; display: grid; place-items: center; width: 27px; height: 27px;
+  transform: translate(-50%,-50%); border: 2px solid #fffaf5; border-radius: 50%; padding: 0;
+  color: #fffaf5; background: #62433d; box-shadow: 0 2px 6px #30231fa8; font-size: 12px; font-weight: 750;
+}
+.pattern-board-pin[aria-pressed="true"],.pattern-board-preview { background: #9b5048; }
+[data-pattern-placement] { position: absolute; inset: 0; z-index: 1; cursor: crosshair; }
+.pattern-board-preview { z-index: 2; pointer-events: none; }
+.pattern-board-caption { padding: 7px 9px; border-inline-start: 2px solid var(--stitch-accent); background: var(--stitch-paper); overflow-wrap: anywhere; font-size: 12px; }
+.pattern-board-caption p,.pattern-board-instruction p { margin: 4px 0 0; white-space: pre-wrap; }
+.pattern-board-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+[data-pattern-checkpoints] { justify-self: start; }
+.pattern-board-count { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pattern-board-count output { font: 36px/1.15 Georgia,serif; font-variant-numeric: tabular-nums; }
+.pattern-board-count small { font: 12px system-ui,sans-serif; color: var(--stitch-muted); }
+.pattern-board-count button { width: 36px; height: 36px; border: 1px solid var(--stitch-line); border-radius: 8px; font-size: 20px; background: var(--stitch-card); }
+.pattern-board-instruction { padding-top: 8px; border-top: 1px solid var(--stitch-line); overflow-wrap: anywhere; }
+.pattern-board-instruction h4 { margin: 0; font-size: 12px; color: var(--stitch-muted); }
+.pattern-board-status { margin: 0 16px 10px; font-size: 12px; color: var(--stitch-accent); }
+#crochet-pattern-board :focus-visible { outline: 2px solid var(--stitch-accent); outline-offset: 2px; }
+@media(max-width:650px) {
+  .pattern-board-layout { display: flex; flex-direction: column-reverse; padding-inline: 10px; }
+  .pattern-board-counter { gap: 6px; padding: 8px; }
+}
 .crochet-photo-upload small { font-size: 11px; }
 .crochet-photo-note { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

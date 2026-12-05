@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.18',date:'2026-12-05',title:'Stitchbook Pattern board',changes:[
+    'See progress photos, the active counter, and its row instruction in one view.',
+    'Pin saved checkpoints to precise spots on a photo and select each marker to read the original counts and note.'
+  ]},
   {version:'6.3.17',date:'2026-12-04',title:'Notes board zoom and map',changes:[
     'Pan and zoom the Notes board, or jump across it from the minimap.',
     'Add named, movable frames around related notes. Board areas are included in Notes backups.'

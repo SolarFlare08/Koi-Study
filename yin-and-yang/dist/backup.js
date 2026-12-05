@@ -477,7 +477,7 @@ const escape=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&l
 const fieldLabel=field=>field.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,char=>char.toUpperCase());
 function conflictValue(value,field){
   if(field==='checkpoints'&&Array.isArray(value))value=value.map(point=>({...point,
-    ...(point.photos?.length&&{photos:point.photos.map(photo=>photo.name)})}));
+    ...(point.photos?.length&&{photos:point.photos.map(photo=>photo.pins?.length?{name:photo.name,pins:photo.pins}:photo.name)})}));
   if(value===undefined)return 'Missing';
   if(value===null||value==='')return 'Empty';
   if(typeof value==='boolean')return value?'Yes':'No';

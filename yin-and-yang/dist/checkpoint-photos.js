@@ -4,12 +4,25 @@ const photoPrefix='data:image/jpeg;base64,';
 const maxSourceSize=20*1024*1024;
 const imageTypes=['image/jpeg','image/png','image/webp'];
 
+export function loadCheckpointPins(value){
+  const pins=new Map();
+  for(const pin of Array.isArray(value)?value:[]){
+    if(typeof pin?.checkpointId!=='string'||!pin.checkpointId||
+      ![pin.x,pin.y].every(coordinate=>Number.isFinite(coordinate)&&coordinate>=0&&coordinate<=1))continue;
+    pins.set(pin.checkpointId,{checkpointId:pin.checkpointId,x:pin.x,y:pin.y});
+    if(pins.size===50)break;
+  }
+  return [...pins.values()];
+}
+
 export function loadCheckpointPhotos(value){
   return (Array.isArray(value)?value:[]).filter(photo=>typeof photo?.src==='string'&&
     photo.src.length<=maxEncodedSize&&photo.src.startsWith(photoPrefix)&&/^[A-Za-z0-9+/]+={0,2}$/.test(photo.src.slice(photoPrefix.length)))
-    .slice(0,checkpointPhotoLimit).map(photo=>({
-      src:photo.src,name:typeof photo.name==='string'?photo.name.trim().slice(0,120)||'Progress photo':'Progress photo'
-    }));
+    .slice(0,checkpointPhotoLimit).map(photo=>{
+      const pins=loadCheckpointPins(photo.pins);
+      return {src:photo.src,name:typeof photo.name==='string'?photo.name.trim().slice(0,120)||'Progress photo':'Progress photo',
+        ...(pins.length?{pins}:{})};
+    });
 }
 
 export async function encodeCheckpointPhoto(file){

@@ -164,3 +164,14 @@ test('checkpoint photos are limited to resized JPEG records and included in Stit
   const backup=readBackup(JSON.stringify(createBackup(freshState(),storage,[])));
   assert.deepEqual(backup.crochet.projects[0].checkpoints[0].photos,[photo]);
 });
+
+test('Pattern board keeps normalized photo pins and the selected counter in a backup',()=>{
+  const pin={checkpointId:'c',x:.31,y:.76};
+  const photo={name:'sleeve.jpg',src:'data:image/jpeg;base64,/9j/2Q==',pins:[pin,{checkpointId:'bad',x:2,y:0}]};
+  const project={id:'p',name:'Sleeves',patternCounterId:'s',counters:[{id:'s',name:'Sleeve',count:18}],
+    checkpoints:[{id:'c',at:1,note:'Seam pickup',rows:18,photos:[photo]}]};
+  const storage={getItem:key=>key===CROCHET_KEY?JSON.stringify({projects:[project]}):null};
+  const backup=readBackup(JSON.stringify(createBackup(freshState(),storage,[])));
+  assert.equal(backup.crochet.projects[0].patternCounterId,'s');
+  assert.deepEqual(backup.crochet.projects[0].checkpoints[0].photos[0].pins,[pin]);
+});

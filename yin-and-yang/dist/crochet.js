@@ -1,5 +1,5 @@
 import {dayKey} from './state.js';
-import {checkpointPhotoLimit,encodeCheckpointPhoto,loadCheckpointPhotos} from './checkpoint-photos.js';
+import {checkpointPhotoLimit,encodeCheckpointPhoto,loadCheckpointPhotos,loadCheckpointPins} from './checkpoint-photos.js';
 
 export const CROCHET_KEY='yin-and-yang.crochet.v1';
 const statuses={planned:'Planned',making:'In progress',paused:'Paused',finished:'Finished'};
@@ -117,6 +117,7 @@ function cleanProject(item){
     rows,...(instruction&&{rowInstruction:instruction}),goal:whole(item.goal),hook:clean(item.hook,40),pattern:patternUrl(clean(item.pattern,1000)),
     ...(lastCountChange&&{lastCountChange}),
     ...(counters.some(counter=>counter.id===item.yarnForecastCounterId)?{yarnForecastCounterId:item.yarnForecastCounterId}:{}),
+    ...(counters.some(counter=>counter.id===item.patternCounterId)?{patternCounterId:item.patternCounterId}:{}),
     ...(validStamp(item.yarnResetAt)?{yarnResetAt:item.yarnResetAt}:{}),
     notes:clean(item.notes,3000),counters,checkpoints,patternChanges,yarnIds,
     yarnNeeds:Object.fromEntries(Object.entries(item.yarnNeeds||{}).filter(([id,grams])=>yarnIds.includes(id)&&Number.isInteger(grams)&&grams>0&&grams<=1000000))};
@@ -263,15 +264,16 @@ const yarnIllustration=`<svg viewBox="0 0 230 125" fill="none" aria-hidden="true
 </svg>`;
 
 export function installCrochet({root,storage,storageEvent=key=>key,notify}){
-  let data=loadCrochet(storage),view='projects',statusFilter='all',editor=null,anchor=null;
+  let data=loadCrochet(storage),view='projects',statusFilter='all',editor=null,anchor=null,patternBoard;
   const $=selector=>root.querySelector(selector);
   root.innerHTML=`<div class="crochet-wrap">
     <header class="crochet-hero"><div><span>THE CRAFT ROOM</span><h2 id="crochet-heading">Stitchbook</h2><p>Keep your projects, time, row counts, and yarn in one place.</p></div>${yarnIllustration}</header>
     <div class="crochet-navigation"><div class="crochet-tabs" role="group" aria-label="Crochet views"><button type="button" data-crochet-view="projects">Projects</button><button type="button" data-crochet-view="yarn">Yarn stash</button><button type="button" data-crochet-view="shopping">Shopping list</button></div><button type="button" class="crochet-primary" id="crochet-add"></button></div>
     <div id="crochet-content"></div>
-  </div><dialog id="crochet-dialog"></dialog>`;
+  </div><dialog id="crochet-dialog"></dialog><dialog id="crochet-pattern-board" aria-labelledby="pattern-board-title"></dialog>`;
   const content=$('#crochet-content'), dialog=$('#crochet-dialog');
   const add=$('#crochet-add');
+  const patternDialog=$('#crochet-pattern-board');
 
   function commit(next){
     try { storage.setItem(CROCHET_KEY,JSON.stringify(next)); }
@@ -362,7 +364,8 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
         <button type="button" class="crochet-link" data-counter-reset aria-label="Reset ${escape(counter.name)} counter" ${counter.count?'':'disabled'}>Reset</button>
         </div>${countChangeRow(counter,counter.name)}${instructionMarkup(counter.instruction,counter.count)}${checkpointMarkup(counterCheckpoint(project,counter))}</div>`).join('')}</div>
       <div class="crochet-checkpoint-actions"><button type="button" class="crochet-link" data-crochet-counter>Add counter</button>
-        <button type="button" class="crochet-link" data-crochet-checkpoint>${checkpoint?'Checkpoints':'Save checkpoint'}</button></div>
+        <button type="button" class="crochet-link" data-crochet-checkpoint>${checkpoint?'Checkpoints':'Save checkpoint'}</button>
+        <button type="button" class="crochet-link" data-pattern-board aria-haspopup="dialog">Pattern board</button></div>
       ${checkpoint?.photos?.length?`<div class="crochet-resume"><details class="crochet-photo-details"><summary>Latest checkpoint photos (${checkpoint.photos.length})</summary>${checkpointGallery(checkpoint.photos)}</details></div>`:''}
       <div class="crochet-worked"><span>Time worked <strong>${formatTime(worked)}</strong></span><button type="button" class="crochet-link" data-crochet-time aria-label="Log time for ${escape(project.name)}">Log time</button></div>
       <div class="crochet-worked"><span>Pattern changes <strong>${project.patternChanges.length}</strong></span>
@@ -405,6 +408,85 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
         ${data.yarn.length?`<ul class="crochet-yarn-list">${data.yarn.map(yarnRow).join('')}</ul>`:'<div class="crochet-empty"><h3>Your yarn basket is empty</h3><p>Add a yarn to track its colorway, dye lot, and how much you have left.</p></div>'}`;
     }
     if(view==='shopping')updateSubstitution();
+    if(patternDialog.open)renderPatternBoard();
+  }
+
+  function renderPatternBoard(){
+    const project=data.projects.find(item=>item.id===patternBoard.id);
+    if(!project){patternDialog.close();return;}
+    const photos=[...project.checkpoints].reverse().flatMap(point=>(point.photos||[]).map((photo,index)=>({
+      photo,index,point,key:JSON.stringify([point.id,index])
+    })));
+    const picture=photos.find(item=>item.key===patternBoard.photo)||photos[0];
+    patternBoard.photo=picture?.key;
+    patternBoard.picture=picture;
+    const counter=project.counters.find(item=>item.id===project.patternCounterId);
+    const name=counter?.name||'Rows',count=counterCount(project,counter);
+    const instruction=counter?counter.instruction:project.rowInstruction;
+    const pins=(picture?.photo.pins||[]).flatMap(pin=>{
+      const point=project.checkpoints.find(item=>item.id===pin.checkpointId);
+      return point?[{pin,point}]:[];
+    });
+    const point=project.checkpoints.find(item=>item.id===patternBoard.point)||picture?.point;
+    patternBoard.point=point?.id;
+    const saved=pins.find(item=>item.point.id===point?.id)?.pin;
+    const displayDate=point=>new Date(point.at).toLocaleDateString([],{dateStyle:'medium'});
+    patternDialog.innerHTML=`<header class="pattern-board-header"><div><span>Pattern board</span><h3 id="pattern-board-title" tabindex="-1">${escape(project.name)}</h3></div>
+      <button type="button" data-pattern-close aria-label="Close Pattern board">×</button></header>
+      <div class="pattern-board-layout"><section class="pattern-board-photo" aria-label="Progress photo">
+      ${picture?`<label>Progress photo<select data-pattern-photo>${photos.map(item=>
+        `<option value="${escape(item.key)}" ${item===picture?'selected':''}>${escape(item.photo.name)} · ${escape(displayDate(item.point))}</option>`).join('')}</select></label>
+        <div class="pattern-board-mat"><div class="pattern-board-image">
+          <img src="${escape(picture.photo.src)}" alt="${escape(picture.photo.name)}">
+          ${pins.map(({pin,point:target},index)=>`<button type="button" class="pattern-board-pin" data-pattern-marker="${escape(target.id)}"
+            style="left:${pin.x*100}%;top:${pin.y*100}%" aria-pressed="${point===target}" aria-label="Show checkpoint ${index+1}: ${escape(target.note)}">${index+1}</button>`).join('')}
+          <button type="button" data-pattern-placement aria-label="Set pin position with arrow keys" hidden></button><span class="pattern-board-pin pattern-board-preview" hidden aria-hidden="true">+</span>
+        </div></div>
+        <label>Checkpoint<select data-pattern-point>${[...project.checkpoints].reverse().map(item=>
+          `<option value="${escape(item.id)}" ${item===point?'selected':''}>${escape(displayDate(item))} · ${escape(item.note.slice(0,110))}</option>`).join('')}</select></label>
+        <div class="pattern-board-caption"><strong>${escape(checkpointCounts(point))}</strong><p>${escape(point.note)}</p></div>
+        <div class="pattern-board-actions"><button type="button" class="crochet-link" data-pattern-place>${saved?'Move pin':'Place pin'}</button>
+          ${saved?'<button type="button" class="crochet-link" data-pattern-remove>Remove pin</button>':''}
+          <button type="button" class="crochet-primary" data-pattern-save hidden>Save pin</button>
+          <button type="button" class="crochet-link" data-pattern-cancel hidden>Cancel</button></div>`:'<p>No progress photos yet. Save a checkpoint with a photo to begin.</p>'}
+        <button type="button" class="crochet-link" data-pattern-checkpoints>${picture?'Manage checkpoint photos':'Add checkpoint photo'}</button>
+      </section><section class="pattern-board-counter" aria-label="Active counter">
+        <label>Active counter<select data-pattern-counter><option value="">Rows</option>${project.counters.map(item=>
+          `<option value="${escape(item.id)}" ${item===counter?'selected':''}>${escape(item.name)}</option>`).join('')}</select></label>
+        <div class="pattern-board-count"><button type="button" data-pattern-step="-1" aria-label="Decrease ${escape(name)}" ${count?'':'disabled'}>−</button>
+          <output aria-label="${escape(name)} count">${number(count)}${(counter||project).goal?` <small>/ ${number((counter||project).goal)}</small>`:''}</output>
+          <button type="button" data-pattern-step="1" aria-label="Increase ${escape(name)}" ${count>=100000?'disabled':''}>+</button></div>
+        <section class="pattern-board-instruction"><h4>Next row instruction</h4>${instructionMarkup(instruction,count)||'<p>No instruction saved for this counter.</p>'}</section>
+        ${checkpointMarkup(counterCheckpoint(project,counter))}
+      </section></div><p class="pattern-board-status" role="status"></p>`;
+    patternBoard.pending=null;
+  }
+
+  function refreshPatternControl(selector){
+    render();
+    patternDialog.querySelector(selector)?.focus({preventScroll:true});
+  }
+
+  function showPatternPosition(){
+    const marker=patternDialog.querySelector('.pattern-board-preview'),pending=patternBoard.pending;
+    marker.style.left=pending.x*100+'%';marker.style.top=pending.y*100+'%';
+  }
+
+  function savePatternPin(remove){
+    const {picture,point,pending}=patternBoard;
+    const next=loadCrochet(storage),project=next.projects.find(item=>item.id===patternBoard.id);
+    const photo=project?.checkpoints.find(item=>item.id===picture.point.id)?.photos?.[picture.index];
+    const status=patternDialog.querySelector('[role=status]');
+    if(!photo||photo.src!==picture.photo.src||photo.name!==picture.photo.name||!project.checkpoints.some(item=>item.id===point)){
+      status.textContent='The photo or checkpoint changed. Reopen the board to see the latest version.';return;
+    }
+    const pins=loadCheckpointPins(photo.pins).filter(pin=>pin.checkpointId!==point);
+    if(!remove&&pins.length>=50){status.textContent='This photo already has 50 pins. Remove one to make room.';return;}
+    if(!remove)pins.push({checkpointId:point,...pending});
+    if(pins.length)photo.pins=pins;else delete photo.pins;
+    if(!commit(next))return;
+    refreshPatternControl('[data-pattern-place]');
+    patternDialog.querySelector('[role=status]').textContent=remove?'Pin removed.':'Checkpoint pinned.';
   }
 
   function substitutionMarkup(){
@@ -582,7 +664,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
 
   function saveEditor(form,remove,photos=[],fields=new FormData(form)){
     const {kind,id,counterId,checkpointId,usageProject,initialPhotos,openedCount,openedChange}=editor;
-    const next=['use','counter','projects'].includes(kind)?loadCrochet(storage):structuredClone(data);
+    const next=['use','counter','projects','checkpoint'].includes(kind)?loadCrochet(storage):structuredClone(data);
     const readInstruction=count=>rowInstruction({text:fields.get('instructionText'),row:fields.get('instructionRow')},count);
     const error=$('#crochet-form-error');
     const fail=message=>{error.hidden=false;error.textContent=message;};
@@ -614,6 +696,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
         if(remove){
           project.counters.splice(index,1);
           if(project.yarnForecastCounterId===counterId)delete project.yarnForecastCounterId;
+          if(project.patternCounterId===counterId)delete project.patternCounterId;
         }
         else{
           const name=clean(fields.get('name'),60);
@@ -661,7 +744,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     if(kind==='pattern-change')anchor=content.querySelector(`[data-crochet-id="${CSS.escape(id)}"] [data-crochet-pattern]`);
     if(kind==='counter'||kind==='checkpoint'){
       const card=content.querySelector(`[data-crochet-id="${CSS.escape(id)}"]`);
-      anchor=kind==='checkpoint'?card?.querySelector('[data-crochet-checkpoint]'):
+      anchor=kind==='checkpoint'?(patternDialog.open?patternDialog.querySelector('[data-pattern-checkpoints]'):card?.querySelector('[data-crochet-checkpoint]')):
         (counterId&&card?.querySelector(`[data-counter-id="${CSS.escape(counterId)}"] [data-crochet-counter]`))||card?.querySelector('.crochet-checkpoint-actions [data-crochet-counter]');
     }
     dialog.close();
@@ -697,6 +780,72 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
         row.querySelector(`:scope > .crochet-counter [${step}="-1"]:not(:disabled)`))?.focus();
     refreshProjectForecast(card,project);
   }
+  patternDialog.addEventListener('close',()=>{
+    const id=patternBoard?.id;
+    patternBoard=null;
+    (content.querySelector(`[data-crochet-id="${CSS.escape(id||'')}"] [data-pattern-board]`)||add).focus({preventScroll:true});
+  });
+  patternDialog.addEventListener('change',event=>{
+    const field=event.target;
+    if(field.matches('[data-pattern-photo],[data-pattern-point]')){
+      if(field.hasAttribute('data-pattern-photo')){patternBoard.photo=field.value;patternBoard.point='';}
+      else patternBoard.point=field.value;
+      renderPatternBoard();
+      patternDialog.querySelector(field.hasAttribute('data-pattern-photo')?'[data-pattern-photo]':'[data-pattern-point]').focus({preventScroll:true});
+    }else if(field.hasAttribute('data-pattern-counter')){
+      const next=loadCrochet(storage),project=next.projects.find(item=>item.id===patternBoard.id);
+      if(!project)return;
+      if(project.counters.some(item=>item.id===field.value))project.patternCounterId=field.value;
+      else delete project.patternCounterId;
+      if(commit(next))refreshPatternControl('[data-pattern-counter]');
+      else renderPatternBoard();
+    }
+  });
+  patternDialog.addEventListener('keydown',event=>{
+    if(!event.target.matches('[data-pattern-placement]')||!patternBoard.pending)return;
+    const direction={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
+    if(!direction)return;
+    event.preventDefault();
+    const step=event.shiftKey ? .05 : .01;
+    for(const [i,key] of ['x','y'].entries())patternBoard.pending[key]=Math.max(0,Math.min(1,patternBoard.pending[key]+direction[i]*step));
+    showPatternPosition();
+  });
+  patternDialog.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(!button)return;
+    const action=button.dataset;
+    if('patternClose' in action)return patternDialog.close();
+    if('patternCheckpoints' in action)return openEditor('checkpoint',patternBoard.id,button);
+    if(action.patternStep){
+      const counter=patternDialog.querySelector('[data-pattern-counter]').value||null;
+      const result=changeCounter(patternBoard.id,counter,Number(action.patternStep));
+      if(result.error){patternDialog.querySelector('[role=status]').textContent=result.error;return;}
+      refreshPatternControl(`[data-pattern-step="${action.patternStep}"]:not(:disabled)`);
+      if(!patternDialog.contains(document.activeElement))patternDialog.querySelector('[data-pattern-counter]').focus();
+      return;
+    }
+    if(action.patternMarker){
+      patternBoard.point=action.patternMarker;renderPatternBoard();
+      patternDialog.querySelector(`[data-pattern-marker="${CSS.escape(action.patternMarker)}"]`).focus({preventScroll:true});return;
+    }
+    if('patternPlace' in action){
+      const old=patternBoard.picture.photo.pins?.find(pin=>pin.checkpointId===patternBoard.point);
+      patternBoard.pending={x:old?.x??.5,y:old?.y??.5};
+      for(const selector of ['[data-pattern-placement]','.pattern-board-preview','[data-pattern-save]','[data-pattern-cancel]'])
+        patternDialog.querySelector(selector).hidden=false;
+      button.hidden=true;
+      showPatternPosition();patternDialog.querySelector('[data-pattern-placement]').focus({preventScroll:true});
+      patternDialog.querySelector('[role=status]').textContent='Click the photo or use arrow keys to position the pin, then choose Save pin.';
+    }
+    if('patternPlacement' in action&&event.detail&&patternBoard.pending){
+      const rect=button.getBoundingClientRect();
+      patternBoard.pending={x:Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width)),y:Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height))};
+      showPatternPosition();
+    }
+    if('patternSave' in action&&patternBoard.pending)savePatternPin(false);
+    if('patternRemove' in action)savePatternPin(true);
+    if('patternCancel' in action){renderPatternBoard();patternDialog.querySelector('[data-pattern-place]').focus({preventScroll:true});}
+  });
   root.addEventListener('click',event=>{
     const button=event.target.closest('button');
     if (!button) return;
@@ -710,6 +859,11 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     if ('crochetCounter' in action) openEditor('counter',id,button);
     if ('counterReset' in action) return openCounterReset(id,button);
     if ('crochetCheckpoint' in action) openEditor('checkpoint',id,button);
+    if ('patternBoard' in action){
+      patternBoard={id};
+      renderPatternBoard();patternDialog.showModal();
+      patternDialog.querySelector('h3').focus({preventScroll:true});
+    }
     if(action.checkpointPhotos&&editor?.kind==='checkpoint')openEditor('checkpoint',editor.id,button,action.checkpointPhotos);
     if('checkpointList' in action&&editor?.kind==='checkpoint')openEditor('checkpoint',editor.id,button);
     if ('crochetPattern' in action) openEditor('pattern-change',id,button);
