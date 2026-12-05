@@ -239,7 +239,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
 
   function inboxMarkup(tasks) {
     const visible=sortTasks(tasks.filter(task=>completed.checked||taskStatus(task)!=='done'));
-    return `<section class="planner-flat-inbox">${visible.map(task=>card(task,nextTaskDate(task,new Date(),completed.checked))).join('')||'<p class="planner-empty">Your Inbox is clear.</p>'}${quickForm('general',{})}</section>`;
+    return `<section class="planner-flat-inbox">${visible.map(task=>card(task,nextTaskDate(task,new Date(),completed.checked))).join('')||'<p class="planner-empty workspace-empty">Your Inbox is clear. Use Add task to capture something new.</p>'}${quickForm('general',{})}</section>`;
   }
 
   function todayMarkup(tasks) {
@@ -304,8 +304,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     return `<div class="planner-collection">
       <div class="work-view-presets">${Object.entries(workViewPresets).map(([key,preset])=>
         `<button type="button" data-pin-work-view="${key}">Pin ${preset.name}</button>`).join('')}</div>
-      ${listGroup('filters','My filters',filters.map(item=>row(item.name,'filter',item.id,'filter',icon('filters'))).join('')||'<p class="planner-empty">Save a search to revisit it anytime.</p>',{action:add('filter','Add filter'),count:filters.length})}
-      ${listGroup('labels','Labels',labels.map(label=>row(label,'label',label,'label',icon('label'))).join('')||'<p class="planner-empty">Create a label to organize related tasks.</p>',{action:add('label','Add label'),count:labels.length})}
+      ${listGroup('filters','My filters',filters.map(item=>row(item.name,'filter',item.id,'filter',icon('filters'))).join('')||'<p class="planner-empty workspace-empty">Save a search to revisit it anytime.</p>',{action:add('filter','Add filter'),count:filters.length})}
+      ${listGroup('labels','Labels',labels.map(label=>row(label,'label',label,'label',icon('label'))).join('')||'<p class="planner-empty workspace-empty">Create a label to organize related tasks.</p>',{action:add('label','Add label'),count:labels.length})}
       ${archived.length?listGroup('archived','Archived projects',archived.map(project=>row(project.name,'project',project.id,'project',icon('project'))).join('')):''}</div>`;
   }
 
@@ -643,7 +643,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         }).join('')}</div>`;
     }
     const completions=reportEvents(state(),{type:'task'}).filter(event=>event.day>=week.first&&event.day<=week.last).length;
-    const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty">Nothing here.</p>';
+    const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty workspace-empty">Nothing here.</p>';
     return header+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${week.focus.length}</dd></div><div><dt>Focus time</dt><dd>${hours(week.focus.reduce((sum,item)=>sum+item.focusMs,0)/60000)}</dd></div></dl>
       ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}

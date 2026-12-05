@@ -3866,8 +3866,9 @@ function blockEditor(){
   const occurrence=blockDraft?.scopeDay;
   return `${header('PLANNER',occurrence?'Edit occurrence':block?'Edit block':'Add a block')}
     ${occurrence?seriesEditLabel(occurrence,'occurrence'):''}
-    <p>${escape(task.text)}</p>
-    <form id="block-editor-form">
+    <form id="block-editor-form" class="workspace-editor-form">
+      <div class="workspace-editor-body">
+      <p class="workspace-editor-context">${escape(task.text)}</p>
       <div class="task-editor-grid">
         <div><label class="field-label" for="block-date">Date</label><input id="block-date" name="date" type="date" value="${escape(block?.date||blockDraft?.date||task.date||dayKey())}" required></div>
         <div><label class="field-label" for="block-time">Time</label><input id="block-time" name="time" type="time" value="${escape(block?.time||blockDraft?.time||task.time||'09:00')}" required></div>
@@ -3880,7 +3881,8 @@ function blockEditor(){
       <label class="block-pin-override" hidden><input type="checkbox" name="overridePin" disabled> Move this pinned block and keep it pinned</label>
       <p class="event-error" id="block-pin-error" role="alert" hidden></p>
       ${blockDraft?.originalOccurrence?'':flexibilityFields(block?.flexibility)}
-      <div class="panel-actions"><button class="panel-primary" type="submit">Save block</button>${block?'<button type="button" class="text-button" id="delete-block">Remove block</button>':''}</div>
+      </div>
+      <footer class="panel-actions workspace-editor-footer">${block?'<button type="button" class="text-button workspace-editor-danger" id="delete-block">Remove block</button>':''}<button class="panel-primary" type="submit">Save block</button></footer>
     </form>`;
 }
 function timerRoutines(){
@@ -4931,12 +4933,15 @@ function taskEditor(){
   return `${header(escape(projectName),task?'Edit task':'Add task')}
     ${taskDraft?.seriesOccurrence?seriesEditLabel(taskDraft.seriesOccurrence,'series'):''}
     ${taskDraft?.seriesOccurrence&&task?.seriesSchedules?.length?'<p class="calendar-series-note">Changing the series schedule replaces earlier This and following settings. Skipped dates and booked blocks keep their dates.</p>':''}
-    <form id="task-editor-form">
-      <div class="task-detail-grid">
+    <form id="task-editor-form" class="workspace-editor-form">
+      <div class="task-detail-grid workspace-editor-body">
         <div class="task-detail-main">
+          <div class="task-name-heading">
+            <label class="field-label" for="task-title">Task name</label>
+            <button type="button" class="text-button" data-editor-schedule>Jump to schedule</button>
+          </div>
           <div class="task-detail-title">
             ${canComplete?`<button class="task-detail-check" id="task-detail-complete" type="button" aria-pressed="${done}" aria-label="${done?'Reopen task':'Complete task'}">${done?'✓':''}</button>`:''}
-            <label class="sr-only" for="task-title">Task name</label>
             <textarea id="task-title" name="title" rows="2" maxlength="${Math.max(300,values.text?.length||0)}" placeholder="Task name" required>${escape(values.text)}</textarea>
           </div>
           ${task?gardenTaskReadiness(task,project?.archived):taskCaptureMatchRegion()}
@@ -5034,7 +5039,7 @@ function taskEditor(){
           </div>
         </div>
       </div>
-      <footer class="panel-actions task-detail-footer">${task?'<button type="button" class="text-button" id="delete-task">Delete task</button>':''}${task&&workspace==='calendar'?'<button type="button" class="text-button" data-convert-calendar-task>Change entry type</button>':''}<button class="panel-primary" type="submit">Save task</button></footer>
+      <footer class="panel-actions workspace-editor-footer">${task?'<button type="button" class="text-button workspace-editor-danger" id="delete-task">Delete task</button>':''}${task&&workspace==='calendar'?'<button type="button" class="text-button" data-convert-calendar-task>Change entry type</button>':''}<button class="panel-primary" type="submit">Save task</button></footer>
     </form>`;
 }
 function taskOccurrence(anchor){
@@ -6116,6 +6121,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   let panel=root.querySelector('#music-panel');
   if(id==='music'&&panel){panel.classList.remove('music-hidden','music-mini');panel.querySelector('.music-mini-bar').hidden=true;panel.setAttribute('aria-hidden','false');panel.setAttribute('aria-modal','true');panel.querySelector('h2').id='panel-title';panel.setAttribute('aria-labelledby','panel-title');panel.removeAttribute('aria-label');panel.inert=false;}
   else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
+  if(['task-editor','block-editor','event-editor'].includes(id))panel.classList.add('workspace-editor');
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
   if(id==='schedule-opening'||id==='day-canvas-gap')panel.classList.add('task-editor','event-editor');
@@ -6141,7 +6147,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='music')syncSound();
   positionPanel(panel,anchor);wake();
   if(id==='garden-landmark')landmarkPanelSize.observe(panel);
-  const firstControl=panel.querySelector(id==='appearance'?'input:checked':id==='event-editor'?'[name=title]':'input,textarea,select')||panel.querySelector('button');
+  const firstControl=panel.querySelector(id==='appearance'?'input:checked':id==='task-editor'||id==='event-editor'?'[name=title]':'input,textarea,select')||panel.querySelector('button');
   const initialFocus=panel.classList.contains('garden-settings-panel')||['replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','project-context','schedule-drop','garden-landmark','garden-comparison','garden-studio','garden-tools'].includes(id)||id==='task-editor'&&editingTaskId?panel.querySelector('#panel-title'):firstControl;
   if(initialFocus.id==='panel-title')initialFocus.tabIndex=-1;
   initialFocus.focus({preventScroll:true});
@@ -6717,7 +6723,10 @@ function updatePlannerViewport(){
   renderCalendarRail(plannerDays[first]);
   if(workspace==='calendar'&&actualCalendar){
     const hasVisible=timelineColumns.slice(first,last+1).some(column=>column.querySelector('[data-replay-session]'));
-    $('#actual-calendar-message').textContent=hasVisible?'Select a session to replay its timer events.':'No recorded focus for these dates.';
+    const message=$('#actual-calendar-message');
+    message.classList.toggle('workspace-empty',!hasVisible);
+    const messageText=hasVisible?'Select a session to replay its timer events.':'No recorded focus for these dates.';
+    if(message.textContent!==messageText)message.textContent=messageText;
   }
 }
 
@@ -9179,7 +9188,8 @@ function calendarEventEditor(){
   const heading=`${event||source?'Edit':'New'} ${type}`;
   return `${header('CALENDAR',heading)}
     ${eventDraft?.scope?seriesEditLabel(eventDraft.occurrenceDay,eventDraft.scope):''}
-    <form id="calendar-event-form" data-event-id="${escape(event?.id)}" data-source-task="${escape(source?.id)}">
+    <form id="calendar-event-form" class="workspace-editor-form" data-event-id="${escape(event?.id)}" data-source-task="${escape(source?.id)}">
+      <div class="workspace-editor-body">
       <fieldset class="calendar-entry-type" ${occurrenceOnly||following?'hidden':''}><legend class="sr-only">Entry type</legend>
         ${['event','task'].map(kind=>`<label><input class="sr-only" type="radio" name="entryType" value="${kind}" ${type===kind?'checked':''}><span>${kind==='event'?'Event':'Task'}</span></label>`).join('')}
       </fieldset>
@@ -9208,10 +9218,11 @@ function calendarEventEditor(){
       <p class="event-error" role="alert" hidden></p>
       ${!event&&!source?taskCaptureMatchRegion():''}
       ${following?'<div class="series-preview" data-series-preview aria-live="polite"></div>':''}
-      <div class="panel-actions">
+      </div>
+      <footer class="panel-actions workspace-editor-footer">
         ${event&&!following&&lastAnchor?.dataset.eventDay?`<button type="button" class="text-button" data-cancel-calendar-date>${repeats(event)?'Cancel this date':'Cancel this event'}</button>`:''}
-        ${event&&!occurrenceOnly&&!following?`<button type="button" class="text-button event-delete" id="delete-calendar-event">${repeats(event)?'Delete series':'Delete event'}</button>`:''}
-        <button class="panel-primary" data-save-calendar-entry>${following?'Save this and following':`Save ${type}`}</button></div>
+        ${event&&!occurrenceOnly&&!following?`<button type="button" class="text-button workspace-editor-danger" id="delete-calendar-event">${repeats(event)?'Delete series':'Delete event'}</button>`:''}
+        <button class="panel-primary" data-save-calendar-entry>${following?'Save this and following':`Save ${type}`}</button></footer>
     </form>`;
 }
 function syncCalendarEntry(form){
@@ -9709,6 +9720,7 @@ function changeSound(key,value){
 }
 
 root.addEventListener('click',e=>{
+  if(e.target.closest('[data-editor-schedule]')){$('#task-date')?.focus();return;}
   if(e.target.closest('[data-catch-up-review]')){catchUpPreview=null;showCatchUpStage();return;}
   if(e.target.closest('[data-catch-up-apply]')){saveCatchUp();return;}
   const officeQuestion=e.target.closest('[data-office-question]');

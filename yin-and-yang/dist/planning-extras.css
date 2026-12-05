@@ -280,7 +280,6 @@
   background: #e9dfef; color: #4f355c; border-color: #9c79ae;
 }
 #app[data-lighting="day"] .calendar-block.manual-event span { color: #604971; }
-#calendar-event-form { display: grid; gap: 12px; }
 #calendar-event-form .event-field { display: grid; gap: 5px; font-size: 13px; }
 #calendar-event-form .event-field[hidden] { display: none; }
 .event-date-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
@@ -1453,8 +1452,6 @@ button.project-context-item:hover { color: var(--planner-accent); }
 #app[data-workspace="calendar"] #calendar-panel .calendar-block span { color: var(--planner-muted); }
 #app[data-workspace="calendar"] #calendar-panel .planner-month-event { color: var(--planner-ink); }
 #app[data-workspace="calendar"] #calendar-panel .planner-popover { background: var(--surface-paper); }
-#app[data-workspace="calendar"] #panel-root .task-detail-panel { --surface-button: var(--calendar-focus); --surface-button-hover: var(--surface-accent); }
-#app[data-workspace="calendar"] #panel-root .task-detail-properties { background: var(--surface-raised); }
 #calendar-theme-control { display: flex; align-items: center; gap: 5px; color: var(--planner-muted); font-size: 11px; }
 .calendar-theme-symbol { display: none; }
 .calendar-theme-symbol svg { width: 15px; height: 15px; }

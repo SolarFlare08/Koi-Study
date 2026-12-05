@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="./garden-navigation.css">
   <link rel="stylesheet" href="./release-five.css">
   <link rel="stylesheet" href="./command-prompt.css">
+  <link rel="stylesheet" href="./workspace-ui.css">
 </head>
 <body>
   <main id="app" data-workspace="focus" aria-label="Yin and Yang study garden">
@@ -284,7 +285,7 @@
             <input id="calendar-jump-date" type="date" aria-label="Jump to calendar date">
           </div>
         </div>
-        <p id="actual-calendar-message" hidden></p>
+        <p id="actual-calendar-message" aria-live="polite" hidden></p>
         <div id="planner-board-tools">
           <input id="planner-jump-date" type="date" aria-label="Jump to date">
           <span id="planner-month"></span>

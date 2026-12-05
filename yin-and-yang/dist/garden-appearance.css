@@ -161,16 +161,9 @@
 #app[data-lighting="day"]:not([data-workspace="calendar"]) #calendar-panel .calendar-block span { color: var(--planner-muted); }
 #app[data-lighting="day"]:not([data-workspace="calendar"]) #calendar-panel .calendar-day-heading:hover { background: #c9e1d5; }
 #app[data-lighting="day"]:not([data-workspace="calendar"]) #calendar-panel :is(#planner-heading-actions button,#planner-board-tools nav button):hover { background: var(--planner-tint); }
-#app[data-lighting="day"]:not([data-workspace="calendar"]) #calendar-panel #planner-heading-actions .planner-heading-add:hover, #app[data-lighting="day"]:not([data-workspace="calendar"]) #calendar-panel .planner-primary:hover { background: #1f5147; }
 #app[data-lighting="day"]:not([data-workspace="calendar"]) #calendar-panel .planner-activity-icon { background: #d1e7dc; }
 #app[data-lighting="day"]:not([data-workspace="calendar"]) #calendar-panel .planner-activity-row[data-activity="focus"] .planner-activity-icon { background: #d8e9ee; }
 #app[data-lighting="day"]:not([data-workspace="calendar"]) #calendar-panel .planner-activity-row[data-activity="skipped"] .planner-activity-icon { background: #f0deda; }
-#app[data-lighting="day"] .task-detail-panel {
-  --surface-button:#356e63; --surface-button-hover:#27584f;
-}
-#app[data-lighting="day"] .task-detail-panel :is(.task-detail-properties,.task-detail-property,.panel-header,.task-detail-section,.task-detail-footer) { border-color: var(--surface-line); }
-#app[data-lighting="day"] .task-detail-properties { background: #e0ede8; }
-#app[data-lighting="day"] .task-detail-check:hover, #app[data-lighting="day"] .task-detail-check[aria-pressed="true"] { background: #c1ded1; }
 @media(max-width:410px) {
   #app .topbar { column-gap: 4px; padding-inline: 9px; }
   #app .topbar #objects { gap: 1px; }
