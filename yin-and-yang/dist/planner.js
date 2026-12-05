@@ -1,7 +1,7 @@
 import {blockProgressLabels,calendarAllDayTasks,calendarBlockIsVisible,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
-import {summarizeWeek,weeklyPlannedTime,weeklyProjectProgress,weeklyStudySummary} from './weekly-planning.js';
+import {summarizeWeek,weeklyPlannedTime,weeklyProjectProgress,weeklyStudySummary,weeklyVisualTimeline} from './weekly-planning.js';
 import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
 import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
@@ -62,6 +62,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   let parkedPlanner=null, calendarLayout='calendar', calendarProject='all';
   let reviewWeek=new Date(),includeWeeklyHandoffs=false,hideZeroFocusDays=false;
   let reviewTimeKind='';
+  let reviewVisualPoints=new Map(),reviewVisualSelection='';
   let calendarImportDraft;
   let calendarImportRequest=0;
   let projectOverviewMarkup='';
@@ -486,6 +487,78 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   }
   const reviewClock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
   const reviewStamp=at=>`${shortDay(new Date(at))} · ${reviewClock(at)}`;
+  function weeklyVisualDetail(){
+    const selected=reviewVisualPoints.get(reviewVisualSelection);
+    if(!selected)return '<p>Select a block, overrun, open gap, or milestone to see its details.</p>';
+    const {kind,day,item,title}=selected;
+    const stamp=day.day.toLocaleDateString([],{weekday:'long',month:'short',day:'numeric'});
+    const range=kind==='milestone'?stamp:kind==='all-day'?`${stamp} · All day`:
+      `${stamp} · ${timeLabel(item.start)} – ${timeLabel(item.end)}`;
+    const sessions=kind==='milestone'||kind==='all-day'?[]:kind==='actual'?[item]:
+      day.actual.filter(block=>block.start<item.end&&block.end>item.start);
+    const groups=new Map();
+    for(const block of sessions){
+      const {session,segment}=block;
+      if(!groups.has(session.id))groups.set(session.id,{session,blocks:[]});
+      groups.get(session.id).blocks.push(block);
+    }
+    const ids=new Set(kind==='milestone'?item.taskIds:item.task?[item.task.id]:[]);
+    for(const block of sessions)if(block.segment.taskId)ids.add(block.segment.taskId);
+    const tasks=state().tasks.filter(task=>ids.has(task.id));
+    return `<header><div><h4>${escape(title)}</h4><p>${escape(range)}</p></div>
+      ${item.overrun?`<span class="weekly-visual-over">${milestoneTime(item.overrun)} past the planned block</span>`:''}</header>
+      ${kind==='milestone'?`<p>Completed milestone${item.project?` · ${escape(item.project)}`:''}</p>`:kind==='all-day'?'':groups.size?
+        `<ul class="weekly-visual-sessions">${[...groups.values()].map(({session,blocks})=>`<li>
+          <div><strong>${escape([...new Set(blocks.map(block=>block.segment.title||'Focus session'))].join(', '))}</strong>
+          <small>${blocks.map(block=>`${timeLabel(Math.max(item.start,block.start))}–${timeLabel(Math.min(item.end,block.end))}`).join(' · ')}
+          ${session.estimated?' · Estimated time':''}</small></div>
+          <button type="button" data-replay-session="${escape(session.id)}" aria-haspopup="dialog">Open replay</button></li>`).join('')}</ul>`:
+        '<p>No focus sessions overlap this window.</p>'}
+      ${tasks.length?`<div class="weekly-visual-task-links">${tasks.map(task=>`<button type="button" data-week-task="${escape(task.id)}" aria-haspopup="dialog">Open ${escape(task.text)}</button>`).join('')}</div>`:''}`;
+  }
+  function weeklyVisualMarkup(timeline){
+    const {from,to,days}=timeline;
+    const ticks=Array.from({length:Math.ceil((to-from)/120)},(_,index)=>from+index*120);
+    const pos=minute=>(minute-from)/(to-from)*100;
+    const taskTitles=new Map(state().tasks.map(task=>[task.id,task.text]));
+    reviewVisualPoints=new Map();
+    const button=(day,item,kind,index,title)=>{
+      const key=`${day.key}:${kind}:${index}`;
+      reviewVisualPoints.set(key,{kind,day,item,title});
+      const span=item.end-item.start;
+      const timing=kind==='milestone'?'Completed milestone':kind==='all-day'?'All day':`${timeLabel(item.start)} – ${timeLabel(item.end)}`;
+      const style=Number.isFinite(span)?`style="--week-top:${pos(item.start)}%;--week-length:${pos(item.end)-pos(item.start)}%;--week-lane:${item.lane??0};--week-lanes:${item.lanes??1}"`:'';
+      const label=[title,timing,item.overrun?`${milestoneTime(item.overrun)} over`:''].filter(Boolean).join(' · ');
+      return `<button type="button" class="weekly-visual-${kind}" data-week-point="${key}" ${style}
+        ${span<28?'data-week-compact':''} ${item.overrun?'data-week-overrun':''} title="${escape(label)}" aria-label="${escape(label)}"
+        aria-controls="weekly-visual-detail" aria-pressed="${key===reviewVisualSelection}">
+        <strong>${escape(title)}</strong>${item.overrun?`<small>+${milestoneTime(item.overrun)}</small>`:''}</button>`;
+    };
+    const columns=days.map(day=>{
+      const date=day.day.toLocaleDateString([],{weekday:'short',day:'numeric'});
+      return `<section class="weekly-visual-day" aria-label="${escape(date)}"><time datetime="${day.key}">${escape(date)}</time>
+        <div class="weekly-visual-tracks">
+          <div class="weekly-visual-lane">${day.gaps.map((item,index)=>button(day,item,'gap',index,`Open ${milestoneTime(item.end-item.start)}`)).join('')}
+          ${day.planned.map((item,index)=>button(day,item,'planned',index,item.task?.text||item.event.title)).join('')}</div>
+          <div class="weekly-visual-lane">${day.actual.map((item,index)=>button(day,item,'actual',index,item.segment.title||taskTitles.get(item.segment.taskId)||'Focus session')).join('')}</div>
+        </div>
+        <div class="weekly-visual-milestones">${day.allDay.map((item,index)=>button(day,item,'all-day',index,item.task?.text||item.event.title)).join('')}
+        ${day.milestones.map((item,index)=>button(day,item,'milestone',index,item.title)).join('')}</div></section>`;
+    });
+    if(!reviewVisualPoints.has(reviewVisualSelection))reviewVisualSelection='';
+    return `<section class="weekly-time weekly-visual" aria-labelledby="weekly-visual-title">
+      <header><h3 id="weekly-visual-title">Week timeline</h3><div class="weekly-visual-key">
+        <span data-week-key="planned">Planned</span><span data-week-key="actual">Actual focus</span>
+        <span data-week-key="overrun">Overrun</span><span data-week-key="gap">Open gap</span><span data-week-key="milestone">Completed milestone</span>
+      </div></header>
+      <div class="weekly-visual-scroll" role="region" aria-label="Seven-day timeline" tabindex="0">
+        <div class="weekly-visual-grid" style="--week-grid-step:${120/(to-from)*100}%">
+          <div class="weekly-visual-clock" aria-hidden="true"><div>${ticks.map(at=>`<span style="top:${pos(at)}%">${timeLabel(at)}</span>`).join('')}</div></div>
+          ${columns.join('')}</div></div>
+      <section id="weekly-visual-detail" aria-label="Timeline details" tabindex="-1">${weeklyVisualDetail()}</section>
+    </section>`;
+  }
+
   function weeklyTimeMarkup(plan){
     if(!plan.planned)return '<section class="weekly-time"><h3>Where planned time went</h3><p>No elapsed timed task blocks this week.</p></section>';
     const selected=reviewTimeKind;
@@ -572,6 +645,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const completions=reportEvents(state(),{type:'task'}).filter(event=>event.day>=week.first&&event.day<=week.last).length;
     const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty">Nothing here.</p>';
     return header+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${week.focus.length}</dd></div><div><dt>Focus time</dt><dd>${hours(week.focus.reduce((sum,item)=>sum+item.focusMs,0)/60000)}</dd></div></dl>
+      ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
       ${weeklyOverrunMarkup(weeklyOverruns(state(),reviewWeek))}
       ${weeklyGoalsMarkup(week)}
@@ -1502,9 +1576,18 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       },details.length?details:[{title:source,before:'Calendar imported',after:'Import removed'}]));
     }
     if(data.reviewStep){
+      reviewVisualSelection='';
       reviewWeek=data.reviewStep==='0'?new Date():shiftDay(reviewWeek,Number(data.reviewStep));
       renderContent();content.querySelector(`[data-review-step="${data.reviewStep}"]`)?.focus();return;
     }
+    if(data.weekPoint&&reviewVisualPoints.has(data.weekPoint)){
+      reviewVisualSelection=data.weekPoint;
+      for(const point of content.querySelectorAll('[data-week-point]'))point.setAttribute('aria-pressed',String(point===button));
+      const detail=$('#weekly-visual-detail');
+      detail.innerHTML=weeklyVisualDetail();detail.focus();
+      return;
+    }
+    if(data.weekTask)return editTask(data.weekTask,button);
     if(view==='review'&&Object.hasOwn(weeklyTimeKinds,data.reviewTimeKind)){
       reviewTimeKind=reviewTimeKind===data.reviewTimeKind?'':data.reviewTimeKind;
       renderContent();

@@ -1,9 +1,73 @@
-import {calendarBlocks,calendarTaskBlock,allDayEvents,shiftDay,weekDays} from './calendar.js';
+import {calendarAllDayTasks,calendarBlocks,calendarTaskBlock,allDayEvents,layoutBlocks,planningEventRanges,shiftDay,timeMinutes,weekDays} from './calendar.js';
 import {dayKey,taskOccursOn,taskStatus} from './state.js';
 import {countReadingChapters} from './reading-shelf.js';
 import {reportEvents} from './planner-report.js';
 import {sessionHandoff} from './session-handoff.js';
-import {replaySessions} from './focus-replay.js';
+import {replayBlocks,replaySessions} from './focus-replay.js';
+import {unavailableRanges} from './availability.js';
+import {milestoneProgress} from './project-planning.js';
+
+export function weeklyVisualTimeline(state,tasks,date,now=Date.now()){
+  const dates=weekDays(date),first=dayKey(dates[0]),last=dayKey(dates[6]);
+  const taskIndex=new Map(state.tasks.map(task=>[task.id,task])),completions=new Map(),milestones=[];
+  for(const event of reportEvents(state,{type:'task'})){
+    if(event.day&&(!completions.has(event.taskId)||event.day<completions.get(event.taskId)))completions.set(event.taskId,event.day);
+  }
+  for(const project of state.projects){
+    for(const milestone of project.milestones||[]){
+      if(!milestoneProgress(milestone,taskIndex).complete)continue;
+      const days=milestone.taskIds.map(id=>completions.get(id));
+      if(days.some(day=>!day))continue;
+      milestones.push({day:days.sort().at(-1),title:milestone.name,project:project.name,taskIds:milestone.taskIds});
+    }
+  }
+  for(const item of state.gardenGrowth||[]){
+    if(item.kind==='milestone')milestones.push({day:item.day,title:item.title,taskIds:[]});
+  }
+  const sessions=replaySessions(state.history.filter(item=>item.finishedAt>=+dates[0]),state.timer,+now);
+  const lastBookingBySession=new Map();
+  const events=state.calendarEvents||[];
+  let from=9*60,to=17*60;
+  const days=dates.map(day=>{
+    const key=dayKey(day);
+    const planned=calendarBlocks(tasks,day,events);
+    const dayEvents=allDayEvents(events,day);
+    const allDay=[...dayEvents.map(event=>({event})),...calendarAllDayTasks(tasks,day,true).map(task=>({task}))];
+    const slices=replayBlocks(sessions,day).filter(({segment})=>segment.end>segment.at);
+    const actual=layoutBlocks(slices).map(block=>{
+      const {taskId}=block.segment;
+      if(!taskId)return {...block,overrun:0};
+      if(!lastBookingBySession.has(block.session))lastBookingBySession.set(block.session,new Map());
+      const bookings=lastBookingBySession.get(block.session);
+      let latest=bookings.get(taskId);
+      for(const slot of planned){
+        if(slot.task?.id!==taskId||block.start>=slot.end||block.end<=slot.start)continue;
+        if(latest?.day!==key||slot.end>latest.end)latest={day:key,end:slot.end};
+      }
+      if(latest)bookings.set(taskId,latest);
+      const overrun=latest?Math.max(0,block.end-Math.max(block.start,latest.day===key?latest.end:0)):0;
+      return {...block,overrun};
+    });
+    for(const item of [...planned,...actual]){
+      from=Math.min(from,Math.floor(item.start/60)*60);
+      to=Math.max(to,Math.ceil(item.end/60)*60);
+    }
+    const until=Math.min(17*60,timeMinutes(state.replanCutoff)||1440),gaps=[];
+    const busy=[...planned,...planningEventRanges(events,day,state.planningCooldown),...unavailableRanges(state.availability||[],day)]
+      .sort((a,b)=>a.start-b.start);
+    let start=9*60;
+    if(!dayEvents.length){
+      for(const item of busy){
+        if(item.start>=until)break;
+        if(item.start-start>=30)gaps.push({start,end:item.start});
+        start=Math.max(start,item.end);
+      }
+      if(until-start>=30)gaps.push({start,end:until});
+    }
+    return {day,key,allDay,planned,actual,gaps,milestones:milestones.filter(item=>item.day===key)};
+  });
+  return {first,last,from,to,days};
+}
 
 export function weeklyPlannedTime(state,tasks,date,now=Date.now()){
   const days=weekDays(date), start=+days[0], end=Math.min(+shiftDay(days[6],1),+now);

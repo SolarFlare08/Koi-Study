@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.20',date:'2026-12-05',title:'Weekly Review timeline',changes:[
+    'Compare seven days of planned blocks, actual focus, availability gaps, and completed milestones on one timeline.',
+    'Select an overrun or gap to inspect its sessions, open a replay, or jump to the underlying task.'
+  ]},
   {version:'6.3.19',date:'2026-12-05',title:'Garden lighting pass',changes:[
     'Pagodas and lanterns cast warm reflections across the lake. Nearby scenery catches their light and trees cast longer shadows at sunset.',
     'Still preserves the same lighting with steady water reflections.'

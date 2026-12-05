@@ -878,8 +878,18 @@ export const helpTopics = [
       'Check Hide zero-focus days to omit empty dates from the focus table. Printed next steps show the project or Inbox beside the task name.',
       'Use `Move to today` on eligible carried-over tasks to bring them back into today’s plan.'],
     tip:'Overrun patterns covers the selected week and the three preceding weeks. It groups completed tasks by recognizable labels or titles, using the first saved label for custom types. It flags overruns of at least one minute. Define first step tracks setup focus, and pause notes mentioning setup or interruptions add evidence without changing the recorded focus time.',
-    action:'review', actionLabel:'Open Weekly review', related:['workload','reporting','tomorrow'],
+    action:'review', actionLabel:'Open Weekly review', related:['weekly-visual-timeline','workload','reporting','tomorrow'],
     keywords:'overrun patterns find cause underestimate setup interruption task type logged pauses'
+  },
+  {
+    id:'weekly-visual-timeline',group:'Calendar & planning',title:'Read the Weekly Review timeline',
+    summary:'Compare the time you booked with recorded focus, open gaps, and milestones.',
+    steps:['Open Planner → `Weekly review` and find `Week timeline`. Each date shows planned blocks on the left and actual focus on the right. All-day items and completed milestones sit below the timed lanes.',
+      'Select a block, a dashed `Open gap`, or a warm-colored `Overrun`. Details show the date, time, and overlapping focus sessions. Select `Open replay` to see the full session, or use an `Open` task button to jump to its editor.',
+      'Select a completed milestone to see its project and linked tasks. It appears on the date its last linked task was completed. Milestones recorded in Garden show on their recorded date.'],
+    tip:'Open gaps show at least 30 consecutive minutes between 9 AM and 5 PM within your availability and cutoff. Calendar bookings and event buffers reserve time. A gap on the plan can still contain recorded focus.',
+    action:'review',actionLabel:'Open Weekly review',related:['weekly-review','focus-replay','availability'],
+    keywords:'weekly visual timeline timeline details open gap overrun open replay completed milestone'
   },
   {
     id:'workload', group:'Calendar & planning', title:'Preview workload and daily capacity',

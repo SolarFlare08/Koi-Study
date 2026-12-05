@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseCalendarImport,previewCalendarImport} from '../dist/calendar-import.js';
 import {calendarBlocks,allDayEvents} from '../dist/calendar.js';
-import {summarizeWeek,weeklyPlannedTime,weeklyStudySummary} from '../dist/weekly-planning.js';
+import {summarizeWeek,weeklyPlannedTime,weeklyStudySummary,weeklyVisualTimeline} from '../dist/weekly-planning.js';
 import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
 import {freshState,loadState} from '../dist/state.js';
 import {loadGardenSchedule,scheduledAppearance} from '../dist/garden-appearance.js';
@@ -35,6 +35,46 @@ test('weekly planned time includes the spillover of a block that starts before t
   const plan=weeklyPlannedTime(state,state.tasks,now,+now);
   assert.equal(plan.totals.unused,1800000);
   assert.equal(new Date(plan.unused[0].from).getHours(),0);
+});
+
+test('weekly review plots dated milestones, focus overruns, and calendar gaps around buffers',()=>{
+  const state=freshState(),day='2026-12-02',at=time=>+new Date(day+'T'+time);
+  state.tasks=[
+    {id:'reading',text:'Chapter review',date:day,time:'10:00',estimate:40,done:true,completedOn:day},
+    {id:'sources',text:'Gather sources',done:true,completedOn:'2026-12-01'},
+    {id:'undated',text:'Legacy completion',done:true}
+  ];
+  state.projects=[{id:'course',name:'Course',milestones:[
+    {name:'Ready for exam',date:'2026-12-05',taskIds:['reading','sources']},
+    {name:'Unknown finish date',taskIds:['undated']}
+  ]}];
+  state.calendarEvents=[
+    {id:'lecture',title:'Lecture',start:at('12:00'),end:at('12:30'),bufferBefore:15,bufferAfter:20},
+    {id:'travel',title:'Travel',day:'2026-12-03',endDay:'2026-12-04'}
+  ];
+  state.history=[
+    {id:'reading-session',mode:'focus',taskId:'reading',finishedAt:at('11:00'),focusMs:50*60000},
+    {id:'free-session',mode:'focus',finishedAt:at('13:30'),focusMs:20*60000}
+  ];
+  const week=weeklyVisualTimeline(state,state.tasks,new Date(at('14:00')),at('14:00'));
+  assert.deepEqual([week.days.length,week.first,week.last],[7,'2026-11-30','2026-12-06']);
+  const wednesday=week.days[2],thursday=week.days[3];
+  assert.deepEqual(wednesday.planned.map(block=>[block.start,block.end]),[[600,640],[720,750]]);
+  assert.deepEqual(wednesday.actual.map(block=>[block.session.id,block.overrun]),[['reading-session',20],['free-session',0]]);
+  assert.deepEqual(wednesday.gaps,[
+    {start:540,end:600},{start:640,end:705},{start:770,end:1020}
+  ]);
+  assert.equal(thursday.allDay[0].event.title,'Travel');
+  assert.deepEqual(thursday.gaps,[]);
+  assert.deepEqual(week.days.flatMap(item=>item.milestones.map(m=>[item.key,m.title])),[[day,'Ready for exam']]);
+});
+
+test('the weekly timeline carries a running overrun past midnight',()=>{
+  const state=freshState(),now=new Date('2026-12-03T01:00');
+  state.tasks=[{id:'read',text:'Read',date:'2026-12-02',time:'23:30',estimate:25}];
+  state.history=[{id:'night',mode:'focus',taskId:'read',finishedAt:+new Date('2026-12-03T00:15'),focusMs:30*60000}];
+  const {days}=weeklyVisualTimeline(state,state.tasks,now,+now);
+  assert.deepEqual([days[2].actual[0].overrun,days[3].actual[0].overrun],[5,15]);
 });
 
 test('import preview matches moved events, honors explicit cancellations, and keeps old and unsupported entries',()=>{
