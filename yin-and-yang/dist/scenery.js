@@ -2,13 +2,13 @@ export {blossomMarkup} from './landscape.js';
 import {daylight,blend,sunPosition} from './daylight.js';
 import {gardenFrame,gardenLandmarkKey,defaultGardenDesign,gardenScenery,gardenSceneryObject,gardenSceneryTransform} from './garden-layout.js';
 import {gardenPieces} from './garden-pieces.js';
-import {styledBoat} from './garden-ornaments.js';
-import {renderGardenProps} from './garden-props.js';
+import {lampReflection,styledBoat,styledBoatLamps,treeShadow} from './garden-ornaments.js';
+import {gardenLightSources,propLightTint,reflectedGardenLights,renderGardenProps} from './garden-props.js';
 import {pine,rock,daySwallow,sceneReeds,lowIsland,stoneCairn,westCloud,lakeRipplePath,starDiamond,moonFace} from './garden-scene-art.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenWeather,sceneProgress,sceneryWeatherLayers} from './garden-appearance.js';
 import {alternateBoats,alternateBoatLights,mountainSnowCut,seasonalTree,shoreDetails,snowbank,weatherMarkup} from './seasonal-scenery.js';
-const boatOrigin='783 751';
+const boatPosition=[783,751],boatOrigin=boatPosition.join(' ');
 const lakeRipples=[
   [233,600,97,5],[482,590,118,4],[889,604,102,6],[1113,583,147,4],
   [321,660,149,7],[683,647,106,5],[1010,681,172,6],
@@ -157,7 +157,7 @@ export function gardenConstellationSketch(item){
 }
 
 export function gardenGrowthMarkup(history,{courses=[],through='',visible,design=defaultGardenDesign}={}){
-  const trees=[],lanterns=[],lights=[];
+  const trees=[],lanterns=[],lights=[],reflections=[];
   const stars=[],swallows=[],cairns=[];
   const {assigned,unlocked}=gardenStarProgress(history,{through,visible});
   for(const item of unlocked){
@@ -184,9 +184,10 @@ export function gardenGrowthMarkup(history,{courses=[],through='',visible,design
     const placed=Object.hasOwn(design.placements,gardenLandmarkKey(item));
     const transform=`translate(${x} ${y}) scale(${scale})`;
     if(item.kind==='project'){
-      trees.push({y,art:(placed?landmarkGround(x,y,Math.max(.66,scale*3)):"")+shoreTree(x,y,scale)});
+      trees.push({y,art:(placed?landmarkGround(x,y,Math.max(.66,scale*3)):"")+treeShadow(x,y,scale)+shoreTree(x,y,scale)});
       if(!placed&&x>=684&&x<=786)hasIsland=true;
     }else if(item.kind==='book'){
+      reflections.push(lampReflection(x,y+3*scale,scale*.55,'book'));
       lanterns.push(`<g transform="${transform}">
         <ellipse rx="12" ry="3" fill="#385e5b" opacity=".35"/>
         <path d="M-8-1h16l-3 3H-5Z" fill="#795f53"/>
@@ -196,7 +197,6 @@ export function gardenGrowthMarkup(history,{courses=[],through='',visible,design
       lights.push(`<g transform="${transform}">
         <ellipse cy="-6" rx="24" ry="16" fill="url(#lamp-halo)"/>
         <path d="M-4-8h8l-1 6h-6Z" fill="#ffe0a1"/>
-        <path d="M-5 5H5m-3 3h6" stroke="#ffd498" stroke-linecap="round" opacity=".43"/>
       </g>`);
     }else if(item.kind==='test'){
       const artwork=courseStars.has(index)?starPoint(0,0,magnitude):earnedStarSparkle(item.sourceId);
@@ -210,7 +210,7 @@ export function gardenGrowthMarkup(history,{courses=[],through='',visible,design
   }
   const island=hasIsland?`<g transform="translate(734 682)">${lowIsland('url(#shore)')}</g>`:'';
   return {trees:island+trees.sort((a,b)=>a.y-b.y).map(tree=>tree.art).join(''),
-    lanterns:lanterns.join(''),lights:lights.join(''),stars:stars.join(''),swallows:swallows.join(''),cairns:cairns.join('')};
+    lanterns:lanterns.join(''),lights:lights.join(''),reflections:reflections.join(''),stars:stars.join(''),swallows:swallows.join(''),cairns:cairns.join('')};
 }
 
 const fieldSketches={
@@ -257,16 +257,29 @@ const seasonalBoatLights=()=>`<g transform="translate(${boatOrigin})">
   </g>`;
 const boatPiece=(style,lights=false)=>style==='seasonal'?(lights?seasonalBoatLights():seasonalBoat()):
   `<g transform="translate(${boatOrigin})">${styledBoat(style,lights)}</g>`;
-const propPiece=stack=>({option:'props',key:design=>JSON.stringify(design.props||[]),render:items=>renderGardenProps(items||[],stack)});
-const scenicPiece=section=>({option:'scenery',key:design=>JSON.stringify(design.scenery||{}),render:(_,design)=>
-  Object.keys(gardenScenery).filter(id=>gardenScenery[id].section===section).map(id=>{
+function boatReflections(style){
+  const [x,y]=boatPosition;
+  const glint=offset=>lampReflection(x+offset,y+11,.46,'boat');
+  if(style!=='seasonal')return styledBoatLamps(style).map(([offset])=>glint(offset)).join('');
+  return [['spring',3],['summer',-3],['autumn',28],['winter',-16]].map(([season,offset])=>
+    `<g class="season-layer ${season}-scene">${glint(offset)}</g>`).join('');
+}
+const lightingKey=design=>JSON.stringify([design.props,design.pavilion,design.pavilionPosition,design.pavilionSize,design.lantern,design.path]);
+const propPiece=stack=>({option:'props',key:lightingKey,render:(items,design)=>renderGardenProps(items||[],stack,gardenLightSources(design))});
+const scenicPiece=section=>({option:'scenery',key:design=>lightingKey(design)+JSON.stringify(design.scenery||{}),render:(_,design)=>{
+  const lamps=gardenLightSources(design);
+  return Object.keys(gardenScenery).filter(id=>gardenScenery[id].section===section).map(id=>{
     const item=gardenSceneryObject(design,id);
     if(item.hidden)return '';
     const art=item.kind==='shorepine'?shoreTree(0,0,1):item.kind==='boulder'?rock(0,0,1):sceneReeds(0,0);
-    return `<g data-garden-scenery="${id}" transform="${gardenSceneryTransform(item)}">${art}</g>`;
-  }).join('')});
+    const shadow=item.kind==='shorepine'?treeShadow(item.x,item.y,item.scale*item.size/100):'';
+    return shadow+`<g data-garden-scenery="${id}" transform="${gardenSceneryTransform(item)}"${propLightTint(item.x,item.y,lamps)}>${art}</g>`;
+  }).join('');
+}});
 const scenePieces={...gardenPieces,props:propPiece('middle'),backProps:propPiece('back'),frontProps:propPiece('front'),skyProps:propPiece('sky'),
   farScenery:scenicPiece('far'),westScenery:scenicPiece('west'),shoreScenery:scenicPiece('shore'),
+  reflectedLights:{option:'pavilion',key:lightingKey,render:(_,design)=>reflectedGardenLights(design)},
+  boatReflections:{option:'boat',render:boatReflections},
   boat:{option:'boat',render:style=>boatPiece(style)},
   boatLights:{option:'boat',render:style=>boatPiece(style,true)}};
 const pieceKey=(piece,design)=>piece.key?.(design)||'';
@@ -287,6 +300,7 @@ export function applyGardenDesign(scene,design){
 }
 export function renderLandscape(design=defaultGardenDesign){return `<svg class="world" viewBox="${gardenFrame(design.camera).join(' ')}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
 <defs>
+<linearGradient id="tree-shadow-fade"><stop stop-color="#20394a" stop-opacity=".12"/><stop offset="1" stop-color="#20394a" stop-opacity=".72"/></linearGradient>
 <linearGradient id="air" x2="0" y2="1"><stop id="zenith" stop-color="#c8d9d7"/><stop id="sky-middle" offset=".67" stop-color="#eee4d4"/><stop id="horizon" offset="1" stop-color="#f5d9ba"/></linearGradient>
 <linearGradient id="season-sky" x2="0" y2="1"><stop stop-color="var(--season-sky,#dce9e8)" stop-opacity="0"/><stop offset="1" stop-color="var(--season-sky,#dce9e8)" stop-opacity="var(--season-sky-strength,0)"/></linearGradient>
 <linearGradient id="far" x2="0" y2="1"><stop stop-color="var(--far-ridge,#a6bdb9)"/><stop offset="1" stop-color="var(--far-base,#d6dcd0)"/></linearGradient>
@@ -377,6 +391,9 @@ ${pieceMarkup("mountains",design)}
 <path class="valley-fog shore-fog" fill="url(#mist)" d="M0 474h1600v133H0z"/>
 <g id="shine"><ellipse cx="0" cy="640" rx="105" ry="150" fill="url(#halo)" opacity=".35"/><g stroke="#fff1cd" stroke-linecap="round" opacity=".65"><path d="M-64 556H62M-43 563H49M-78 575H66M-28 590H42M-62 612H82M-38 646H59M-69 695H51"/><path d="M-108 573h19m169 27h32m-132 62h24m-65 66h34" opacity=".5"/></g></g>
 ${lakeRippleMarkup()}
+${pieceMarkup('reflectedLights',design)}
+${pieceMarkup('boatReflections',design)}
+<g id="garden-growth-reflections"/>
 <g fill="none" stroke="#f3ebcf" stroke-linecap="round">
   <path class="lake-glimmer" d="M650 734h20m-12 5h7" opacity="0"/>
   <path class="lake-glimmer glimmer-late" d="M878 704h13m-8 4h4" opacity="0"/>
@@ -451,6 +468,9 @@ function paintLight(nodes,p,lighting,width,height){
   nodes.app.style.setProperty('--prop-night-visibility',light.starlight>0?'visible':'hidden');
   nodes.app.style.setProperty('--prop-starlight',light.starlight);
   nodes.app.style.setProperty('--prop-lamplight',light.lamplight);
+  const lowSun=Math.min(1,Math.max(0,(k-.62)/.21))*light.sunlight;
+  nodes.app.style.setProperty('--sunset-tree-shadow',lowSun*.7);
+  nodes.app.style.setProperty('--sunset-shadow-length',.42+lowSun*.58);
   nodes.app.toggleAttribute('data-sky-landmarks',light.starlight>0||dayOnly);
   nodes.lamps.setAttribute('opacity',light.lamplight);
   const scale=Math.max(width/1600,height/900);

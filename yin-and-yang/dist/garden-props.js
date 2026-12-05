@@ -1,6 +1,6 @@
 import {gardenPropLayer,gardenPropTypes,gardenPropsInOrder} from './garden-layout.js';
-import {gardenLantern,pavilionArtwork} from './garden-ornaments.js';
-import {shorePath} from './garden-pieces.js';
+import {gardenLantern,lampReflection,pavilionArtwork,pavilionLightAnchor,treeShadow} from './garden-ornaments.js';
+import {shoreLanternPoints,shorePath} from './garden-pieces.js';
 import {pine,rock,sceneReeds,daySwallow,lowIsland,stoneCairn,westCloud,lakeRipplePath,starDiamond,moonFace} from './garden-scene-art.js';
 import {seasonalTree,shoreFlowers,fallenLeaves,lotus,lakeDragonfly} from './seasonal-scenery.js';
 
@@ -164,7 +164,7 @@ const lanternPost='<ellipse cy="2" rx="17" ry="3.8" fill="#456b64" opacity=".23"
 
 export function gardenPropArtwork(kind,lights=false){
   const {group,style}=gardenPropTypes[kind]||{};
-  if(group==='pavilion')return pavilionArtwork(style,{reflection:true},lights);
+  if(group==='pavilion')return pavilionArtwork(style,{},lights);
   if(group==='lantern')return (lights?'':lanternPost)+gardenLantern(style,9,-34,{lit:lights,scale:1.3});
   if(group==='path'){
     if(lights&&style!=='lanterns')return '';
@@ -176,12 +176,35 @@ export function gardenPropTransform({x,y,size,kind,rotation,flipped}){
   const scale=gardenPropLayer(kind)==='ground'?Math.round(size*(.79+(y-446)/1000))/100:size/100;
   return `translate(${x} ${y})${rotation?` rotate(${rotation})`:''} scale(${flipped?`${-scale} ${scale}`:scale})`;
 }
-export function renderGardenProps(items,stack='middle'){
+const trees=new Set(['pine','plum','maple','willow','ginkgo','shorepine','cherry','shoremaple','baretree']);
+export function gardenLightSources(design){
+  const pavilion=pavilionLightAnchor(design);
+  const sources=pavilion?[{...pavilion,kind:'pavilion'}]:[];
+  if(design.path==='lanterns'&&design.lantern!=='none'){
+    sources.push(...shoreLanternPoints.map(([x,y])=>({x,y,scale:.57,kind:'path'})));
+  }
+  for(const prop of design.props||[]){
+    if(prop.hidden||!gardenPropArtwork(prop.kind,true))continue;
+    sources.push({x:prop.x,y:prop.y,scale:prop.size/100,kind:gardenPropTypes[prop.kind]?.group==='pavilion'?'pavilion':'lantern',id:prop.id});
+  }
+  return sources;
+}
+export function reflectedGardenLights(design){
+  return gardenLightSources(design).map(({x,y,scale,kind})=>
+    lampReflection(x,y+(kind==='pavilion'?14:4)*scale,scale*(kind==='pavilion'?1.3:.79),kind)).join('');
+}
+export function propLightTint(x,y,lamps,exclude){
+  const warmth=lamps.reduce((value,lamp)=>lamp.id&&lamp.id===exclude?value:
+    Math.max(value,1-Math.hypot(x-lamp.x,(y-lamp.y)*1.3)/(115*lamp.scale)),0);
+  return warmth>.05?` class="garden-warm-prop" style="--near-lamp:${warmth.toFixed(2)}"`:'';
+}
+export function renderGardenProps(items,stack='middle',lamps=[]){
   return gardenPropsInOrder(items,stack).filter(item=>!item.hidden).map(item=>{
     const art=gardenPropArtwork(item.kind);
     const lights=gardenPropArtwork(item.kind,true);
     const phase=gardenPropLayer(item.kind);
-    return art?`<g data-garden-prop="${item.id}" data-prop-type="${item.kind}" data-prop-phase="${phase}"${item.locked?' data-prop-locked':''} transform="${gardenPropTransform(item)}">
-      ${art}${lights?`<g class="garden-prop-light">${lights}</g>`:''}</g>`:'';
+    const shadow=trees.has(item.kind)?treeShadow(item.x,item.y,item.size/100*.65):'';
+    return art?shadow+`<g data-garden-prop="${item.id}" data-prop-type="${item.kind}" data-prop-phase="${phase}"${item.locked?' data-prop-locked':''} transform="${gardenPropTransform(item)}">
+      <g${phase==='sky'?'':propLightTint(item.x,item.y,lamps,item.id)}>${art}</g>${lights?`<g class="garden-prop-light">${lights}</g>`:''}</g>`:'';
   }).join('');
 }

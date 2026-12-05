@@ -172,21 +172,40 @@ export function placedPavilion(style,design,lights=false){
   const point=design.pavilionPosition||defaultPavilionPosition;
   const transform=pavilionTransform(point,design.pavilionSize);
   const base=pavilionFoundation(design);
-  const options={base,lantern:design.lantern,reflection:base!=='land'||!design.pavilionPosition};
+  const options={base,lantern:design.lantern};
   return `<g transform="${transform}"${lights?'':` data-foundation="${base}"`}>${pavilionArtwork(style,options,lights)}</g>`;
 }
 
-export function pavilionArtwork(style,{base='stone',lantern='classic',reflection=false}={},lights=false){
+export function pavilionArtwork(style,{base='stone',lantern='classic'}={},lights=false){
   const building=buildings[style];
   const [lx,ly]=building.lantern;
   if(lights){
     const panesGlow=building.panes.length?`<ellipse cy="-19" rx="39" ry="30" fill="url(#lamp-halo)" opacity=".68"/>
       ${building.panes.map(pane=>panes(...pane,'#f7c68b')).join('')}`:'';
-    const glint=reflection&&(panesGlow||lantern!=='none')?
-      '<path d="M-15 24h29m-23 4h16m-28 5H3" stroke="#f7c58c" stroke-linecap="round" opacity=".37"/>':'';
-    return panesGlow+gardenLantern(lantern,lx,ly,{lit:true})+glint;
+    return panesGlow+gardenLantern(lantern,lx,ly,{lit:true});
   }
   return foundationArt(base,building.span)+building.art+building.panes.map(pane=>panes(...pane,windows)).join('')+gardenLantern(lantern,lx,ly);
+}
+
+export function pavilionLightAnchor(design){
+  if(!buildings[design.pavilion].panes.length&&design.lantern==='none')return null;
+  const point=design.pavilionPosition||defaultPavilionPosition;
+  return {...point,scale:pavilionScale(point.y)*(design.pavilionSize??100)/100};
+}
+
+export function lampReflection(x,y,scale=1,kind='lantern'){
+  if(y<548)return '';
+  return `<g class="garden-lamp-reflection" data-reflection-source="${kind}" transform="translate(${x} ${y}) scale(${scale})" style="--reflection-delay:-${(Math.round(x)%37)/5}s">
+    <ellipse cy="26" rx="30" ry="25" fill="url(#lamp-halo)" opacity=".32"/>
+    <g fill="none" stroke-linecap="round">
+      <path class="lamp-ripple lamp-ripple-near" d="M-9 6Q0 5 9 6M-17 12Q-8 11-3 12M2 12Q8 11 16 12M-12 19Q1 17 13 19" stroke="#ffdb9d" stroke-width="1.55"/>
+      <path class="lamp-ripple lamp-ripple-far" d="M-23 26q11-2 19 0m6 1q8-2 20 0M-16 34q14-2 29 0M-24 42q8-1 15 0m5 2q9-2 19-1M-10 52q12-2 25 0" stroke="#ffc172" stroke-width="1.2" opacity=".65"/>
+    </g></g>`;
+}
+
+export function treeShadow(x,y,scale){
+  return `<g transform="translate(${x} ${y}) scale(${scale})"><path class="garden-tree-shadow" fill="url(#tree-shadow-fade)"
+    d="M4 2Q-13 2-36 10L-59 18Q-63 23-88 26L-102 24Q-113 22-94 17Q-86 14-73 14L-55 10Q-75 13-81 10Q-89 7-70 4L-54 4Q-43 3-35 4L-5-1Z"/></g>`;
 }
 
 const boats={
@@ -220,10 +239,11 @@ const boats={
     <path d="M0-6q-12-4-15-15 11 4 15 12 6-8 15-12Q12-9 0-6Z" fill="#e9a8a5"/>
     <path d="M-5-9q1-6 5-9 4 3 5 9Z" fill="#eac499"/>`,lamp:[0,-11]}
 };
+export const styledBoatLamps=style=>boats[style]?[boats[style].lamp,...(boats[style].extraLamps||[])]:[];
 export function styledBoat(style,lights=false){
   const boat=boats[style];
   if(!boat)return '';
-  const lamps=[boat.lamp,...(boat.extraLamps||[])];
+  const lamps=styledBoatLamps(style);
   if(lights)return `<g class="boat-bob">${lamps.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="14" fill="url(#lamp-halo)"/>
     <circle cx="${x}" cy="${y}" r="2.4" fill="#ffdbab"/>`).join('')}</g>`;
   return `<ellipse cy="11" rx="48" ry="4" fill="#365e61" opacity=".22"/>

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.19',date:'2026-12-05',title:'Garden lighting pass',changes:[
+    'Pagodas and lanterns cast warm reflections across the lake. Nearby scenery catches their light and trees cast longer shadows at sunset.',
+    'Still preserves the same lighting with steady water reflections.'
+  ]},
   {version:'6.3.18',date:'2026-12-05',title:'Stitchbook Pattern board',changes:[
     'See progress photos, the active counter, and its row instruction in one view.',
     'Pin saved checkpoints to precise spots on a photo and select each marker to read the original counts and note.'

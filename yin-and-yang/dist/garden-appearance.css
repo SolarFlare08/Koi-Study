@@ -320,6 +320,22 @@
 [data-prop-phase="day"] { visibility: var(--prop-day-visibility,hidden); }
 [data-prop-phase="night"] { visibility: var(--prop-night-visibility,hidden); opacity: var(--prop-starlight,0); }
 .garden-prop-light { opacity: var(--prop-lamplight,0); pointer-events: none; }
+.garden-lamp-reflection { opacity: calc(var(--prop-lamplight,0) * .84); pointer-events: none; }
+.lamp-ripple { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion:no-preference) {
+  #landscape .lamp-ripple { animation: lamp-water-ripple var(--lamp-ripple-speed,7s) var(--reflection-delay,0s) ease-in-out infinite alternate; }
+  #landscape .lamp-ripple-far { animation-duration: calc(var(--lamp-ripple-speed,7s) * 1.4); animation-direction: alternate-reverse; }
+}
+#app[data-motion="lively"] { --lamp-ripple-speed: 5s; }
+@keyframes lamp-water-ripple {
+  from { transform: translateX(-2px) scaleX(.91); }
+  to { transform: translateX(3px) scaleX(1.09); }
+}
+.garden-tree-shadow { opacity: var(--sunset-tree-shadow,0); transform: scaleX(var(--sunset-shadow-length,.42)); pointer-events: none; }
+.garden-warm-prop {
+  --warm-light: calc(var(--near-lamp) * var(--prop-lamplight,0));
+  filter: brightness(calc(1 + var(--warm-light) * .44)) sepia(calc(var(--warm-light) * .32));
+}
 .studio-stage[data-placing],.studio-stage[data-stamping] { cursor: crosshair; touch-action: none; }
 .studio-stage:not([data-stamping]) :is([data-garden-prop],[data-garden-scenery],[data-garden-piece="pavilion"]) { cursor: grab; touch-action: none; }
 .studio-snap-guides { pointer-events: none; stroke: #fff8e7; }
