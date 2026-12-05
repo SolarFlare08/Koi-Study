@@ -1,11 +1,30 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanTaskCopy,importTodoistProject,likelyTaskMatches,matchesPlannerQuery,nextTaskDate,quickTask} from '../dist/planner-data.js';
-import {calendarBlocks} from '../dist/calendar.js';
+import {cleanTaskCopy,focusPlanWork,importTodoistProject,likelyTaskMatches,matchesPlannerQuery,nextTaskDate,quickTask} from '../dist/planner-data.js';
+import {calendarBlocks,focusTaskQueue} from '../dist/calendar.js';
 import {completeTask,freshState,loadState,recordTaskCompletion,settle,skipPhase,startPause,taskStatus} from '../dist/state.js';
 import {deadlinePace,estimateAccuracy,estimateReportDays,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics} from '../dist/planner-report.js';
 import {blockingScheduleUndo,captureCalendarChange,captureTaskChange,restoreActiveTask,restoreDeletedTask,undoEventTime,undoSlot} from '../dist/task-undo.js';
 import {markWaitingTaskReady,waitingForRecord} from '../dist/task-readiness.js';
+
+test('today’s plan keeps the pinned focus order and identifies overdue, untimed, and held work',()=>{
+  const today='2026-12-05',date=new Date(today+'T12:00:00');
+  const tasks=[
+    {id:'booked',date:today,time:'09:00',deadline:'2026-12-03',repeat:'none',estimate:30},
+    {id:'free',repeat:'none'},
+    {id:'past',date:'2026-12-02',time:'11:00',repeat:'none',blocks:[{id:'next',date:'2026-12-06',time:'09:00',minutes:30}]},
+    {id:'waiting',repeat:'none',deadline:'2026-12-04',waitingFor:{subject:'Feedback'}},
+    {id:'later',date:'2026-12-06',time:'14:00',repeat:'none'},
+    {id:'done',date:today,time:'10:00',repeat:'none',done:true}
+  ];
+  const result=focusPlanWork(tasks,focusTaskQueue(tasks,date,['free']),calendarBlocks(tasks,date),date);
+  const ids=entries=>entries.map(({task})=>task.id);
+  assert.deepEqual(ids(result.order),['free','booked','past']);
+  assert.deepEqual(ids(result.unscheduled),['free','waiting']);
+  assert.deepEqual(ids(result.overdue),['past','booked','waiting']);
+  assert.deepEqual(ids(result.other),['waiting','later']);
+  assert.equal(result.order[1].todayStart,540);
+});
 
 test('clean copies keep task setup, reset progress, and include only selected extras',()=>{
   const original={

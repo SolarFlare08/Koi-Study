@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.23',date:'2026-12-05',title:'Today’s plan in Garden',changes:[
+    'Open Current task to see today’s Calendar beside your unfinished work.',
+    'Browse focus order, unscheduled, overdue, and held or later tasks. Pin the order you want to work in while keeping Calendar bookings in place.'
+  ]},
   {version:'6.3.22',date:'2026-12-05',title:'Calendar hover preview fix',changes:[
     'Restore the dashed slot preview when you hover over Calendar after creating a task. Arrow keys still bring back the keyboard cursor.'
   ]},

@@ -33,7 +33,7 @@ import {installAutomaticBackup} from './automatic-backup.js';
 import {installFocusCompass,focusCompass,focusWeek} from './focus-compass.js';
 import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,wrapUpMinutes} from './state.js';
 import {calendarBlockDurationChange,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerExtensionConflicts} from './calendar.js';
-import {cleanTaskCopy,likelyTaskMatches,quickTask} from './planner-data.js';
+import {cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask} from './planner-data.js';
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
@@ -2843,8 +2843,6 @@ document.querySelectorAll('[data-mode]').forEach(el=>el.onclick=()=>{if(el.datas
 currentTaskButton.onclick=()=>{
   if(activePanel==='focus-task'){closePanel();return;}
   openPanel('focus-task',currentTaskButton);
-  const selected=root.querySelector('[data-focus-task][aria-pressed="true"]')||root.querySelector('[data-focus-task], #focus-task-edit, #focus-task-add');
-  selected?.focus({preventScroll:true});
 };
 finishTaskButton.onclick=()=>openPanel('finish-task',finishTaskButton);
 $('#focus-goal').onclick=()=>openPanel('focus-goal',$('#focus-goal'));
@@ -5242,27 +5240,97 @@ function updateBlockPreview(now){
   if(actual.textContent!==actualText)actual.textContent=actualText;
 }
 
+const focusPlanViews={
+  order:{title:'Focus order',empty:'No tasks are ready to focus on today.'},
+  unscheduled:{title:'Unscheduled',empty:'Every unfinished task has a time booked.'},
+  overdue:{title:'Overdue',empty:'No overdue tasks or deadlines.'},
+  other:{title:'Later & on hold',empty:'No later or held tasks to review.'}
+};
+let focusPlanView='order';
+
+function focusPlanCalendar(date,tasks,blocks,events){
+  const today=dayKey(date);
+  const showTasks=!state.hiddenCalendars.includes('tasks');
+  const timed=blocks.filter(block=>block.event||showTasks);
+  if(showTasks){
+    for(const ritual of scheduledRituals(state.ritualSchedules,date,'timed')){
+      const {time,minutes}=state.ritualSchedules[ritual],start=timeMinutes(time);
+      timed.push({ritual,start,end:Math.min(1440,start+minutes)});
+    }
+    timed.sort((a,b)=>a.start-b.start||a.end-b.end);
+  }
+  const calendarItem=(title,label,attrs,tone,done=false)=>
+    `<button type="button" class="focus-plan-entry" ${attrs} ${tone} data-done="${done}" aria-haspopup="dialog">
+      <span><strong>${escape(title)}</strong><small>${escape(label)}${done?' · Done':''}</small></span>${icon('right')}</button>`;
+  const eventItem=(event,label)=>calendarItem(event.title,label,`data-focus-plan-block data-calendar-event="${escape(event.id)}" data-event-day="${escape(eventOccurrenceDay(event))}"`,calendarEventAppearance(event));
+  const dayItems=allDayEvents(events,date).map(event=>eventItem(event,'All day'));
+  if(showTasks){
+    for(const task of calendarAllDayTasks(tasks,date,true)){
+      dayItems.push(calendarItem(task.text,'All day',`data-edit-focus-plan-task="${escape(task.id)}"`,taskColorAttributes(task.calendarColor),taskStatus(task,date)==='done'));
+    }
+    const ritualsToday=renderDailyRituals(today,scheduledRituals(state.ritualSchedules,date,'allDay'),false);
+    if(ritualsToday)dayItems.push(ritualsToday);
+  }
+  return `${dayItems.length?`<section class="focus-plan-all-day" aria-label="All-day items"><h4>All day</h4>${dayItems.join('')}</section>`:''}
+    ${timed.length?`<ol class="focus-plan-timeline">${timed.map(block=>{
+      const {event,task,ritual,blockId,occurrence}=block;
+      const label=calendarBlockTimeLabel(block);
+      const item=ritual?renderDailyRituals(today,[ritual],false):event?eventItem(event,label):
+        calendarItem(task.text,label,`data-focus-plan-block data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${escape(occurrence)}" data-task-day="${escape(block.taskDay)}"`,
+          taskColorAttributes(task.calendarColor),!openFocusBlock(block));
+      return `<li><time datetime="${timeValue(block.start)}">${timeLabel(block.start)}</time>${item}</li>`;
+    }).join('')}</ol>`:'<p class="workspace-empty">No timed blocks today.</p>'}`;
+}
+
 function focusTaskPicker(){
-  const current=focusedTask();
-  const edit=current?'<button type="button" class="text-button" id="focus-task-edit">Edit current task</button>':'';
-  const tasks=gardenFocusQueue();
-  const pinned=state.focusPins?.day===dayKey()&&state.focusPins.ids.length>0;
-  const choices=tasks.map((task,index)=>{
-    const selected=task.id===current?.id;
-    const id=escape(task.id), title=escape(task.text);
+  const date=new Date(),today=dayKey(date),current=focusedTask(),tasks=gardenTasks();
+  const tasksById=taskIndex(),queue=gardenFocusQueue(date,tasks,tasksById);
+  const events=visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars);
+  const blocks=calendarBlocks(tasks,date,events),work=focusPlanWork(tasks,queue,blocks,date);
+  const pinned=state.focusPins?.day===today&&state.focusPins.ids.length>0;
+  const ordering=focusPlanView==='order',rows=work[focusPlanView],view=focusPlanViews[focusPlanView];
+  const choices=rows.map(({task,due,booked,next,todayStart,ready},index)=>{
+    const selected=task.id===current?.id,id=escape(task.id),title=escape(task.text);
+    const [hold]=ready?[]:focusTaskHolds(task,today,tasksById);
+    const holdLabel=hold?.kind==='snoozed'?`Snoozed until ${shortScheduleDate(hold.day)}`:
+      hold?.kind==='waiting'?(hold.subject?`Waiting for ${hold.subject}`:'Waiting for a reply or material'):hold?.kind==='blocked'?'Blocked by prerequisites':
+      !ready&&state.courseSessions.some(item=>item.timer.courseContext.taskId===task.id)?'Paused session':'';
+    const dateLabel=todayStart!==undefined?timeLabel(todayStart):booked?`Booked ${shortScheduleDate(booked)}`:
+      next===today?'Due today':next>today?shortScheduleDate(next):'No time set';
+    const details=[dateLabel,holdLabel,task.estimate?minutesLabel(task.estimate):''].filter(Boolean).join(' · ');
+    const canSelect=ready&&(!state.timer.block||ordering);
     return `<li class="focus-queue-row" data-queue-id="${id}">
-      <span class="focus-queue-grip" aria-hidden="true" title="Drag to reorder">⠿</span>
-      <button type="button" data-focus-task="${id}" aria-pressed="${selected}" ${state.timer.block?'disabled':''}><span>${title}</span>${selected?'<span class="task-current-indicator" aria-hidden="true">Current</span>':''}</button>
-      <div class="focus-queue-arrows">
+      ${ordering?'<span class="focus-queue-grip" aria-hidden="true" title="Drag to reorder">⠿</span>':''}
+      <button type="button" ${canSelect?`data-focus-task="${id}" aria-pressed="${selected}" ${state.timer.block?'disabled':''}`:`data-edit-focus-plan-task="${id}" aria-haspopup="dialog"`}>
+        <span><strong>${title}</strong><small>${escape(details)}</small></span>
+        ${due?`<span class="focus-plan-late">Overdue · ${escape(shortScheduleDate(due))}</span>`:selected?'<span class="task-current-indicator" aria-hidden="true">Current</span>':''}
+      </button>
+      ${ordering?`<div class="focus-queue-arrows">
         <button type="button" data-queue-step="-1" aria-label="Move ${title} up" title="Move up" ${index===0?'disabled':''}>↑</button>
-        <button type="button" data-queue-step="1" aria-label="Move ${title} down" title="Move down" ${index===tasks.length-1?'disabled':''}>↓</button>
-      </div>
+        <button type="button" data-queue-step="1" aria-label="Move ${title} down" title="Move down" ${index===rows.length-1?'disabled':''}>↓</button>
+      </div>`:canSelect?`<button type="button" class="focus-plan-edit" aria-label="Edit ${title}" data-edit-focus-plan-task="${id}" aria-haspopup="dialog">Edit</button>`:''}
     </li>`;
   }).join('');
-  return `${header('CURRENT TASK','Today’s focus queue')}
-    ${state.timer.block?`<p class="block-task-name">Calendar session · ${escape(current?.text)}</p>`:''}
-    ${choices?`<p class="panel-subtle">${pinned?'Pinned for today.':'Using calendar order.'} Drag tasks or use the arrows to reorder.</p><ol class="focus-task-list" aria-label="Focus order">${choices}</ol>`:'<p>No unfinished tasks for today.</p>'}
-    <div class="panel-actions"><button type="button" class="panel-primary" id="focus-task-add">Add task</button>${edit}${pinned?'<button type="button" class="text-button" id="reset-focus-order">Use calendar order</button>':''}</div>`;
+  return `${header(escape(date.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})), 'Today’s plan')}
+    <div class="focus-plan-layout">
+      <section class="focus-plan-calendar" aria-labelledby="focus-plan-calendar-heading">
+        <header><h3 id="focus-plan-calendar-heading">Calendar</h3><button type="button" class="text-button" id="focus-plan-open-calendar">Open Calendar ${icon('external')}</button></header>
+        <div class="focus-plan-agenda">${focusPlanCalendar(date,tasks,blocks,events)}</div>
+      </section>
+      <section class="focus-plan-work" aria-labelledby="focus-plan-work-heading">
+        <header><h3 id="focus-plan-work-heading">Unfinished work</h3><button type="button" class="panel-primary" id="focus-task-add">Add task</button></header>
+        <div class="focus-plan-filters" role="group" aria-label="Filter unfinished work">
+          ${Object.entries(focusPlanViews).map(([key,filter])=>`<button type="button" data-focus-plan-view="${key}" aria-pressed="${focusPlanView===key}" aria-controls="focus-plan-results">${filter.title} <span>${work[key].length}</span></button>`).join('')}
+        </div>
+        <div id="focus-plan-results">
+          ${state.timer.block?`<p class="block-task-name">Current calendar session · ${escape(current?.text)}</p>`:''}
+          ${ordering&&choices?`<div class="focus-plan-order-tools"><p>${pinned?'Pinned for today.':'Following calendar order.'} Drag or use the arrows to reorder.</p>
+            ${pinned?'<button type="button" class="text-button" id="reset-focus-order">Use calendar order</button>':''}</div>`:''}
+          ${choices?`<ol class="focus-task-list ${ordering?'':'focus-plan-filtered'}" aria-label="${view.title}">${choices}</ol>`:`<p class="workspace-empty">${view.empty}</p>`}
+        </div>
+        ${current?'<button type="button" class="text-button" id="focus-task-edit">Edit current task</button>':''}
+      </section>
+    </div>`;
 }
 
 function focusBundleMarkup(){
@@ -5299,11 +5367,7 @@ function persistFocusOrder(ids){
 function saveFocusOrder(ids,focusId,step){
   if(!persistFocusOrder(ids))return;
   refreshTasks();
-  const list=root.querySelector('.focus-task-list');
-  const scroll=list?.scrollTop||0;
   refreshPanel();
-  const updated=root.querySelector('.focus-task-list');
-  if(updated)updated.scrollTop=scroll;
   const row=focusId&&root.querySelector(`[data-queue-id="${CSS.escape(focusId)}"]`);
   const arrow=row?.querySelector(`[data-queue-step="${step}"]:not(:disabled)`)||row?.querySelector('[data-queue-step]:not(:disabled)');
   (arrow||root.querySelector('[data-focus-task]:not(:disabled), #focus-task-add'))?.focus({preventScroll:true});
@@ -5946,7 +6010,8 @@ function positionPanel(panel,anchor){
     }
     return;
   }
-  if(panel.matches('.task-editor,.garden-comparison-panel,.garden-studio-panel'))return;
+  if(panel.matches('.task-editor,.garden-comparison-panel,.garden-studio-panel,.focus-plan-panel'))return;
+  if(!anchor.isConnected&&anchor.hasAttribute('data-focus-plan-block'))anchor=currentTaskButton;
   const placement=anchor.isConnected?anchor:anchor.classList.contains('recap-entry')&&recapOrigin?.isConnected?recapOrigin:anchor;
   const r=placement.getBoundingClientRect(),w=panel.offsetWidth,h=panel.offsetHeight,W=window.innerWidth,H=window.innerHeight;
   let x=r.left+r.width/2-w/2,y=r.top-h+15;
@@ -6113,6 +6178,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='day-recap')recapMove=null;
   if(id==='capture')activeCaptureContext=currentCaptureContext();
   if(id==='focus-goal')goalTimer=state.timer;
+  if(id==='focus-task')focusPlanView='order';
   if(id==='appearance')seasonPreview=effectiveAppearance.season;
   if(id==='garden-studio')studio.open();
   selectedLandmark=landmarkIndex;
@@ -6122,6 +6188,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='music'&&panel){panel.classList.remove('music-hidden','music-mini');panel.querySelector('.music-mini-bar').hidden=true;panel.setAttribute('aria-hidden','false');panel.setAttribute('aria-modal','true');panel.querySelector('h2').id='panel-title';panel.setAttribute('aria-labelledby','panel-title');panel.removeAttribute('aria-label');panel.inert=false;}
   else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
   if(['task-editor','block-editor','event-editor'].includes(id))panel.classList.add('workspace-editor');
+  if(id==='focus-task')panel.classList.add('focus-plan-panel');
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
   if(id==='schedule-opening'||id==='day-canvas-gap')panel.classList.add('task-editor','event-editor');
@@ -6148,7 +6215,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   positionPanel(panel,anchor);wake();
   if(id==='garden-landmark')landmarkPanelSize.observe(panel);
   const firstControl=panel.querySelector(id==='appearance'?'input:checked':id==='task-editor'||id==='event-editor'?'[name=title]':'input,textarea,select')||panel.querySelector('button');
-  const initialFocus=panel.classList.contains('garden-settings-panel')||['replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','project-context','schedule-drop','garden-landmark','garden-comparison','garden-studio','garden-tools'].includes(id)||id==='task-editor'&&editingTaskId?panel.querySelector('#panel-title'):firstControl;
+  const initialFocus=panel.classList.contains('garden-settings-panel')||['replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','project-context','schedule-drop','garden-landmark','garden-comparison','garden-studio','garden-tools','focus-task'].includes(id)||id==='task-editor'&&editingTaskId?panel.querySelector('#panel-title'):firstControl;
   if(initialFocus.id==='panel-title')initialFocus.tabIndex=-1;
   initialFocus.focus({preventScroll:true});
 }
@@ -6184,7 +6251,7 @@ function closePanel(restore=true,taskEditsResolved=false){
       restoreCalendarEditorFocus(lastAnchor);
     }else{
       const anchor=lastAnchor.isConnected?lastAnchor:lastAnchor.classList.contains('recap-entry')&&recapOrigin?.isConnected?recapOrigin:
-        inSchedule()?$('#planner-heading'):$('#sidebar-calendar');
+        inSchedule()?$('#planner-heading'):lastAnchor.closest('.focus-plan-panel')?currentTaskButton:$('#sidebar-calendar');
       anchor.focus({preventScroll:true});
     }
   }
@@ -6197,8 +6264,11 @@ function refreshPanel(){
   if(!p)return;
   if(activePanel==='resume'){updateHandoffEditor();return;}
   const focusId=p.contains(document.activeElement)?document.activeElement.id:null;
+  const planScroll=activePanel==='focus-task'?['.focus-plan-layout','.focus-plan-agenda','.focus-plan-work'].map(selector=>
+    [selector,p.querySelector(selector).scrollTop]):[];
   const sandboxDataOpen=p.querySelector('.sandbox-data')?.open;
   p.innerHTML=panelContent(activePanel);
+  for(const [selector,top] of planScroll)p.querySelector(selector).scrollTop=top;
   if(activePanel==='garden-tools')filterGardenTools(p);
   addGardenToolsReturn(p,activePanel,lastAnchor);
   syncSettingsNavigation(p,activePanel);
@@ -8751,7 +8821,9 @@ function handleRitualAction(ritualButton){
   const next={...previous,done,...(kind==='journal'?{stamp}:{})};
   if(!saveRitual(date,kind,next))return;
   if(done)animateTaskCompletion(ritualButton);
-  renderCalendar();focusRitual(date,kind,'check');
+  renderCalendar();
+  if(activePanel==='focus-task')refreshPanel();
+  focusRitual(date,kind,'check');
   confirmChange(`${rituals[kind].label} marked ${done?'complete':'incomplete'}.`,latest=>{
     const day=latest.dailyRituals[date];
     if(day?.[kind]!==next)return false;
@@ -8857,8 +8929,9 @@ function saveRitual(date,kind,item,{editGoal=false}={}){
 }
 function focusRitual(date,kind,action){
   const selector=`[data-ritual="${kind}"][data-ritual-date="${date}"] [data-ritual-${action}]`;
-  const buttons=[...calendarPanel.querySelectorAll(selector)];
-  const target=buttons.find(button=>button.getClientRects().length&&button.tabIndex>=0)||$('#planner-heading');
+  const scope=activePanel==='focus-task'?visiblePanel():calendarPanel;
+  const buttons=[...scope.querySelectorAll(selector)];
+  const target=buttons.find(button=>button.getClientRects().length&&button.tabIndex>=0)||(workspace==='focus'?currentTaskButton:$('#planner-heading'));
   target.focus({preventScroll:true});
   return target;
 }
@@ -9399,7 +9472,7 @@ function saveCalendarEntry(form,submitter){
 }
 function focusCalendarEditOrigin(anchor){
   if(workspace!=='calendar'){
-    (anchor?.isConnected?anchor:inSchedule()?$('#planner-heading'):$('#sidebar-calendar')).focus({preventScroll:true});
+    (anchor?.isConnected?anchor:inSchedule()?$('#planner-heading'):anchor?.closest('.focus-plan-panel')?currentTaskButton:$('#sidebar-calendar')).focus({preventScroll:true});
     return;
   }
   const timeline=planner.calendarVisible();
@@ -9985,6 +10058,19 @@ root.addEventListener('click',e=>{
     persist();
   }
   const btn=e.target.closest('button');if(!btn)return;
+  if(activePanel==='focus-task'){
+    if(Object.hasOwn(focusPlanViews,btn.dataset.focusPlanView)){
+      if(focusPlanView===btn.dataset.focusPlanView)return;
+      focusPlanView=btn.dataset.focusPlanView;
+      refreshPanel();
+      root.querySelector(`[data-focus-plan-view="${focusPlanView}"]`)?.focus();
+      return;
+    }
+    if(btn.dataset.editFocusPlanTask){openTaskEditor(btn.dataset.editFocusPlanTask,currentTaskButton);return;}
+    if(btn.hasAttribute('data-focus-plan-block')){openCalendarBlock(btn);return;}
+    if(btn.matches('[data-ritual-open],[data-ritual-check]')){handleRitualAction(btn);return;}
+    if(btn.id==='focus-plan-open-calendar'){openSchedule('calendar',currentTaskButton);return;}
+  }
   if(handleTaskCaptureClick(btn))return;
   if(btn.dataset.openingChoice&&activePanel==='schedule-opening'){applyOpeningChoice(btn.dataset.openingChoice);return;}
   if(activePanel==='day-canvas-gap'&&(btn.dataset.canvasFit||btn.dataset.canvasCreate)){useDayCanvasGap(btn);return;}

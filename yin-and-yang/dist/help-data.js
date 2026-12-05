@@ -340,15 +340,16 @@ export const helpTopics = [
     action:'settings', actionLabel:'Open timer settings', related:['timer','focus-mode']
   },
   {
-    id:'focus-queue', group:'Focus & rest', title:'Choose and order today’s focus queue',
-    summary:'Select the current task or pin the order you want to work in.',
-    steps:['In Garden, click `Current task` below the timer.',
-      'Select a task to focus on. Drag rows or use their up/down arrows to pin a custom order for today.',
+    id:'focus-queue', group:'Focus & rest', title:'See today’s Calendar and order your focus tasks',
+    summary:'Review today’s bookings alongside unfinished work, choose a task, or pin a focus order.',
+    steps:['In Garden, click `Current task` below the timer to open `Today’s plan`. The Calendar shows all-day items and timed blocks in time order. Select a block to see its details or choose `Open Calendar` to change the schedule.',
+      'Under `Unfinished work`, choose `Focus order`, `Unscheduled`, `Overdue`, or `Later & on hold`. Overdue includes passed deadlines. Unscheduled shows work without a time booked today or later.',
+      'Select a ready task to focus on, or open a later or held task to edit it. In `Focus order`, drag rows or use their up/down arrows to pin a custom order for today.',
       'Choose `Use calendar order` to restore automatic ordering. Calendar blocks come first, followed by unscheduled tasks in priority order.',
       'Use Finish beside the current task to end early. Enter a stopping point if you want to save one. Take a break or Keep going marks the task complete. During a session, End session only logs your time and keeps the task open.',
       'Set a task’s estimate and optional `Energy` in the task editor. In Garden, choose `Find a task by time`, enter your available minutes, and pick Light, Moderate, Demanding, or Any energy level. Garden shows ready tasks that fit, with higher priorities first.',
       'The finder remembers the last valid window you entered, including after a reload.'],
-    tip:'Your pinned order is for today. A session started from a calendar block keeps that block’s task selected.',
+    tip:'Your pinned order is for today and leaves booked times in place. A session started from a calendar block keeps that block’s task selected. On a narrow screen, unfinished work appears below the Calendar.',
     action:'focus', actionLabel:'Open Garden', related:['task-garden-readiness','resume','tomorrow','block-focus','task-bundles']
   },
   {id:'task-garden-readiness',group:'Tasks & projects',title:'Find out why a task is missing from Garden',

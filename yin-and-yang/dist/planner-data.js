@@ -1,5 +1,5 @@
 import {dayKey, taskOccursOn, taskPriority, taskStatus} from './state.js';
-import {shiftDay, timeValue, weekDays} from './calendar.js';
+import {openFocusBlock, scheduledTaskTime, shiftDay, timeValue, weekDays} from './calendar.js';
 import {taskReference} from './focus-reference.js';
 import {rubricPoints} from './rubric.js';
 import {handoffLink} from './session-handoff.js';
@@ -33,6 +33,33 @@ export function overdueTaskDate(task, now = new Date()) {
   if (task.repeat !== 'none' || task.done) return '';
   const due = nextTaskDate(task,now);
   return due < dayKey(now) ? due : '';
+}
+
+export function focusPlanWork(tasks,queue,blocks,date){
+  const today=dayKey(date), ready=new Set(queue.map(task=>task.id));
+  const todayBookings=new Map(), items=new Map();
+  for(const block of blocks){
+    if(block.task&&openFocusBlock(block)&&!todayBookings.has(block.task.id))todayBookings.set(block.task.id,block.start);
+  }
+  const unscheduled=[], overdue=[], other=[];
+  for(const task of tasks){
+    if(!ready.has(task.id)&&taskStatus(task,date)==='done')continue;
+    const next=nextTaskDate(task,date);
+    const due=[overdueTaskDate(task,date),task.deadline<today?task.deadline:''].filter(Boolean).sort()[0];
+    const scheduledDays=(task.blocks||[]).filter(block=>block.date>=today&&!task.excludedDays?.includes(block.taskDay)
+      &&openFocusBlock({task,occurrence:block.date,taskDay:block.taskDay||block.date})).map(block=>block.date);
+    if(next>=today&&scheduledTaskTime(task,next))scheduledDays.push(next);
+    if(todayBookings.has(task.id))scheduledDays.push(today);
+    const booked=scheduledDays.sort()[0];
+    const entry={task,due,booked,next,todayStart:todayBookings.get(task.id),ready:ready.has(task.id)};
+    items.set(task.id,entry);
+    if(due)overdue.push(entry);
+    if(!booked)unscheduled.push(entry);
+    if(!entry.ready)other.push(entry);
+  }
+  overdue.sort((a,b)=>a.due.localeCompare(b.due));
+  unscheduled.sort((a,b)=>taskPriority(a.task)-taskPriority(b.task));
+  return {order:queue.map(task=>items.get(task.id)),unscheduled,overdue,other};
 }
 
 export function cleanTaskCopy(task,{title,subtasks,labels,references},newId=()=>crypto.randomUUID()){
