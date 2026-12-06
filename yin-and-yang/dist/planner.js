@@ -181,7 +181,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         <div class="planner-task-meta">
           ${dateLabel?`<span class="planner-task-date${dateLabel<dayKey()&&!complete?' is-overdue':''}">${icon('today')} ${dateLabel===dayKey()?'Today':dateLabel===dayKey(shiftDay(new Date(),1))?'Tomorrow':plainDate(dateLabel)}${time&&dateLabel>=dayKey()&&(recurring||task.date===dateLabel)?` ${scheduledTime(time)}`:''}${recurring?' ↻':''}</span>`:''}
           ${view==='inbox'?'':`<span class="planner-task-project">${project?icon('project'):icon('inbox')} ${escape(project?.name||'Inbox')}</span>`}
-          ${priority<4?`<span class="planner-priority">P${priority}</span>`:''}
+          ${priority===1?'<span class="task-importance-badge">★ Important</span>':priority<4?`<span class="planner-priority">P${priority}</span>`:''}
           ${task.deadline?`<span class="planner-deadline">Due ${plainDate(task.deadline)}</span>`:''}
           ${!complete&&task.snoozedUntil>dayKey()?`<span>Snoozed until ${plainDate(task.snoozedUntil)}</span>`:''}
           ${task.reminderAt?'<span title="Reminder scheduled">◷</span>':''}
@@ -209,7 +209,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const {preview,hint}=quickScheduling();
     return `<form class="planner-quick-form" data-quick-form data-capture-project="${escape(quick.defaults.projectId)}"><label class="sr-only" for="planner-quick-name">Task name</label><input id="planner-quick-name" name="name" placeholder="Task name" maxlength="300" required value="${escape(quick.draft)}">
       <div class="planner-quick-meta">${escape(state().projects.find(project=>project.id===quick.defaults.projectId)?.name||'Inbox')}${quick.defaults.date?` · ${plainDate(quick.defaults.date)}`:''}</div>
-      <small>Try “Read chapter tomorrow at 4pm p1 %reading”</small>
+      <small>Try <code>**Read chapter** tomorrow at 4pm ***bring the textbook***</code></small>
       <div class="schedule-preview" aria-live="polite" ${preview?'':'hidden'}>${preview?.markup||''}</div>
       <p class="estimate-suggestion" ${hint?'':'hidden'}>${hint||''}</p>
       <section class="task-capture-matches" data-task-capture-matches aria-live="polite" hidden></section>

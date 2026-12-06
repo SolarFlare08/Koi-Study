@@ -48,7 +48,8 @@ export const helpTopics = [
   ],related:['calendar-timeline','resize-calendar']},
   {id:'quick-task-capture',group:'Calendar & planning',title:'Capture a task in one line',summary:'See the parsed task before saving it.',
     steps:['In Garden, open Session tools → Capture a task. Try “Review chapter 4 tomorrow for 30m”.',
-      'Check the title, date, and estimate in the preview. Adjust the line if needed, then choose Add task. Add a time such as “at 9am” to put it on the calendar.'],related:['focus-queue']},
+      'Try `**Review chapter 4** tomorrow at 9am for 30m ***bring the textbook***`. Use a leading `** ` or surround the title with `**` to mark it Important (P1). Put notes between `***` to save them to the description.',
+      'Check the title, date, estimate, and any notes in the preview, then choose Add task. The same shorthand works in Planner Quick Add, Prompt, and the task editors.'],related:['focus-queue','calendar-task-colors']},
   {id:'focus-setups',group:'Focus & rest',title:'Save and start a focus setup',summary:'Keep a routine, layout, and soundtrack together.',
     steps:['In Garden, open Session tools → Focus setups. Name the setup, choose a routine, and optionally choose a saved Studio layout and soundtrack. Save it.',
       'Click a saved setup to start its first phase. The last setup you started appears first next time, with the others in their original order.',
@@ -533,10 +534,10 @@ export const helpTopics = [
   {
     id:'calendar-task-colors',group:'Calendar & planning',title:'Mark important calendar tasks and choose colors',
     summary:'Flag priority tasks and identify them by color across calendar views.',
-    steps:['In Calendar, choose `Create → Task`. Turn on `Important` to set the task’s priority to P1 and show a star on the calendar.',
+    steps:['In Calendar, choose `Create → Task`. Turn on `Important` or type a title like `**Submit lab report**` to set it to P1. A gold edge and star distinguish the task on Calendar while keeping any color you chose.',
       'Click a scheduled task block and choose a swatch under Task color. You can also open a task’s actions menu and choose Change color, or use Task color near its name in the task editor.',
       'Choose Custom to use the color picker or enter a hex code like #4C8B79. In the block’s quick picker, choose Apply custom color. The color follows the task across all its blocks.'],
-    action:'calendar',actionLabel:'Open Calendar',related:['tasks','calendar']
+    action:'calendar',actionLabel:'Open Calendar',related:['tasks','calendar','quick-task-capture']
   },
   {
     id:'task-dependencies', group:'Tasks & projects', title:'Set task prerequisites',

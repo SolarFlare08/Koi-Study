@@ -130,11 +130,34 @@ export function likelyTaskMatches(tasks,{text,projectId='',contextTaskId},limit=
   }).sort((a,b)=>b.score-a.score||taskPriority(a.task)-taskPriority(b.task)).slice(0,limit).map(({task})=>task);
 }
 
+export function taskTitleShorthand(input,description=''){
+  let important=false;
+  const notes=[];
+  const text=input.trim().replace(/(?<![\\*])\*{3}(?!\*)([^\r\n]+?)(?<![\\*])\*{3}(?!\*)/g,(match,note)=>{
+    if(!note.trim())return match;
+    notes.push(note.trim());
+    return ' ';
+  }).replace(/(?<![\\*])\*{2}(?!\*)([^\r\n]+?)(?<![\\*])\*{2}(?!\*)/g,(match,title)=>{
+    if(!title.trim())return match;
+    important=true;
+    return title.trim();
+  }).trim().replace(/^\*{2}(?=\s|$)/,()=>{
+    important=true;
+    return '';
+  }).trim();
+  return {
+    text:notes.length?text.replace(/[^\S\r\n]{2,}/g,' '):text,
+    important,
+    description:[description.trim(),...notes].filter(Boolean).join('\n\n')
+  };
+}
+
 export function quickTask(input, defaults = {}, projects = [], now = new Date()) {
   let date = defaults.date || '', time = '', estimate = null, repeat = 'none', repeatEvery = 2;
   let projectId = defaults.projectId || '', sectionId = defaults.sectionId || '', priorityLevel = 4, deadline = '';
   const labels = [];
-  let title = input.trim().replace(/(?:^|\s)([#%@])(?:"([^"]+)"|([^\s]+))/g,(match,kind,quoted,plain)=>{
+  const shorthand=taskTitleShorthand(input,defaults.description);
+  let title = shorthand.text.replace(/(?:^|\s)([#%@])(?:"([^"]+)"|([^\s]+))/g,(match,kind,quoted,plain)=>{
     const name = quoted || plain;
     if (kind !== '#') { if (name.length <= 40) labels.push(name); return ' '; }
     const project = projects.find(item=>!item.archived && item.name.toLowerCase() === name.toLowerCase());
@@ -183,7 +206,8 @@ export function quickTask(input, defaults = {}, projects = [], now = new Date())
   if (time&&!date) date=dayKey(now);
   const text=title.trim().replace(/\s{2,}/g,' ').slice(0,160);
   if (!text) return null;
-  return {id:crypto.randomUUID(),text,done:false,description:'',date,time,estimate,repeat,repeatEvery,projectId,sectionId,
+  if(shorthand.important)priorityLevel=1;
+  return {id:crypto.randomUUID(),text,done:false,description:shorthand.description,date,time,estimate,repeat,repeatEvery,projectId,sectionId,
     priority:priorityLevel!==4,priorityLevel,deadline,labels:[...new Set(labels)],blocks:[]};
 }
 

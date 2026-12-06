@@ -311,3 +311,46 @@
   .focus-plan-panel .focus-queue-arrows button { width: 21px; }
 }
 
+#app {
+  --important-ink: #f5cf83;
+  --important-edge: #d4a34f;
+}
+#app[data-lighting="day"]:not([data-workspace="calendar"]),
+#app[data-workspace="calendar"][data-calendar-theme="day"] {
+  --important-ink: #75470f;
+  --important-edge: #ad741e;
+}
+.task-importance-badge {
+  display: inline-flex;
+  width: fit-content;
+  padding: 2px 5px;
+  border: 1px solid color-mix(in srgb,var(--important-edge) 35%,transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb,var(--important-edge) 12%,transparent);
+  color: var(--important-ink);
+  font-size: 10px;
+  font-weight: 650;
+}
+.task-card .task-importance-badge { margin-top: 4px; }
+#app #calendar-panel .planner-task[data-priority="1"]:not(.planner-task-done),
+#app #task-sidebar .task-column[data-task-column="todo"] .task-card[data-important="true"],
+.focus-plan-panel .focus-queue-row[data-important="true"] {
+  box-shadow: inset 3px 0 var(--important-edge);
+  background: color-mix(in srgb,var(--important-edge) 7%,var(--surface-field));
+}
+.focus-plan-important { color: var(--important-ink); }
+#app #calendar-panel :is(.calendar-block,.calendar-all-day-task,.planner-month-task,.planner-event)[data-important="true"]:not(.calendar-done,.all-day-done),
+#app #mini-calendar .calendar-block[data-important="true"]:not(.calendar-done),
+.calendar-color-preview[data-important="true"] {
+  box-shadow: inset 0 2px var(--important-edge);
+}
+#app #calendar-panel :is(.calendar-block,.calendar-all-day-task,.planner-month-task,.planner-event)[data-important="true"][data-task-color=""]:not(.calendar-done,.all-day-done) {
+  background: color-mix(in srgb,var(--important-edge) 19%,var(--surface-field));
+}
+#app .calendar-block[data-important="true"] strong::before,
+#app .planner-event[data-important="true"] > span::before,
+#app :is(.calendar-all-day-task,.planner-month-task)[data-important="true"]::before { color: var(--important-ink); }
+.panel .task-shorthand-hint { margin: 4px 0; font-size: 11px; }
+.task-shorthand-hint code { color: var(--ui-accent); }
+.panel .task-shorthand-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+

@@ -33,7 +33,7 @@ import {installAutomaticBackup} from './automatic-backup.js';
 import {installFocusCompass,focusCompass,focusWeek} from './focus-compass.js';
 import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,wrapUpMinutes} from './state.js';
 import {calendarBlockDurationChange,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerExtensionConflicts} from './calendar.js';
-import {cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask,taskCompletionDate} from './planner-data.js';
+import {cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask,taskCompletionDate,taskTitleShorthand} from './planner-data.js';
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
@@ -1749,12 +1749,13 @@ function previewPromptTask(line){
       ...(task.deadline?[`Deadline: ${shortScheduleDate(task.deadline)}`]:[]),
       ...(task.repeat!=='none'?[`Repeats: ${task.repeat==='interval'?`Every ${task.repeatEvery} days`:taskFrequencies[task.repeat]}`]:[]),
       ...(task.priority?[`Priority: P${task.priorityLevel}`]:[]),
+      ...(task.description?[`Notes: ${task.description}`]:[]),
       ...(task.labels.length?[`Labels: ${task.labels.join(', ')}`]:[]),
       ...matches.map(item=>`Possible match · ${item.text}`)
     ].join('\n'),
     label:'Add task',
     ...(matches.length?{choices:[...matches.flatMap(item=>
-      [['resumeNote','Use as next step on'],['comments','Add comment to']].filter(([field])=>field!=='resumeNote'||captureNextStep(item,task.text).length<=500)
+      [['resumeNote','Use as next step on'],['comments','Add comment to']].filter(([field])=>field!=='resumeNote'||captureNextStep(item,taskCaptureThought(task)).length<=500)
         .map(([field,label])=>({label:`${label} ${item.text}`,run:()=>{
           const current=likelyTaskMatches(state.tasks,task).find(candidate=>candidate.id===item.id);
           if(!current)return previewPromptTask(line);
@@ -3751,13 +3752,13 @@ function taskCard(task,status,date,currentId,prerequisites){
   }
   const selected=status==='todo'&&currentId===task.id;
   const name=escape(task.text);
-  return `<li class="task-card${selected?' task-selected':''}" data-task="${escape(task.id)}" ${taskColorAttributes(task.calendarColor)} draggable="true">
+  return `<li class="task-card${selected?' task-selected':''}" data-task="${escape(task.id)}" data-important="${taskPriority(task)===1}" ${taskColorAttributes(task.calendarColor)} draggable="true">
     <div class="task-card-title">
       ${status==='upcoming'?'':`<input type="checkbox" class="task-check" aria-label="${status==='done'?'Reopen':'Complete'} ${name}" ${status==='done'?'checked':''}>`}
       <button type="button" class="task-open" aria-label="Edit ${name}" aria-haspopup="dialog">${name}</button>
       <button type="button" class="task-more" aria-label="Actions for ${name}" aria-haspopup="menu" aria-expanded="false">⋯</button>
     </div>
-    ${task.priority?'<span class="task-priority">Priority</span>':''}
+    ${taskPriority(task)===1?'<span class="task-importance-badge">★ Important</span>':taskPriority(task)<4?'<span class="task-priority">Priority</span>':''}
     ${task.description?`<p class="task-description">${escape(task.description)}</p>`:''}
     ${details.length?`<p class="task-meta">${escape(details.join(' · '))}</p>`:''}
     ${prerequisites.length?`<p class="task-waiting">Waiting on ${escape(prerequisites.map(item=>item.text).join(', '))}</p>`:''}
@@ -4072,6 +4073,7 @@ function quickTaskCapture(){
   return `${header('PLANNER','Capture a task')}
     <form id="quick-task-capture-form"><label class="field-label" for="quick-task-line">Task in one line</label>
       <input id="quick-task-line" name="line" maxlength="300" placeholder="Review chapter 4 tomorrow for 30m" required>
+      ${taskShorthandHint()}
       <div id="quick-task-details" class="calendar-resume-context" aria-live="polite" hidden></div>
       ${taskCaptureMatchRegion()}
       <div class="panel-actions"><button class="panel-primary" disabled>Add task</button></div>
@@ -4085,8 +4087,11 @@ function updateQuickTask(form){
     task.date&&shortScheduleDate(task.date),task.time&&timeLabel(timeMinutes(task.time)),
     task.estimate&&minutesLabel(task.estimate),task.repeat!=='none'&&taskFrequencies[task.repeat],
     task.deadline&&'Due '+shortScheduleDate(task.deadline),
-    state.projects.find(item=>item.id===task.projectId)?.name,task.priority&&'P'+task.priorityLevel,...task.labels
-  ].filter(Boolean).map(escape).join(' · ')||'Inbox · No date or duration'}</p>`:'';
+    state.projects.find(item=>item.id===task.projectId)?.name,taskPriority(task)===1?'Important':task.priority&&'P'+task.priorityLevel,...task.labels
+  ].filter(Boolean).map(escape).join(' · ')||'Inbox · No date or duration'}</p>${task.description?`<p class="task-shorthand-note">${escape(task.description)}</p>`:''}`:'';
+}
+function taskShorthandHint(extra=''){
+  return `<p class="task-shorthand-hint" ${extra}><code>**Task**</code> marks it important. <code>***note***</code> adds a note.</p>`;
 }
 function saveQuickTask(task){
   if(state.tasks.some(item=>item.id===task.id))return false;
@@ -4108,8 +4113,7 @@ function taskCaptureDraft(form){
   const editor=form.id==='task-editor-form'&&!editingTaskId;
   const calendar=form.id==='calendar-event-form'&&!form.dataset.eventId&&!form.dataset.sourceTask&&elements.entryType.value==='task';
   if(!editor&&!calendar)return null;
-  const text=elements.title.value.replace(/\s*\n\s*/g,' ').trim();
-  const description=elements.description.value.trim();
+  const {text,description}=taskTitleShorthand(elements.title.value.replace(/\s*\n\s*/g,' '),elements.description.value);
   const firstLine=description.split(/\r?\n/,1)[0].trim();
   const thought=description&&(firstLine===text?description:`${text}\n\n${description}`);
   return text?{text,projectId:elements.projectId.value,thought:thought||text,
@@ -4119,6 +4123,9 @@ function taskCaptureDraft(form){
 
 function captureNextStep(task,thought){
   return [task.resumeNote?.trim(),thought].filter(Boolean).join('\n\n');
+}
+function taskCaptureThought(draft){
+  return draft.thought||[draft.text,draft.description].filter(Boolean).join('\n\n');
 }
 function updateTaskCaptureMatches(form){
   const region=form?.querySelector('[data-task-capture-matches]');
@@ -4130,7 +4137,7 @@ function updateTaskCaptureMatches(form){
   region.hidden=!matches.length;
   const message=matches.length?`<h3 tabindex="-1">Possible matches in ${escape(state.projects.find(item=>item.id===draft.projectId)?.name||'Inbox')}</h3>
     <ul>${matches.map(task=>{
-      const next=captureNextStep(task,draft.thought||draft.text);
+      const next=captureNextStep(task,taskCaptureThought(draft));
       return `<li><strong>${escape(task.text)}</strong>${task.id===draft.contextTaskId?'<small>Captured during this task</small>':''}<div>
         <button type="button" data-attach-capture="resumeNote" data-existing-task="${escape(task.id)}"
           ${next.length>500?'disabled title="The combined next step is too long. Use Add comment."':''}>${task.resumeNote?.trim()?'Append to next step':'Use as next step'}</button>
@@ -4154,7 +4161,7 @@ function reviewTaskCapture(form,submitter){
 }
 
 function attachTaskCapture(task,draft,field){
-  const thought=draft.thought||draft.text;
+  const thought=taskCaptureThought(draft);
   const {captureKey,noteId}=draft;
   const note=noteId&&state.stickyNotes.find(item=>item.id===noteId);
   if(noteId&&!note||captureKey&&state.processedCaptures.includes(captureKey))return {text:'This thought is no longer available.'};
@@ -4938,6 +4945,7 @@ function taskEditor(){
             <button type="button" class="text-button" data-editor-schedule>Jump to schedule</button>
           </div>
           <textarea id="task-title" name="title" rows="2" maxlength="${Math.max(300,values.text?.length||0)}" placeholder="Task name" required>${escape(values.text)}</textarea>
+          ${taskShorthandHint()}
           ${task?gardenTaskReadiness(task,project?.archived):taskCaptureMatchRegion()}
           <div class="task-calendar-options">
             <label class="task-important"><input type="checkbox" id="task-important" name="important" ${taskPriority(values)===1?'checked':''}> Important</label>
@@ -5309,10 +5317,10 @@ function focusTaskPicker(){
     const details=[dateLabel,holdLabel,task.estimate?minutesLabel(task.estimate):''].filter(Boolean).join(' · ');
     const canSelect=ready&&(!state.timer.block||ordering);
     const completionDay=repeats(task)&&next&&todayStart===undefined?new Date(next+'T12:00:00'):date;
-    return `<li class="focus-queue-row" data-queue-id="${id}">
+    return `<li class="focus-queue-row" data-queue-id="${id}" data-important="${taskPriority(task)===1}">
       ${ordering?'<span class="focus-queue-grip" aria-hidden="true" title="Drag to reorder">⠿</span>':''}
       <button type="button" ${canSelect?`data-focus-task="${id}" aria-pressed="${selected}" ${state.timer.block?'disabled':''}`:`data-edit-focus-plan-task="${id}" aria-haspopup="dialog"`}>
-        <span><strong>${title}</strong><small>${escape(details)}</small></span>
+        <span><strong>${taskPriority(task)===1?'<span class="focus-plan-important">★ <span class="sr-only">Important </span></span>':''}${title}</strong><small>${escape(details)}</small></span>
         ${due?`<span class="focus-plan-late">Overdue · ${escape(shortScheduleDate(due))}</span>`:selected?'<span class="task-current-indicator" aria-hidden="true">Current</span>':''}
       </button>
       <div class="focus-plan-row-actions">${taskCompletionButton(task,completionDay,'',true)}
@@ -6220,7 +6228,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   const followingForm=panel.querySelector('#following-task-form');
   if(followingForm)refreshFollowingTask(followingForm);
   const eventForm=panel.querySelector('#calendar-event-form');
-  if(eventForm){refreshFollowingEvent(eventForm);eventEditorBaseline=taskEditorFields(eventForm);}
+  if(eventForm){updateCalendarColorPreview(eventForm);refreshFollowingEvent(eventForm);eventEditorBaseline=taskEditorFields(eventForm);}
   if(id==='task-editor')rememberTaskEditor(scheduleForm);
   if(id==='music')syncSound();
   positionPanel(panel,anchor);wake();
@@ -9277,16 +9285,18 @@ function updateCalendarColorPreview(form){
   displayEventColor(form.querySelector('input[name="color"][value="custom"] + .calendar-color-dot'),custom||elements.customColor.closest('.custom-color-fields').querySelector('[data-color-wheel]').value);
   const picked=pickedCalendarColor(form);
   const entry=form.id==='calendar-event-form',task=entry&&elements.entryType.value==='task';
+  const shorthand=task?taskTitleShorthand(elements.title.value):null;
   const calendar=entry&&!task&&state.calendars.find(item=>item.id===elements.calendarId.value);
   const fallback=task?'slate':calendar?.color||'jade';
   const color=picked||fallback;
   displayEventColor(preview,color);
+  preview.dataset.important=String(Boolean(shorthand&&(shorthand.important||elements.important.checked)));
   preview.querySelector('[data-color-preview-title]').textContent=entry?
-    elements.title.value.trim()||(task?'Untitled task':'Untitled event'):elements.name.value.trim()||'Your calendar';
+    (shorthand?.text??elements.title.value.trim())||(task?'Untitled task':'Untitled event'):elements.name.value.trim()||'Your calendar';
   const when=entry?(elements.allDay.checked?'All day':elements.startTime.value?timeLabel(timeMinutes(elements.startTime.value)):''):'';
   const colorLabel=picked?calendarColorName(picked):task?'Task default':'Calendar default';
   preview.querySelector('[data-color-preview-detail]').textContent=entry?
-    [when,task?'Tasks & rituals':calendar?.name,colorLabel].filter(Boolean).join(' · '):
+    [when,task?'Tasks & rituals':calendar?.name,colorLabel,preview.dataset.important==='true'?'Important':'',shorthand?.description?'Note added':''].filter(Boolean).join(' · '):
     calendarColorName(color)+' · default for events';
   const inherited=form.querySelector('input[name="color"][value=""] + .calendar-color-dot');
   if(inherited){
@@ -9388,6 +9398,7 @@ function calendarEventEditor(){
         ${['event','task'].map(kind=>`<label><input class="sr-only" type="radio" name="entryType" value="${kind}" ${type===kind?'checked':''}><span>${kind==='event'?'Event':'Task'}</span></label>`).join('')}
       </fieldset>
       <label class="event-field">Title<input name="title" value="${escape(title)}" maxlength="${Math.max(160,title.length)}" placeholder="Class, study session, or appointment" required></label>
+      ${taskShorthandHint(`data-task-shorthand ${type==='task'?'':'hidden'}`)}
       <label class="event-all-day"><input type="checkbox" name="allDay" ${allDay?'checked':''}> All day</label>
       <div class="event-date-grid">
         <label class="event-field"><span data-event-start-label>${allDay?(type==='task'?'Date':'First day'):'Start date'}</span><input name="startDay" type="date" value="${event?.day||dayKey(start)}" ${following?`min="${eventDraft.occurrenceDay}"`:''} required></label>
@@ -9426,6 +9437,7 @@ function syncCalendarEntry(form){
   form.querySelector('[data-save-calendar-entry]').textContent=eventDraft?.scope==='following'?'Save this and following':`Save ${type}`;
   for(const selector of ['[data-event-calendar]','[data-event-planning]'])form.querySelector(selector).hidden=task;
   form.querySelector('[data-entry-task]').hidden=!task;
+  form.querySelector('[data-task-shorthand]').hidden=!task;
   form.querySelector('[data-event-end-date]').hidden=task&&allDay;
   elements.endDay.disabled=task&&allDay;
   form.querySelectorAll('[data-event-time]').forEach(label=>{label.hidden=allDay;label.querySelector('input').disabled=allDay;});
@@ -9493,9 +9505,10 @@ function saveCalendarEntry(form,submitter){
     reject('This task has task details, links, or focus history. Keep the task to preserve them.');return;
   }
   let event;
+  const shorthand=taskMode?taskTitleShorthand(fields.title,fields.description):null;
   try{
     event=calendarEventFromFields({...fields,allDay,endDay:allDay&&taskMode?fields.startDay:fields.endDay,
-      ...(taskMode?{bufferBefore:0,bufferAfter:0}:{})},eventId||`manual:${crypto.randomUUID()}`);
+      ...(shorthand?{title:shorthand.text,description:shorthand.description,bufferBefore:0,bufferAfter:0}:{})},eventId||`manual:${crypto.randomUUID()}`);
   }catch(err){reject(err.message.replace('the event',taskMode?'the task':'the event'));return;}
   const color=pickedCalendarColor(form);
   let task,revisedSeries;
@@ -9508,7 +9521,7 @@ function saveCalendarEntry(form,submitter){
     const recurrence=repeatSettings(fields.repeat,fields.repeatEvery);
     const keepCompletion=existingTask&&(existingTask.repeat==='none')===(recurrence.repeat==='none');
     const projectId=state.projects.some(project=>project.id===fields.projectId)?fields.projectId:'';
-    const priorityLevel=fields.important?1:existingTask&&taskPriority(existingTask)!==1?taskPriority(existingTask):4;
+    const priorityLevel=fields.important||shorthand.important?1:existingTask&&taskPriority(existingTask)!==1?taskPriority(existingTask):4;
     task={prerequisiteIds:[],subtasks:[],comments:[],labels:[],...existingTask,
       projectId,sectionId:existingTask?.projectId===projectId?existingTask.sectionId||'':'',
       priorityLevel,priority:priorityLevel!==4,
@@ -10981,7 +10994,7 @@ root.addEventListener('submit',e=>{
     const handoff=readHandoff(e.target);
     if(!handoff)return;
     const fields=new FormData(e.target);
-    const text=fields.get('title').replace(/\s*\n\s*/g,' ').trim();
+    const {text,important,description}=taskTitleShorthand(fields.get('title').replace(/\s*\n\s*/g,' '),fields.get('description'));
     if(!text){const title=$('#task-title');title.setCustomValidity('Enter a task name.');title.reportValidity();return;}
     const existing=state.tasks.find(task=>task.id===editingTaskId);
     if(editingTaskId&&!existing){toast('This task was removed in another tab.');return;}
@@ -11019,7 +11032,7 @@ root.addEventListener('submit',e=>{
     const repeat=fields.get('repeat');
     const sameRepeatType=existing&&(existing.repeat==='none')===(repeat==='none');
     if(!checkedCustomColor(e.target,fields.get('calendarColor')))return;
-    const priorityLevel=fields.has('important')?1:Number(fields.get('priorityLevel'));
+    const priorityLevel=important||fields.has('important')?1:Number(fields.get('priorityLevel'));
     const reminderAt=fields.get('reminder')?new Date(fields.get('reminder')).getTime():null;
     const subtasks=(existing?.subtasks||[]).flatMap(sub=>{
       const text=String(fields.get(`sub:${sub.id}`)||'').trim();
@@ -11042,7 +11055,7 @@ root.addEventListener('submit',e=>{
     const task={
       id, text, prerequisiteIds,snoozedUntil:fields.get('snoozedUntil'),waitingFor,flexibility,
       ...(!existing&&taskDraft?.journalEntryIds?.length?{journalEntryIds:taskDraft.journalEntryIds}:{}),
-      description:fields.get('description').trim(),
+      description,
       ...handoff,
       date:fields.get('date')||(repeat!=='none'||fields.get('time')?dayKey():''),
       time:fields.get('time'), estimate:estimate.valueAsNumber||null,cautiousEstimate:validCautiousEstimate(estimate.valueAsNumber,cautiousEstimate.valueAsNumber),

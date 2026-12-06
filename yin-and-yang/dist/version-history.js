@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.28',date:'2026-12-06',title:'Quick task notes and importance',changes:[
+    'Use double asterisks to mark tasks Important and triple asterisks to add notes to their descriptions.',
+    'Important tasks get a gold accent and clearer labels in Planner, Calendar, and Garden.'
+  ]},
   {version:'6.3.27',date:'2026-12-06',title:'Drag to set a Calendar duration',changes:[
     'Drag across time in Day, 3 days, or Week to preview a custom duration and open the task or event editor with that range.'
   ]},

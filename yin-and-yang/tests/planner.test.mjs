@@ -1,11 +1,23 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanTaskCopy,focusPlanWork,importTodoistProject,likelyTaskMatches,matchesPlannerQuery,nextTaskDate,quickTask,taskCompletionDate} from '../dist/planner-data.js';
+import {cleanTaskCopy,focusPlanWork,importTodoistProject,likelyTaskMatches,matchesPlannerQuery,nextTaskDate,quickTask,taskCompletionDate,taskTitleShorthand} from '../dist/planner-data.js';
 import {calendarBlocks,focusTaskQueue} from '../dist/calendar.js';
 import {completeTask,dayKey,freshState,loadState,recordTaskCompletion,settle,skipPhase,startPause,taskStatus} from '../dist/state.js';
 import {deadlinePace,estimateAccuracy,estimateReportDays,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics} from '../dist/planner-report.js';
 import {blockingScheduleUndo,captureCalendarChange,captureTaskChange,restoreActiveTask,restoreDeletedTask,undoEventTime,undoSlot} from '../dist/task-undo.js';
 import {markWaitingTaskReady,waitingForRecord} from '../dist/task-readiness.js';
+
+test('task shorthand adds priority and description without treating notes as scheduling commands',()=>{
+  const now=new Date('2026-12-06T12:00:00');
+  const task=quickTask('** Review chapter ** tomorrow at 4pm for 45m ***Ask about @rubric p3 at 8am***',{},[],now);
+  assert.deepEqual([task.text,task.date,task.time,task.estimate,task.priorityLevel,task.description,task.labels],
+    ['Review chapter','2026-12-07','16:00',45,1,'Ask about @rubric p3 at 8am',[]]);
+  assert.deepEqual(taskTitleShorthand('** File report ***First*** ***Second***','Existing description'),
+    {text:'File report',important:true,description:'Existing description\n\nFirst\n\nSecond'});
+  assert.deepEqual(taskTitleShorthand('Calculate 5 ** 2 and ***unfinished'),
+    {text:'Calculate 5 ** 2 and ***unfinished',important:false,description:''});
+  assert.equal(quickTask('***Only a note***',{},[],now),null);
+});
 
 test('completion targets the selected recurring occurrence or the next valid date',()=>{
   const date=key=>new Date(key+'T12:00:00');
