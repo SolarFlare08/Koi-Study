@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.24',date:'2026-12-05',title:'Finish tasks where you open them',changes:[
+    'Add a visible Finish task or Reopen task button in the task editor and Calendar block details.',
+    'Finish tasks directly from Today’s plan. Repeating task editors show which date will be completed.'
+  ]},
   {version:'6.3.23',date:'2026-12-05',title:'Today’s plan in Garden',changes:[
     'Open Current task to see today’s Calendar beside your unfinished work.',
     'Browse focus order, unscheduled, overdue, and held or later tasks. Pin the order you want to work in while keeping Calendar bookings in place.'

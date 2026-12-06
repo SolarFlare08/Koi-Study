@@ -303,7 +303,6 @@
 .task-detail-grid { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(294px,1fr); }
 .task-detail-main, .task-detail-properties { min-width: 0; }
 .task-detail-properties { border-inline-start: 1px solid var(--surface-line); }
-.task-detail-title { display: flex; align-items: flex-start; gap: 10px; }
 .task-garden-readiness {
   margin: 8px 0 12px; padding: 9px 12px; border: 1px solid var(--surface-line);
   border-radius: 8px; background: var(--surface-raised); overflow-wrap: anywhere;
@@ -312,7 +311,6 @@
 .task-garden-readiness p, .task-garden-readiness ul { margin: 0; color: var(--surface-muted); font-size: 12px; }
 .task-garden-readiness ul { padding-inline-start: 16px; }
 .task-garden-readiness li + li { margin-top: 3px; }
-.task-detail-check { flex: none; width: 24px; height: 24px; padding: 0; border: 1px solid; border-radius: 50%; }
 .task-detail-panel #task-title { min-height: 1.7em; max-height: 9em; font: 650 22px/1.25 Manrope,sans-serif; field-sizing: content; overflow-wrap: anywhere; resize: none; }
 .task-detail-panel textarea { min-height: 0; }
 .task-detail-section { padding-top: 16px; margin-top: 19px; border-top: 1px solid var(--surface-line); }

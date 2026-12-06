@@ -33,7 +33,7 @@ import {installAutomaticBackup} from './automatic-backup.js';
 import {installFocusCompass,focusCompass,focusWeek} from './focus-compass.js';
 import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,wrapUpMinutes} from './state.js';
 import {calendarBlockDurationChange,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerExtensionConflicts} from './calendar.js';
-import {cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask} from './planner-data.js';
+import {cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask,taskCompletionDate} from './planner-data.js';
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
@@ -425,7 +425,8 @@ function applyConfirmedUndo(entry){
   refreshTasks();
   stickyBoard.render();
   renderCaptures();
-  if(activePanel==='task-editor')updateTaskCompletionButton();
+  if(activePanel==='task-editor'||activePanel==='calendar-block')updateTaskCompletionButton();
+  if(activePanel==='focus-task')refreshPanel();
   if(activePanel==='plan-tomorrow')syncTomorrowPinStatus($('#plan-tomorrow-form'));
   forgetUndo(entry.undo);
   entry.undo.afterApply?.();
@@ -4924,9 +4925,7 @@ function taskEditor(){
   const split=taskSplitSuggestion(state,task);
   const retryCount=task?state.mistakes.filter(item=>item.taskId===task.id&&needsRetry(item)).length:0;
   const reminder=task?.reminderAt?`${dayKey(new Date(task.reminderAt))}T${new Date(task.reminderAt).toTimeString().slice(0,5)}`:'';
-  const day=taskEditorOccurrence();
-  const canComplete=task&&(task.repeat==='none'||taskOccursOn(task,day));
-  const done=canComplete&&taskStatus(task,day)==='done';
+  const completion=task?taskCompletionButton(task,taskOccurrence(lastAnchor),'task-detail-complete'):'';
   const labels=[...new Set([...state.plannerLabels,...state.tasks.flatMap(item=>item.labels||[])])];
   return `${header(escape(projectName),task?'Edit task':'Add task')}
     ${taskDraft?.seriesOccurrence?seriesEditLabel(taskDraft.seriesOccurrence,'series'):''}
@@ -4938,10 +4937,7 @@ function taskEditor(){
             <label class="field-label" for="task-title">Task name</label>
             <button type="button" class="text-button" data-editor-schedule>Jump to schedule</button>
           </div>
-          <div class="task-detail-title">
-            ${canComplete?`<button class="task-detail-check" id="task-detail-complete" type="button" aria-pressed="${done}" aria-label="${done?'Reopen task':'Complete task'}">${done?'✓':''}</button>`:''}
-            <textarea id="task-title" name="title" rows="2" maxlength="${Math.max(300,values.text?.length||0)}" placeholder="Task name" required>${escape(values.text)}</textarea>
-          </div>
+          <textarea id="task-title" name="title" rows="2" maxlength="${Math.max(300,values.text?.length||0)}" placeholder="Task name" required>${escape(values.text)}</textarea>
           ${task?gardenTaskReadiness(task,project?.archived):taskCaptureMatchRegion()}
           <div class="task-calendar-options">
             <label class="task-important"><input type="checkbox" id="task-important" name="important" ${taskPriority(values)===1?'checked':''}> Important</label>
@@ -5037,7 +5033,7 @@ function taskEditor(){
           </div>
         </div>
       </div>
-      <footer class="panel-actions workspace-editor-footer">${task?'<button type="button" class="text-button workspace-editor-danger" id="delete-task">Delete task</button>':''}${task&&workspace==='calendar'?'<button type="button" class="text-button" data-convert-calendar-task>Change entry type</button>':''}<button class="panel-primary" type="submit">Save task</button></footer>
+      <footer class="panel-actions workspace-editor-footer">${task?'<button type="button" class="text-button workspace-editor-danger" id="delete-task">Delete task</button>':''}${task&&workspace==='calendar'?'<button type="button" class="text-button" data-convert-calendar-task>Change entry type</button>':''}${completion}<button class="panel-primary" type="submit">Save task</button></footer>
     </form>`;
 }
 function taskOccurrence(anchor){
@@ -5045,14 +5041,26 @@ function taskOccurrence(anchor){
   const key=data?.taskDay||data?.occurrence;
   return key?new Date(`${key}T00:00:00`):new Date();
 }
-function taskEditorOccurrence(){return taskOccurrence(lastAnchor);}
+const finishLabel=done=>done?'Reopen task':'Finish task';
+function taskCompletionButton(task,preferred,id='',compact=false){
+  const day=taskCompletionDate(task,preferred);
+  if(!day)return '';
+  const key=dayKey(day),done=taskStatus(task,day)==='done';
+  const date=repeats(task)?shortScheduleDate(key):'';
+  const shortLabel=done?'Reopen':'Finish';
+  return `<button type="button" ${id?`id="${id}"`:''} class="finish-task-action" data-finish-task="${escape(task.id)}"
+    data-completion-day="${key}" data-done="${done}" ${compact?`aria-label="${shortLabel} ${escape(task.text)}${date?` · ${escape(date)}`:''}"`:''}>
+    <span class="finish-task-icon" aria-hidden="true">${done?'↶':'✓'}</span>
+    <span data-finish-label>${compact?shortLabel:finishLabel(done)}</span>${date&&!compact?`<small>${escape(date)}</small>`:''}</button>`;
+}
 function updateTaskCompletionButton(){
-  const button=$('#task-detail-complete'),task=state.tasks.find(item=>item.id===editingTaskId);
+  const button=visiblePanel()?.querySelector('#task-detail-complete,#finish-calendar-task');
+  const task=button&&state.tasks.find(item=>item.id===button.dataset.finishTask);
   if(!button||!task)return;
-  const done=taskStatus(task,taskEditorOccurrence())==='done';
-  button.setAttribute('aria-pressed',String(done));
-  button.setAttribute('aria-label',done?'Reopen task':'Complete task');
-  button.textContent=done?'✓':'';
+  const done=taskStatus(task,new Date(button.dataset.completionDay+'T12:00:00'))==='done';
+  button.dataset.done=String(done);
+  button.querySelector('.finish-task-icon').textContent=done?'↶':'✓';
+  button.querySelector('[data-finish-label]').textContent=finishLabel(done);
 }
 
 function taskSectionOptions(projectId,current){
@@ -5118,6 +5126,7 @@ function calendarBlockPreview(){
       ${stoppingPointField(source,{named:true})}<p class="event-error" role="alert" hidden></p></div>`:''}
     <div class="panel-actions calendar-block-actions">
       <button class="panel-primary" type="button" id="start-block-focus">${icon('play')} ${resume?'Resume focus':'Start focus'}</button>
+      ${task?taskCompletionButton(task,taskOccurrence(lastAnchor),'finish-calendar-task'):''}
       <button type="button" class="text-button" id="edit-calendar-block">${blockId||slot?.pinned?'Edit block':'Edit task'}</button>
       ${slot?`<button type="button" class="text-button" id="toggle-study-block-pin">${slot.pinned?'Unpin block':'Pin block'}</button>`:''}
       ${lastAnchor.dataset.block?'<button type="button" class="text-button" id="edit-calendar-task">Edit task</button>':''}
@@ -5299,16 +5308,18 @@ function focusTaskPicker(){
       next===today?'Due today':next>today?shortScheduleDate(next):'No time set';
     const details=[dateLabel,holdLabel,task.estimate?minutesLabel(task.estimate):''].filter(Boolean).join(' · ');
     const canSelect=ready&&(!state.timer.block||ordering);
+    const completionDay=repeats(task)&&next&&todayStart===undefined?new Date(next+'T12:00:00'):date;
     return `<li class="focus-queue-row" data-queue-id="${id}">
       ${ordering?'<span class="focus-queue-grip" aria-hidden="true" title="Drag to reorder">⠿</span>':''}
       <button type="button" ${canSelect?`data-focus-task="${id}" aria-pressed="${selected}" ${state.timer.block?'disabled':''}`:`data-edit-focus-plan-task="${id}" aria-haspopup="dialog"`}>
         <span><strong>${title}</strong><small>${escape(details)}</small></span>
         ${due?`<span class="focus-plan-late">Overdue · ${escape(shortScheduleDate(due))}</span>`:selected?'<span class="task-current-indicator" aria-hidden="true">Current</span>':''}
       </button>
+      <div class="focus-plan-row-actions">${taskCompletionButton(task,completionDay,'',true)}
       ${ordering?`<div class="focus-queue-arrows">
         <button type="button" data-queue-step="-1" aria-label="Move ${title} up" title="Move up" ${index===0?'disabled':''}>↑</button>
         <button type="button" data-queue-step="1" aria-label="Move ${title} down" title="Move down" ${index===rows.length-1?'disabled':''}>↓</button>
-      </div>`:canSelect?`<button type="button" class="focus-plan-edit" aria-label="Edit ${title}" data-edit-focus-plan-task="${id}" aria-haspopup="dialog">Edit</button>`:''}
+      </div>`:canSelect?`<button type="button" class="focus-plan-edit" aria-label="Edit ${title}" data-edit-focus-plan-task="${id}" aria-haspopup="dialog">Edit</button>`:''}</div>
     </li>`;
   }).join('');
   return `${header(escape(date.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})), 'Today’s plan')}
@@ -7438,12 +7449,12 @@ function deleteTask(id,restoreFocus){
 let nextCompletionRipple=false;
 function animateTaskCompletion(anchor){
   if(motionPreference.matches||!anchor?.getClientRects().length)return;
-  const row=anchor.closest('.planner-task,.task-card,.task-detail-panel,.daily-ritual');
+  const row=anchor.closest('.planner-task,.task-card,.focus-queue-row,.daily-ritual');
   const ripple=nextCompletionRipple;
   nextCompletionRipple=!nextCompletionRipple;
   const target=ripple
-    ?row?.querySelector('.planner-check,.task-check,.task-detail-check,.ritual-check')
-    :row?.querySelector('.planner-task-title,.task-open,#panel-title,.ritual-open');
+    ?row?.querySelector('.planner-check,.task-check,.finish-task-icon,.ritual-check')
+    :row?.querySelector('.planner-task-title,.task-open,[data-focus-task],.ritual-open');
   const rect=(target||anchor).getBoundingClientRect();
   const width=Math.min(rect.width,innerWidth-rect.left,190);
   if(width<=0||rect.bottom<0||rect.bottom>innerHeight)return;
@@ -7464,6 +7475,29 @@ function markTask(task,done,day=new Date(),anchor){
   if(done&&undo)animateTaskCompletion(anchor);
   if(done&&state.activeTask===task.id&&taskStatus(task)==='done')state.activeTask=null;
   return restoreActiveTask(undo,before,state.activeTask);
+}
+
+function finishTaskFromDetails(button){
+  const task=state.tasks.find(item=>item.id===button.dataset.finishTask);
+  const day=new Date(button.dataset.completionDay+'T12:00:00');
+  if(!task||repeats(task)&&!taskOccursOn(task,day))return;
+  const done=button.dataset.done!=='true';
+  if((taskStatus(task,day)==='done')===done){
+    if(activePanel==='focus-task')refreshPanel();
+    else updateTaskCompletionButton();
+    return;
+  }
+  const row=button.closest('[data-queue-id]');
+  const nextIds=[row?.nextElementSibling?.dataset.queueId,row?.previousElementSibling?.dataset.queueId].filter(Boolean);
+  const undo=markTask(task,done,day,button);
+  if(!persist()){undo?.(state);refreshTasks();return;}
+  refreshTasks();
+  if(activePanel==='focus-task'){
+    refreshPanel();
+    const next=nextIds.map(id=>root.querySelector(`[data-queue-id="${CSS.escape(id)}"] [data-finish-task]`)).find(Boolean);
+    (next||root.querySelector('[data-focus-plan-view][aria-pressed="true"]'))?.focus();
+  }else updateTaskCompletionButton();
+  confirmChange(done?'Task completed.':'Task reopened.',undo,`${done?'Completed':'Reopened'} ${task.text}`);
 }
 
 function promptFinishTask(){
@@ -10058,6 +10092,7 @@ root.addEventListener('click',e=>{
     persist();
   }
   const btn=e.target.closest('button');if(!btn)return;
+  if(btn.hasAttribute('data-finish-task')){finishTaskFromDetails(btn);return;}
   if(activePanel==='focus-task'){
     if(Object.hasOwn(focusPlanViews,btn.dataset.focusPlanView)){
       if(focusPlanView===btn.dataset.focusPlanView)return;
@@ -10279,18 +10314,6 @@ root.addEventListener('click',e=>{
       restoreCalendarEditorFocus(anchor);return true;
     });
     return;
-  }
-  if(btn.id==='task-detail-complete'){
-    const task=state.tasks.find(item=>item.id===editingTaskId);
-    const day=taskEditorOccurrence();
-    if(!task||task.repeat!=='none'&&!taskOccursOn(task,day))return;
-    const done=taskStatus(task,day)!=='done';
-    const undo=markTask(task,done,day,btn);
-    const saved=persist();
-    if(!saved)undo?.(state);
-    refreshTasks();
-    updateTaskCompletionButton();
-    if(saved)confirmChange(done?'Task completed.':'Task reopened.',undo,`${done?'Completed':'Reopened'} ${task.text}`);
   }
   if(btn.id==='delete-block'){
     const task=state.tasks.find(item=>item.id===editingTaskId);

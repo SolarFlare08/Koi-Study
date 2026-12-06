@@ -35,6 +35,12 @@ export function overdueTaskDate(task, now = new Date()) {
   return due < dayKey(now) ? due : '';
 }
 
+export function taskCompletionDate(task, preferred){
+  if(!task.repeat||task.repeat==='none'||taskOccursOn(task,preferred))return preferred;
+  const next=nextTaskDate(task,preferred,true);
+  return next?new Date(next+'T12:00:00'):null;
+}
+
 export function focusPlanWork(tasks,queue,blocks,date){
   const today=dayKey(date), ready=new Set(queue.map(task=>task.id));
   const todayBookings=new Map(), items=new Map();

@@ -1,11 +1,19 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanTaskCopy,focusPlanWork,importTodoistProject,likelyTaskMatches,matchesPlannerQuery,nextTaskDate,quickTask} from '../dist/planner-data.js';
+import {cleanTaskCopy,focusPlanWork,importTodoistProject,likelyTaskMatches,matchesPlannerQuery,nextTaskDate,quickTask,taskCompletionDate} from '../dist/planner-data.js';
 import {calendarBlocks,focusTaskQueue} from '../dist/calendar.js';
-import {completeTask,freshState,loadState,recordTaskCompletion,settle,skipPhase,startPause,taskStatus} from '../dist/state.js';
+import {completeTask,dayKey,freshState,loadState,recordTaskCompletion,settle,skipPhase,startPause,taskStatus} from '../dist/state.js';
 import {deadlinePace,estimateAccuracy,estimateReportDays,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics} from '../dist/planner-report.js';
 import {blockingScheduleUndo,captureCalendarChange,captureTaskChange,restoreActiveTask,restoreDeletedTask,undoEventTime,undoSlot} from '../dist/task-undo.js';
 import {markWaitingTaskReady,waitingForRecord} from '../dist/task-readiness.js';
+
+test('completion targets the selected recurring occurrence or the next valid date',()=>{
+  const date=key=>new Date(key+'T12:00:00');
+  const task={repeat:'weekly',date:'2026-12-04',excludedDays:['2026-12-11'],completedOn:'2026-12-04'};
+  assert.equal(dayKey(taskCompletionDate(task,date('2026-12-04'))),'2026-12-04');
+  assert.equal(dayKey(taskCompletionDate(task,date('2026-12-05'))),'2026-12-18');
+  assert.equal(dayKey(taskCompletionDate({repeat:'none'},date('2026-12-05'))),'2026-12-05');
+});
 
 test('today’s plan keeps the pinned focus order and identifies overdue, untimed, and held work',()=>{
   const today='2026-12-05',date=new Date(today+'T12:00:00');

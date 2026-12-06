@@ -667,12 +667,14 @@ export const helpTopics = [
   {
     id:'completion', group:'Tasks & projects', title:'Complete tasks, clear Done, and undo',
     summary:'Keep completed work recorded without filling your Garden task list.',
-    steps:['Check a task’s completion circle to finish it. A small animation marks the completion.',
+    steps:['Open a saved task and choose `Finish task` beside `Save task`. Task blocks in Calendar and Garden’s agenda also have a `Finish task` button. Choose `Reopen task` to reverse it from the same view.',
+      'For a repeating task, check the date beside `Finish task`. If you open it without a specific occurrence, the editor uses today’s occurrence when available, or the next scheduled date.',
+      'In Garden → `Current task` → `Today’s plan`, choose `Finish` on an unfinished task. You can also use a completion circle in a task list, or `Finish task` in a task’s right-click menu.',
       'Use Space on a focused completion control to check tasks off by keyboard. If the checked task leaves the list, focus moves to the next task or the previous one at the end of the list.',
       'Use `Clear done` above the Garden’s Done column to hide finished items from that column.',
       'To see completed tasks in Planner, open Display options and enable `Show completed`. Reporting also keeps completion history.',
       'After a supported deletion, move, or completion, choose `Undo` in the confirmation. After it disappears, open `Recent undo` next to Help.'],
-    tip:'Clear done hides items in Garden; it does not delete the tasks. Resetting or skipping a timer does not mark its task complete.',
+    tip:'Finishing from a task editor records completion immediately. Use Save task separately for any changes to its fields. To finish a running focus session and choose what comes next, use Finish beside the Garden timer.',
     action:'planner', actionLabel:'Open Planner', related:['reporting','focus-queue']
   },
   {id:'recent-undo',group:'Tasks & projects',title:'Preview and undo a recent change',
