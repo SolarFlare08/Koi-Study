@@ -251,7 +251,7 @@
             <button type="button" data-calendar-layout="month">Month</button>
           </div>
           <details id="planner-display"><summary aria-label="Display options"><span data-icon="sliders"></span></summary><div class="planner-popover">
-            <label><input id="planner-completed" type="checkbox"> Show completed</label>
+            <label id="planner-completed-option"><input id="planner-completed" type="checkbox"> Show completed</label>
             <label id="planner-sort-label">Sort by <select id="planner-sort"><option value="schedule">Schedule</option><option value="priority">Priority</option><option value="name">Name</option></select></label>
             <label id="calendar-project-label" hidden>Project <select id="calendar-project"></select></label>
           </div></details>
@@ -308,6 +308,7 @@
           <span><i class="calendar-overlap-symbol" aria-hidden="true"></i>Overlap</span>
           <span><i class="calendar-buffer-symbol" aria-hidden="true"></i>Planning buffer</span>
           <span><i class="study-block-pin-icon" data-icon="pin" aria-hidden="true"></i>Pinned block</span>
+          <span><i class="calendar-completed-symbol" aria-hidden="true"></i>Completed task</span>
         </div>
       </div>
       <dialog id="planner-dialog"></dialog>

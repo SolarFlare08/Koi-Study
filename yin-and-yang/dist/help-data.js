@@ -673,6 +673,7 @@ export const helpTopics = [
       'Use Space on a focused completion control to check tasks off by keyboard. If the checked task leaves the list, focus moves to the next task or the previous one at the end of the list.',
       'Use `Clear done` above the Garden’s Done column to hide finished items from that column.',
       'To see completed tasks in Planner, open Display options and enable `Show completed`. Reporting also keeps completion history.',
+      'Calendar keeps completed tasks on their original dates and fades their blocks. Open a faded block to see what was planned or reopen the task.',
       'After a supported deletion, move, or completion, choose `Undo` in the confirmation. After it disappears, open `Recent undo` next to Help.'],
     tip:'Finishing from a task editor records completion immediately. Use Save task separately for any changes to its fields. To finish a running focus session and choose what comes next, use Finish beside the Garden timer.',
     action:'planner', actionLabel:'Open Planner', related:['reporting','focus-queue']
@@ -690,7 +691,7 @@ export const helpTopics = [
     steps:['Open Calendar’s `Planned` view and choose `Next day with work` beside the date controls.',
       'Calendar starts after the first visible date in Day, 3 days, or Week view. In Month view, it starts after the selected date and highlights the day it finds.',
       'Use the button again to keep stepping forward. Calendar stays where you are if there are no later visible items.'],
-    tip:'The jump follows your visible calendars, project filter, and Show completed setting. Timed and all-day items count, including scheduled rituals when the task calendar is visible.',
+    tip:'The jump follows your visible calendars and project filter. Timed and all-day items count, including completed tasks and scheduled rituals when the task calendar is visible.',
     action:'calendar',actionLabel:'Open Calendar',related:['calendar'],
     keywords:'jump skip empty dates next day with work visible calendar future task event'
   },

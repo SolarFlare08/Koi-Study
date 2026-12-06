@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.3.26',date:'2026-12-06',title:'Keep completed blocks on Calendar',changes:[
+    'Completed tasks stay on their scheduled dates in Planned Calendar views. Their blocks fade so past plans remain easy to review.'
+  ]},
   {version:'6.3.25',date:'2026-12-06',title:'Add overlapping Calendar entries',changes:[
     'Keep a narrow clickable strip beside timed blocks in Day, 3 days, and Week so you can add a task or event at an occupied time.'
   ]},

@@ -6669,7 +6669,7 @@ function timelineTop(minute){
 }
 function renderPlannerDays(now=new Date()){
   const today=dayKey(now),minute=now.getHours()*60+now.getMinutes();
-  const tasks=planner.calendarTasks(),showCompleted=$('#planner-completed').checked,events=shownCalendarEvents();
+  const tasks=planner.calendarTasks(),showCompleted=workspace==='calendar'||$('#planner-completed').checked,events=shownCalendarEvents();
   const actual=workspace==='calendar'&&actualCalendar;
   const eventRanges=actual?[]:events.map(event=>({event,
     start:event.day?+new Date(event.day+'T00:00:00'):event.start,
@@ -6838,7 +6838,7 @@ function jumpToCalendarWork(){
   const start=timeline?leadingPlannerDay():planner.calendarAnchor();
   const showRituals=!state.hiddenCalendars.includes('tasks');
   const result=nextCalendarWorkDay(start,{tasks:planner.calendarTasks(),events:shownCalendarEvents(),
-    showCompleted:$('#planner-completed').checked,hasFocus:block=>progressForBlock(block).focusMs,
+    showCompleted:true,
     rituals:date=>({allDay:showRituals&&scheduledRituals(state.ritualSchedules,date,'allDay').length>0,timed:timedCalendarRituals(date)})});
   if(!result){
     const message='No later visible tasks or events.';
@@ -6868,7 +6868,7 @@ function setCalendarVisibility(id,visible){
   state.hiddenCalendars=previous;
   return false;
 }
-function calendarBlockFilters(event,task,project,day,block){
+function calendarBlockFilters(event,task,project){
   const reasons=[];
   const calendarId=event?eventCalendarId(event,state.calendars):'tasks';
   const hiddenCalendar=state.hiddenCalendars.includes(calendarId);
@@ -6879,12 +6879,7 @@ function calendarBlockFilters(event,task,project,day,block){
   const select=$('#calendar-project'),projectId=project?.id||'inbox';
   const switchProject=Boolean(task&&select.value!=='all'&&select.value!==projectId);
   if(switchProject)reasons.push(`The project filter is set to “${select.selectedOptions[0].textContent}”. Switch it to “${project?.name||'Inbox'}”.`);
-  const completedControl=$('#planner-completed');
-  const showCompleted=Boolean(task&&!completedControl.checked&&(
-    block?!openFocusBlock({task,occurrence:day,taskDay:block.taskDay}):taskStatus(task,new Date(day+'T12:00:00'))==='done'
-  ));
-  if(showCompleted)reasons.push('Show completed is off. Turn it on to see this completed block.');
-  return {reasons,calendarId,hiddenCalendar,switchProject,projectId,showCompleted};
+  return {reasons,calendarId,hiddenCalendar,switchProject,projectId};
 }
 function explainHiddenCalendarBlock(destination,name,filters,error=''){
   hiddenBlockDestination=destination;
@@ -6928,7 +6923,7 @@ function showScheduledBlock(destination,reveal=false){
       toast(message);announce(message);
       return true;
     }
-    const filters=calendarBlockFilters(event,task,project,day,block);
+    const filters=calendarBlockFilters(event,task,project);
     if(filters.reasons.length){
       const name=event?.title||task?.text||'Calendar block';
       if(!reveal){explainHiddenCalendarBlock(destination,name,filters);return true;}
@@ -6936,7 +6931,6 @@ function showScheduledBlock(destination,reveal=false){
         explainHiddenCalendarBlock(destination,name,filters,'Could not save the calendar visibility setting. Try again.');
         return false;
       }
-      if(filters.showCompleted)$('#planner-completed').checked=true;
       if(filters.switchProject)planner.setCalendarProject(filters.projectId);
       else renderCalendar();
       scrollCalendarTo(new Date(day+'T12:00:00'),Math.max(0,minute-30));

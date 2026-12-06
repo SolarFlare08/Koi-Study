@@ -1469,6 +1469,22 @@ button.project-context-item:hover { color: var(--planner-accent); }
   color: var(--planner-ink);
   background: color-mix(in srgb,var(--task-color,var(--planner-accent)) 24%,var(--surface-field));
 }
+#app[data-workspace="calendar"] #calendar-panel :is(.calendar-done,.all-day-done)[data-task] {
+  background: color-mix(in srgb,var(--task-color,var(--planner-accent)) 10%,transparent);
+  border-color: color-mix(in srgb,var(--task-color,var(--planner-accent)) 32%,transparent);
+  color: var(--planner-muted);
+}
+#app[data-workspace="calendar"] #calendar-panel :is(.calendar-done,.all-day-done)[data-task]:is(:hover,:focus-visible) {
+  background: color-mix(in srgb,var(--task-color,var(--planner-accent)) 19%,transparent);
+}
+.planner-event.calendar-done > span { text-decoration: line-through; }
+.calendar-completed-symbol {
+  width: 12px;
+  height: 9px;
+  border: 1px solid color-mix(in srgb,var(--planner-accent) 32%,transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb,var(--planner-accent) 10%,transparent);
+}
 #app[data-workspace="calendar"] #calendar-panel .calendar-block span { color: var(--planner-muted); }
 #app[data-workspace="calendar"] #calendar-panel .planner-month-event { color: var(--planner-ink); }
 #app[data-workspace="calendar"] #calendar-panel .planner-popover { background: var(--surface-paper); }

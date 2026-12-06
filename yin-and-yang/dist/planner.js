@@ -123,7 +123,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
 
   function calendarTasks({includeHidden=false}={}) {
     if(!includeHidden&&view==='calendar'&&state().hiddenCalendars.includes('tasks'))return [];
-    return matchingTasks().filter(task=>completed.checked||task.repeat!=='none'||!task.done);
+    return matchingTasks().filter(task=>view==='calendar'||completed.checked||task.repeat!=='none'||!task.done);
   }
 
   function navItem(key,label,count='',value='',mark=icon(key)) {
@@ -218,12 +218,13 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
 
   function timeStack(tasks,day,splitPast=false) {
     if (!day) return '';
-    const blocks=calendarBlocks(tasks,parseDay(day)).filter(block=>calendarBlockIsVisible(block,completed.checked,item=>blockProgress(item).focusMs));
+    const blocks=calendarBlocks(tasks,parseDay(day)).filter(block=>calendarBlockIsVisible(block,view==='calendar'||completed.checked,item=>blockProgress(item).focusMs));
     if (!blocks.length) return '';
     const row=block=>{
       const {status}=blockProgress(block);
       const time=calendarBlockTimeLabel(block);
-      return `<button type="button" class="planner-event" data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-priority="${taskPriority(block.task)}" ${taskColorAttributes(block.task.calendarColor)} data-important="${taskPriority(block.task)===1}" aria-label="${escape(block.task.text)}${taskPriority(block.task)===1?', important':''}, ${time}"><time>${time}</time><span>${escape(block.task.text)}</span><small class="calendar-block-state" ${status?'':'hidden'}>${blockProgressLabels[status]||''}</small></button>`;
+      const done=!openFocusBlock(block);
+      return `<button type="button" class="planner-event${done?' calendar-done':''}" data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-priority="${taskPriority(block.task)}" ${taskColorAttributes(block.task.calendarColor)} data-important="${taskPriority(block.task)===1}" aria-label="${escape(block.task.text)}${taskPriority(block.task)===1?', important':''}, ${time}${done?', completed':''}"><time>${time}</time><span>${escape(block.task.text)}</span><small class="calendar-block-state" ${status?'':'hidden'}>${blockProgressLabels[status]||''}</small></button>`;
     };
     const now=new Date(), minute=now.getHours()*60+now.getMinutes();
     const past=splitPast?blocks.filter(block=>block.end<=minute):[];
@@ -428,7 +429,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const anchor=dayKey(date);
     const cells=Array.from({length:42},(_,index)=>{
       const day=shiftDay(start,index), key=dayKey(day);
-      const allDay=view==='calendar'?calendarAllDayTasks(tasks,day,completed.checked):
+      const allDay=view==='calendar'?calendarAllDayTasks(tasks,day,true):
         tasks.filter(task=>!taskScheduleOn(task,key).time&&nextTaskDate(task,day,true)===key&&(completed.checked||taskStatus(task,day)!=='done'));
       return `<section class="planner-month-cell${day.getMonth()!==month?' other-month':''}${view==='calendar'&&key===anchor?' calendar-month-selected':''}" data-board-day="${key}">
         <button type="button" data-month-day="${key}" aria-label="Open ${escape(day.toLocaleDateString([],{dateStyle:'full'}))}" ${key===today?'aria-current="date"':''}>${day.getDate()}</button>
@@ -992,6 +993,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     $('#calendar-next-work').hidden=!standalone||actual;
     $('#actual-calendar-message').hidden=!actual;
     $('#planner-display').hidden=actual||sectionView&&view!=='search';
+    $('#planner-completed-option').hidden=standalone;
     $('#calendar-queue-toggle').hidden=!calendar||actual;
     if (standalone&&layout==='month') {
       $('#calendar-range').textContent=date.toLocaleDateString([],{month:'long',year:'numeric'});
