@@ -347,7 +347,8 @@ export const helpTopics = [
       'Under `Unfinished work`, choose `Focus order`, `Unscheduled`, `Overdue`, or `Later & on hold`. Overdue includes passed deadlines. Unscheduled shows work without a time booked today or later.',
       'Select a ready task to focus on, or open a later or held task to edit it. In `Focus order`, drag rows or use their up/down arrows to pin a custom order for today.',
       'Choose `Use calendar order` to restore automatic ordering. Calendar blocks come first, followed by unscheduled tasks in priority order.',
-      'Use Finish beside the current task to end early. Enter a stopping point if you want to save one. Take a break or Keep going marks the task complete. During a session, End session only logs your time and keeps the task open.',
+      'Use Finish beside the current task to end early. Enter a stopping point if you want to save one. Choose Finish & take a break or Finish & keep going to mark the task done. Choose Log time only to keep the task open.',
+      'When the final focus timer ends on its own, answer Did you finish this task? with Finish task or Keep open. The prompt stays available after a refresh.',
       'Set a task’s estimate and optional `Energy` in the task editor. In Garden, choose `Find a task by time`, enter your available minutes, and pick Light, Moderate, Demanding, or Any energy level. Garden shows ready tasks that fit, with higher priorities first.',
       'The finder remembers the last valid window you entered, including after a reload.'],
     tip:'Your pinned order is for today and leaves booked times in place. A session started from a calendar block keeps that block’s task selected. On a narrow screen, unfinished work appears below the Calendar.',
@@ -787,7 +788,7 @@ export const helpTopics = [
       'The countdown uses the time still available before the block ends. If you start before the block, its full planned duration is available.',
       'Blocks longer than an hour use focus periods of up to 50 minutes with 10-minute breaks. Click a block later to inspect its recorded focus time and status.',
       'While the timer is running, choose Extend block in Garden. The preview lists the new end times and how much of each task, event, or event buffer overlaps the extension. Choose Extend 10 minutes to update the timer and this calendar occurrence. Existing breaks stay in place.'],
-    tip:'Blocks can show focused, partly done, or missed. A completed focus session and a completed task are separate records; check off the task when the work itself is finished.',
+    tip:'Manually finished tasks show Done even if their recorded focus time was shorter than planned. For unfinished tasks, Focused, Partly done, and Missed reflect the time logged against the block.',
     action:'calendar', actionLabel:'Open Calendar', related:['timer','reporting','replan']
   },
   {

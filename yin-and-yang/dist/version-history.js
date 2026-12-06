@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.30',date:'2026-12-06',title:'Confirm when a task is finished',changes:[
+    'Calendar shows Done for completed tasks even when you finish early.',
+    'When a focus timer ends on its own, choose whether to finish the task or keep it open.'
+  ]},
   {version:'6.3.29',date:'2026-12-06',title:'Subscription renewal reminders',changes:[
     'Track renewal dates in Calendar with configurable advance reminders, a cancellation link, and a canceled status.',
     'Show subscription records in Calendar backups and offer in-app and browser alerts while the app is open.'

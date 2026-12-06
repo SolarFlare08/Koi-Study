@@ -629,8 +629,10 @@ export function taskFinishBreak(state,minutes){
 export const overtimeElapsed=(timer,now=Date.now())=>timer.status==='overtime'?Math.max(0,now-timer.endAt):0;
 export function finishOvertime(state,now=Date.now()){
   if(state.timer.status!=='overtime')return null;
+  const timer=state.timer;
   const session=record(state,'completed',now,{early:true});
   advanceTimer(state,now);
+  queueFocusCompletion(state,session,timer);
   return session;
 }
 const blockPhaseMinutes={focus:50,break:10};
@@ -722,6 +724,35 @@ export function record(state, outcome, now=Date.now(), {early=false}={}) {
   }
   state.history.push(h); return h;
 }
+export const focusCompletionTaskId=session=>session.replay?.at(-1)?.taskId??session.taskId;
+function queueFocusCompletion(state,session,timer){
+  if(session?.mode!=='focus'||timer.mistakeId||timer.taskPlan?.setupStepId||
+      timer.taskPlan?.stage==='first'&&state.timer.taskPlan?.stage==='interval'||
+      timer.block?.left>blockPhaseMinutes.break*60000||
+      timer.sequence?.phases.slice(timer.sequence.index+1).some(phase=>phase.mode==='focus'))return;
+  const taskId=focusCompletionTaskId(session);
+  const task=state.tasks.find(item=>item.id===taskId);
+  if(!task||task.done)return;
+  const date=dayKey(new Date(session.finishedAt));
+  const taskDay=session.calendarBlock?.taskDay||session.calendarBlock?.occurrence||timer.courseContext?.taskDay;
+  const selectedAt=session.replay?.findLast(event=>event.taskId===taskId&&(event.action==='start'||event.action==='switch'))?.at;
+  const startDay=dayKey(new Date(selectedAt??timer.startedAt??session.finishedAt));
+  const candidates=taskDay?[taskDay]:[startDay,date];
+  const day=candidates.find(key=>!task.repeat||task.repeat==='none'||taskOccursOn(task,new Date(key+'T12:00:00')));
+  if(day&&taskStatus(task,new Date(day+'T12:00:00'))!=='done')session.completionDay=day;
+}
+
+export function pendingTaskCompletion(state){
+  for(let i=state.history.length-1;i>=0;i--){
+    const session=state.history[i];
+    if(!session.completionDay||!isDay(session.completionDay))continue;
+    const taskId=focusCompletionTaskId(session);
+    const task=state.tasks.find(item=>item.id===taskId),day=new Date(session.completionDay+'T12:00:00');
+    if(task&&!task.done&&(!task.repeat||task.repeat==='none'||taskStatus(task,day)==='todo'))return {session,task,day};
+  }
+  return null;
+}
+
 export function settle(state, now=Date.now()) {
   if(state.timer.status!=='running' || remaining(state,now)>0) return null;
   const timer=state.timer;
@@ -732,6 +763,7 @@ export function settle(state, now=Date.now()) {
   }
   const h=record(state,'completed',now);
   advanceTimer(state,state.timer.endAt);
+  queueFocusCompletion(state,h,timer);
   return h;
 }
 export function recoverTimer(state,now=Date.now()){

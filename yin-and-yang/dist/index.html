@@ -396,6 +396,13 @@
     <dialog id="exam-study-dialog" class="workspace-dialog" aria-labelledby="exam-study-title"></dialog>
     <div id="task-menu" role="menu" aria-label="Task actions" hidden></div>
     <div id="toast" role="status" aria-live="polite"></div>
+    <section id="focus-completion-check" aria-label="Review task completion" hidden>
+      <div><strong>Did you finish this task?</strong><p id="focus-completion-task" role="status"></p></div>
+      <div class="focus-completion-actions">
+        <button id="focus-completion-open" type="button">Keep open</button>
+        <button id="focus-completion-done" type="button">Finish task</button>
+      </div>
+    </section>
     <div id="undo-toast" hidden><span id="undo-message"></span><button id="show-scheduled-block" type="button" hidden>Show on Calendar</button><button id="undo-action" type="button">Undo</button><button id="dismiss-brush-action" type="button" aria-label="Dismiss brush feedback" hidden>×</button></div>
     <div id="announcer" class="sr-only" aria-live="polite"></div>
   </main>

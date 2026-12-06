@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
-import {dayKey, freshState, loadState, record, reset, settle, startBlockFocus} from '../dist/state.js';
+import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {ritualComplete} from '../dist/daily-rituals.js';
 import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEntryOnDay,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
@@ -10,6 +10,38 @@ import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSerie
 import {dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('manually finishing a moved recurring occurrence overrides partial focus on its block',()=>{
+  const state=freshState(),day='2026-12-06',occurrence='2026-12-05';
+  const task={id:'review',text:'Review',repeat:'weekly',date:occurrence,time:'11:00',estimate:45,
+    blocks:[{id:'moved',date:day,time:'13:00',minutes:45,taskDay:occurrence}]};
+  state.tasks=[task];
+  const at=+new Date(day+'T13:00');
+  startBlockFocus(state,task.id,45*60000,false,at,day,'moved',occurrence);
+  record(state,'completed',at+8*60000,{early:true});
+  assert.equal(pendingTaskCompletion(state),null);
+  const undo=recordTaskCompletion(state,task,true,workDate(occurrence),at+8*60000);
+  const totals=calendarFocusTotals(state.history);
+  assert.deepEqual(calendarBlockProgress(task,'moved',day,totals,at+8*60000),{status:'done',focusMs:8*60000});
+  assert.equal(calendarBlockProgress(task,null,'2026-12-12',totals,at+8*60000).status,'');
+  assert.equal(undo(state),true);
+  assert.equal(calendarBlockProgress(task,'moved',day,totals,at+8*60000).status,'partial');
+});
+
+test('natural completion asks after the final focus segment and the prompt survives reload',()=>{
+  const state=freshState(),day='2026-12-06',at=+new Date(day+'T13:00'),minute=60000;
+  state.tasks=[{id:'notes',text:'Review notes',repeat:'none',date:day,time:'13:00',estimate:70,done:false}];
+  startBlockFocus(state,'notes',70*minute,true,at,day);
+  settle(state,at+50*minute);
+  assert.equal(pendingTaskCompletion(state),null);
+  settle(state,at+60*minute);
+  settle(state,at+70*minute);
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  const pending=pendingTaskCompletion(restored);
+  assert.equal(pending.task.id,'notes');
+  assert.equal(pending.session.completionDay,day);
+  assert.equal(pending.task.done,false);
+});
 
 test('dragging a new Calendar range snaps both directions and stays within the day',()=>{
   assert.deepEqual(calendarDragRange(600,643,false),{start:600,end:645});

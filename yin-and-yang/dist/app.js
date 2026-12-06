@@ -9,7 +9,7 @@ import {addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './foc
 import {currentFocusPause,editFocusPause} from './focus-replay.js';
 import {handoffLink,sessionHandoff,nextFocusSubtask} from './session-handoff.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
-import {countdownFinishTime} from './state.js';
+import {countdownFinishTime,focusCompletionTaskId,pendingTaskCompletion} from './state.js';
 import {installExamPlans} from './exam-plans.js';
 import {installMistakeNotebook,mistakeSource,needsRetry} from './mistake-notebook.js';
 import {bundleProgress,installBundleEditor} from './task-bundles.js';
@@ -2617,6 +2617,7 @@ function render(){
   if(outcomeButton.textContent!==outcomeText)outcomeButton.textContent=outcomeText;
   outcomeButton.title=!t.id?'Review your handoff, note, and outcome':t.goal?`Edit outcome: ${t.goal}`:'Set an outcome for this focus session';
   $('#review-focus').hidden=!pendingFocusReview();
+  renderFocusCompletionCheck();
   timerButton.innerHTML=icon(running?'pause':'play')+`<span>${overtime?'Finish overtime':running?'Pause':t.status==='paused'?'Continue':t.mode==='focus'?'Begin focus':'Begin rest'}</span>`;
   $('[data-mode="focus"]').setAttribute('aria-pressed',t.mode==='focus');
   $('[data-mode="break"]').setAttribute('aria-pressed',t.mode==='break');
@@ -2666,6 +2667,7 @@ function checkCompletion(){
     : completed.mode==='focus'?'Focus session complete. Your break is ready.':'Break complete. Your focus timer is ready.';
   if(completed.mistakeId)message+=' Review your retry when you’re ready.';
   else if(completed.goal)message+=' Review your outcome when you’re ready.';
+  if(focused?.completionDay)message+=' Confirm whether the task is finished.';
   const missed=delayed||now-completed.finishedAt>=missedTimerDelay;
   if(missed||document.hidden)showTimerRecovery(completed,now);
   persist();render();planner.refreshReporting();
@@ -2688,6 +2690,33 @@ function showTimerRecovery(session,now){
   renderTimerRecovery(state.timer);
   if(!document.hidden)announce($('#timer-recovery-message').textContent);
 }
+function renderFocusCompletionCheck(){
+  const pending=pendingTaskCompletion(state);
+  const panel=$('#focus-completion-check');
+  panel.hidden=!pending;
+  if(!pending)return;
+  const {task,day}=pending, label=$('#focus-completion-task');
+  const text=task.text+(repeats(task)?` · ${shortScheduleDate(dayKey(day))}`:'');
+  if(label.textContent!==text)label.textContent=text;
+}
+function answerFocusCompletion(done,button){
+  const pending=pendingTaskCompletion(state);
+  if(!pending)return;
+  const {task,day}=pending,key=dayKey(day),history=state.history;
+  const undo=done?markTask(task,true,day,button):null;
+  state.history=history.map(session=>{
+    if(session.completionDay!==key||focusCompletionTaskId(session)!==task.id)return session;
+    const updated={...session};delete updated.completionDay;return updated;
+  });
+  if(!persist()){state.history=history;undo?.(state);return;}
+  refreshTasks();
+  if($('#focus-completion-check').hidden){
+    (inSchedule()?$('#planner-heading'):workspace==='focus'?timerButton:$('#workspace-tabs [aria-pressed="true"]'))?.focus({preventScroll:true});
+  }
+  confirmChange(done?'Task completed.':'Task kept open.',undo,`Completed ${task.text}`);
+}
+$('#focus-completion-done').onclick=event=>answerFocusCompletion(true,event.currentTarget);
+$('#focus-completion-open').onclick=event=>answerFocusCompletion(false,event.currentTarget);
 function renderTimerRecovery(timer){
   if($('#timer-recovery').hidden)return;
   const next=timer.mode==='break'?'Break':'Focus';
@@ -5964,13 +5993,13 @@ function panelContent(id){
     const message=next?`Up next · <strong>${escape(next.text)}</strong>${nextStep&&!nextStep.ready?' · Waiting':''}`:
       nextStep?'The next bundle task is unavailable.':inBundle?'This finishes the bundle.':'Your task queue is clear after this.';
     const sessionId=currentHandoffSession(task.id);
-    return `${header('CURRENT TASK','Finish early?')}<p>Take a break or keep going to mark <strong>${escape(task.text)}</strong> complete.</p>
+    return `${header('CURRENT TASK','Finish task early')}<p>Mark <strong>${escape(task.text)}</strong> done and choose what to do next.</p>
       ${state.timer.sequence?'<p>This also ends the current routine.</p>':''}
       <p>${message}</p>
       <form id="finish-focus-form" data-task-id="${escape(task.id)}" data-day="${dayKey(finishTaskOccurrence(task,date))}" data-session-id="${escape(sessionId)}">
         ${stoppingPointField(task)}<p class="event-error" role="alert" hidden></p>
-        <div class="panel-actions"><button type="submit" class="text-button" value="break">Take a break</button><button type="submit" class="panel-primary" value="focus">${inBundle&&(!nextStep||!nextStep.ready)?'Finish task':'Keep going'}</button></div>
-        ${sessionId?`<button type="submit" class="text-button end-session-only" value="end">End session only</button>`:''}
+        <div class="panel-actions"><button type="submit" class="text-button" value="break">Finish &amp; take a break</button><button type="submit" class="panel-primary" value="focus">${inBundle&&(!nextStep||!nextStep.ready)?'Finish task':'Finish &amp; keep going'}</button></div>
+        ${sessionId?`<button type="submit" class="text-button end-session-only" value="end">Log time only · keep task open</button>`:''}
         ${sessionId&&shortenEarlyStudyBlock(task,state.timer,+date,false)?'<p class="panel-subtle">Ending this session releases the remaining time in its Calendar block.</p>':''}
       </form>`;
   }

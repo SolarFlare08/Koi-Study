@@ -291,7 +291,7 @@ export function timerExtensionConflicts(state,ranges,activeBlock){
 export function calendarFocusKey(taskId,occurrence,blockId){
   return JSON.stringify([taskId,occurrence,blockId||null]);
 }
-export const blockProgressLabels={focused:'Focused',partial:'Partly done',missed:'Missed'};
+export const blockProgressLabels={done:'Done',focused:'Focused',partial:'Partly done',missed:'Missed'};
 
 export function calendarFocusTotals(history){
   const totals=new Map();
@@ -308,6 +308,7 @@ export function calendarBlockProgress(task,blockId,occurrence,totals,now=Date.no
   const scheduled=calendarTaskBlock(task,blockId,occurrence);
   if(!scheduled)return {status:'',focusMs:0};
   const focusMs=totals.get(calendarFocusKey(task.id,occurrence,blockId))||0;
+  if(!openFocusBlock({task,occurrence,taskDay:scheduled.taskDay}))return {status:'done',focusMs};
   const {minutes}=scheduled;
   const target=minutes<=60?minutes:Math.floor(minutes/60)*50+Math.min(50,minutes%60);
   const status=focusMs>=target*60000?'focused':focusMs>0?'partial':scheduled.end<=now?'missed':'';
