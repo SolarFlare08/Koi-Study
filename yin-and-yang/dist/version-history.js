@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.3.27',date:'2026-12-06',title:'Drag to set a Calendar duration',changes:[
+    'Drag across time in Day, 3 days, or Week to preview a custom duration and open the task or event editor with that range.'
+  ]},
   {version:'6.3.26',date:'2026-12-06',title:'Keep completed blocks on Calendar',changes:[
     'Completed tasks stay on their scheduled dates in Planned Calendar views. Their blocks fade so past plans remain easy to review.'
   ]},

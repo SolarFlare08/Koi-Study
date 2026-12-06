@@ -1253,6 +1253,15 @@ button.project-context-item:hover { color: var(--planner-accent); }
   background: var(--surface-field); box-shadow: 0 0 0 1px var(--surface-field);
   white-space: nowrap; overflow: hidden;
 }
+.calendar-slot-preview.calendar-create-preview {
+  z-index: 4;
+  height: calc(var(--length) * var(--calendar-hour) / 60);
+  justify-content: center;
+  background: color-mix(in srgb,var(--planner-accent) 23%,var(--surface-field));
+  font-size: 11px;
+  font-weight: 650;
+  text-align: center;
+}
 #calendar-scroll:not(:focus) .calendar-keyboard-cursor,
 .brush-active .calendar-keyboard-cursor,
 #calendar-scroll:has(.calendar-slot-preview:not(.calendar-keyboard-cursor)) .calendar-keyboard-cursor { visibility: hidden; }
@@ -1420,6 +1429,7 @@ button.project-context-item:hover { color: var(--planner-accent); }
 [data-day-canvas] :is(.calendar-block,.calendar-buffer-band,.brush-ghost,.day-canvas-rule,.calendar-slot-preview) { height: var(--canvas-height); }
 [data-day-canvas] .calendar-now { --start: var(--now-minute); }
 [data-day-canvas] .calendar-slot-preview { --length: 15; }
+[data-day-canvas] .calendar-create-preview { height: var(--canvas-height); }
 [data-day-canvas] .calendar-drop-target::after {
   top: calc(var(--drop-minute) * var(--canvas-base) + clamp(0,var(--drop-minute) - var(--canvas-start),var(--canvas-span)) * var(--canvas-extra));
 }

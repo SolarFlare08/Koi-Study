@@ -18,6 +18,12 @@ export function timeValue(minutes) {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
+export function calendarDragRange(anchor,minute,upward){
+  const step=15,end=Math.min(1440,Math.max(0,Math.round(minute/step)*step));
+  if(upward&&anchor>0)return {start:Math.min(end,anchor-step),end:anchor};
+  return {start:anchor,end:Math.max(anchor+step,end)};
+}
+
 export function timeLabel(minutes) {
   const hours = Math.floor(minutes / 60) % 24;
   const fraction = minutes % 60;

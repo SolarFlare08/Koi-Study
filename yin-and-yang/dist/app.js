@@ -66,7 +66,7 @@ import {tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
 import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
 import {taskScheduleOn} from './state.js';
-import {calendarBlockTimeLabel,calendarBufferBands,calendarEntryOnDay,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
+import {calendarBlockTimeLabel,calendarBufferBands,calendarDragRange,calendarEntryOnDay,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,waitingForRecord} from './task-readiness.js';
 
@@ -7014,11 +7014,66 @@ function rawCalendarPointerMinute(event,column){
 function calendarPointerMinute(event,column){
   return calendarSlotMinute(rawCalendarPointerMinute(event,column),1440);
 }
+const calendarCreatePreview=document.createElement('span');
+calendarCreatePreview.className='calendar-slot-preview calendar-create-preview';
+calendarCreatePreview.setAttribute('aria-hidden','true');
+let calendarCreateDrag=null,calendarCreateScrollFrame=0,suppressCalendarCreateClick=false;
+function clearCalendarCreateDrag(){
+  calendarCreateDrag=null;
+  cancelAnimationFrame(calendarCreateScrollFrame);
+  calendarCreateScrollFrame=0;
+  calendarCreatePreview.remove();
+}
+function drawCalendarCreateDrag(){
+  const drag=calendarCreateDrag;
+  if(!drag?.column.isConnected||!canUseCalendarCursor()||activePanel){clearCalendarCreateDrag();return;}
+  const {column,anchor,y,originMinute}=drag;
+  const minute=rawCalendarPointerMinute({clientY:y},column);
+  const range=calendarDragRange(anchor,minute,minute<originMinute);
+  drag.range=range;
+  calendarCreatePreview.style.top=timelineTop(range.start);
+  calendarCreatePreview.style.setProperty('--start',range.start);
+  calendarCreatePreview.style.setProperty('--length',range.end-range.start);
+  calendarCreatePreview.textContent=`${timeLabel(range.start)} – ${timeLabel(range.end)} · ${minutesLabel(range.end-range.start)}`;
+  if(calendarCreatePreview.parentElement!==column)column.append(calendarCreatePreview);
+}
+function scrollCalendarCreateDrag(){
+  calendarCreateScrollFrame=0;
+  if(!calendarCreateDrag?.range)return;
+  const {top,bottom}=calendarCursorViewport(),{y}=calendarCreateDrag;
+  const edge=32;
+  const speed=y<top+edge?-Math.min(18,(top+edge-y)/3):y>bottom-edge?Math.min(18,(y-bottom+edge)/3):0;
+  if(!speed)return;
+  const before=calendarScroll.scrollTop;
+  calendarScroll.scrollTop+=speed;
+  if(before===calendarScroll.scrollTop)return;
+  drawCalendarCreateDrag();
+  if(calendarCreateDrag)calendarCreateScrollFrame=requestAnimationFrame(scrollCalendarCreateDrag);
+}
 calendarScroll.addEventListener('pointerdown',event=>{
-  // The keyboard cursor can scroll the grid when it receives focus.
-  if(event.pointerType==='mouse'&&event.button===0&&event.target.closest('.calendar-create-strip'))event.preventDefault();
+  if(!event.isPrimary||event.button!==0)return;
+  suppressCalendarCreateClick=false;
+  if(event.pointerType==='touch'||!canUseCalendarCursor()||activePanel||event.target.closest('button,.calendar-block'))return;
+  const column=event.target.closest('.calendar-day[data-date]');
+  if(!column)return;
+  // Keep focus from shifting the visible time before the click or drag.
+  event.preventDefault();
+  const originMinute=rawCalendarPointerMinute(event,column);
+  calendarCreateDrag={column,anchor:calendarSlotMinute(originMinute,1440),originMinute,originY:event.clientY,pointer:event.pointerId};
 });
 calendarScroll.addEventListener('pointermove',event=>{
+  const drag=calendarCreateDrag;
+  if(drag?.pointer===event.pointerId&&(drag.range||Math.abs(event.clientY-drag.originY)>=5)){
+    if(!drag.range){
+      calendarScroll.setPointerCapture(event.pointerId);
+      calendarSlotPreview.remove();
+      suppressCalendarCreateClick=true;
+    }
+    drag.y=event.clientY;
+    drawCalendarCreateDrag();
+    if(calendarCreateDrag&&!calendarCreateScrollFrame)calendarCreateScrollFrame=requestAnimationFrame(scrollCalendarCreateDrag);
+    return;
+  }
   const column=workspace==='calendar'&&!actualCalendar&&!activePanel&&event.pointerType==='mouse'&&
     !event.target.closest('button')&&event.target.closest('.calendar-day');
   if(!column){calendarSlotPreview.remove();return;}
@@ -7030,9 +7085,36 @@ calendarScroll.addEventListener('pointermove',event=>{
   calendarSlotPreview.textContent=onCreateStrip?'+':`${isDayCanvas()?'Find a fit ·': '+'} ${timeLabel(minute)}`;
   if(calendarSlotPreview.parentElement!==column)column.append(calendarSlotPreview);
 });
-calendarScroll.addEventListener('pointerleave',()=>calendarSlotPreview.remove());
+calendarScroll.addEventListener('pointerleave',()=>{
+  calendarSlotPreview.remove();
+  if(!calendarCreateDrag?.range)clearCalendarCreateDrag();
+});
+calendarScroll.addEventListener('pointerup',event=>{
+  const drag=calendarCreateDrag;
+  if(drag?.pointer!==event.pointerId)return;
+  const {range,column}=drag;
+  clearCalendarCreateDrag();
+  if(!range||!column.isConnected||!canUseCalendarCursor()||activePanel)return;
+  openCalendarEvent(calendarScroll,{date:column.dataset.date,time:timeValue(range.start),endMinute:range.end});
+});
+for(const type of ['pointercancel','lostpointercapture']){
+  calendarScroll.addEventListener(type,event=>{if(calendarCreateDrag?.pointer===event.pointerId)clearCalendarCreateDrag();});
+}
+calendarScroll.addEventListener('click',event=>{
+  if(!suppressCalendarCreateClick||event.detail===0)return;
+  suppressCalendarCreateClick=false;
+  event.stopPropagation();
+},true);
+window.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&calendarCreateDrag){
+    clearCalendarCreateDrag();
+    event.preventDefault();
+    event.stopPropagation();
+  }
+},true);
 calendarScroll.addEventListener('scroll',()=>{
   calendarSlotPreview.remove();
+  if(calendarCreateDrag?.range)drawCalendarCreateDrag();
   if(!plannerScrollFrame)plannerScrollFrame=requestAnimationFrame(()=>{plannerScrollFrame=0;updatePlannerViewport();});
   clearTimeout(plannerScrollEnd);
   plannerScrollEnd=setTimeout(extendPlannerDates,160);
@@ -9288,7 +9370,9 @@ function calendarEventEditor(){
   const end=event?.end!==undefined?new Date(event.end):new Date(+start+(source?.estimate||draft.minutes||60)*60000);
   const title=event?.title??source?.text??'';
   const allDay=event?Boolean(event.day):source?!source.time:Boolean(draft.allDay);
-  const endDay=event?.day?dayKey(shiftDay(new Date(event.endDay+'T00:00:00'),-1)):allDay?dayKey(start):dayKey(end);
+  const drawnEnd=draft.endMinute;
+  const endDay=drawnEnd!==undefined?dayKey(shiftDay(new Date(draft.date+'T12:00:00'),Math.floor(drawnEnd/1440))):
+    event?.day?dayKey(shiftDay(new Date(event.endDay+'T00:00:00'),-1)):allDay?dayKey(start):dayKey(end);
   const selectedCalendar=event?eventCalendarId(event,state.calendars):defaultEventCalendar();
   const color=event?calendarColor(event.color):eventColorForTask(source?.calendarColor);
   const inherited=type==='task'?'slate':state.calendars.find(item=>item.id===selectedCalendar)?.color||'jade';
@@ -9309,7 +9393,7 @@ function calendarEventEditor(){
         <label class="event-field"><span data-event-start-label>${allDay?(type==='task'?'Date':'First day'):'Start date'}</span><input name="startDay" type="date" value="${event?.day||dayKey(start)}" ${following?`min="${eventDraft.occurrenceDay}"`:''} required></label>
         ${timeField('startTime',time(start),'Start time')}
         <label class="event-field" data-event-end-date ${allDay&&type==='task'?'hidden':''}><span data-event-end-label>${allDay?'Last day':'End date'}</span><input name="endDay" type="date" value="${endDay}" required ${allDay&&type==='task'?'disabled':''}></label>
-        ${timeField('endTime',time(end),'End time')}
+        ${timeField('endTime',drawnEnd!==undefined?timeValue(drawnEnd%1440):time(end),'End time')}
       </div>
       ${tomorrowScheduleButton()}
       <div class="event-date-grid" ${occurrenceOnly?'hidden':''}>

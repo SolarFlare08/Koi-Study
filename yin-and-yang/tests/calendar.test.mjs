@@ -4,12 +4,21 @@ import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calen
 import {dayKey, freshState, loadState, record, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {ritualComplete} from '../dist/daily-rituals.js';
-import {calendarTaskBlock,calendarBlockDurationChange,calendarEntryOnDay,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
+import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEntryOnDay,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
 import {dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('dragging a new Calendar range snaps both directions and stays within the day',()=>{
+  assert.deepEqual(calendarDragRange(600,643,false),{start:600,end:645});
+  assert.deepEqual(calendarDragRange(600,550,true),{start:555,end:600});
+  assert.deepEqual(calendarDragRange(600,602,true),{start:585,end:600});
+  assert.deepEqual(calendarDragRange(600,604,false),{start:600,end:615});
+  assert.deepEqual(calendarDragRange(0,-12,true),{start:0,end:15});
+  assert.deepEqual(calendarDragRange(1425,1455,false),{start:1425,end:1440});
+});
 
 test('Day Canvas expands scheduled hours and round-trips times through every section',()=>{
   const scale=dayCanvasScale([{start:600,end:675},{start:840,end:870}]);
