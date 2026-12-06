@@ -221,10 +221,12 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const blocks=calendarBlocks(tasks,parseDay(day)).filter(block=>calendarBlockIsVisible(block,view==='calendar'||completed.checked,item=>blockProgress(item).focusMs));
     if (!blocks.length) return '';
     const row=block=>{
-      const {status}=blockProgress(block);
+      const {status,finishedEarly}=blockProgress(block);
       const time=calendarBlockTimeLabel(block);
       const done=!openFocusBlock(block);
-      return `<button type="button" class="planner-event${done?' calendar-done':''}" data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-priority="${taskPriority(block.task)}" ${taskColorAttributes(block.task.calendarColor)} data-important="${taskPriority(block.task)===1}" aria-label="${escape(block.task.text)}${taskPriority(block.task)===1?', important':''}, ${time}${done?', completed':''}"><time>${time}</time><span>${escape(block.task.text)}</span><small class="calendar-block-state" ${status?'':'hidden'}>${blockProgressLabels[status]||''}</small></button>`;
+      const progress=finishedEarly?'Finished early':blockProgressLabels[status]||'';
+      const label=`${escape(block.task.text)}${taskPriority(block.task)===1?', important':''}, ${time}`;
+      return `<button type="button" class="planner-event${done?' calendar-done':''}" data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-block-label="${label}" ${finishedEarly?'data-finished-early':''} data-priority="${taskPriority(block.task)}" ${taskColorAttributes(block.task.calendarColor)} data-important="${taskPriority(block.task)===1}" aria-label="${[label,progress].filter(Boolean).join(', ')}"><time>${time}</time><span>${escape(block.task.text)}</span><small class="calendar-block-state" ${progress?'':'hidden'}>${progress}</small></button>`;
     };
     const now=new Date(), minute=now.getHours()*60+now.getMinutes();
     const past=splitPast?blocks.filter(block=>block.end<=minute):[];

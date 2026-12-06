@@ -304,11 +304,32 @@ export function calendarFocusTotals(history){
   return totals;
 }
 
-export function calendarBlockProgress(task,blockId,occurrence,totals,now=Date.now()){
+export function calendarEarlyFinishes(history,completions){
+  const finished=new Map();
+  const recorded=new Set(completions.map(({taskId,at})=>JSON.stringify([taskId,at])));
+  for(const session of history){
+    const {calendarBlock,taskId,finishedAt}=session;
+    if(session.mode!=='focus'||session.outcome!=='completed'||!calendarBlock||
+      !recorded.has(JSON.stringify([taskId,finishedAt]))||
+      !(session.finishedTaskEarly||session.incomplete||session.replay?.at(-1)?.action==='early'))continue;
+    finished.set(calendarFocusKey(taskId,calendarBlock.occurrence,calendarBlock.blockId),finishedAt);
+  }
+  return finished;
+}
+
+export function calendarFocusFillMinutes(focusMs,offset,length){
+  return Math.min(length,Math.max(0,focusMs/60000-offset));
+}
+
+export function calendarBlockProgress(task,blockId,occurrence,totals,now=Date.now(),earlyFinishes){
   const scheduled=calendarTaskBlock(task,blockId,occurrence);
   if(!scheduled)return {status:'',focusMs:0};
-  const focusMs=totals.get(calendarFocusKey(task.id,occurrence,blockId))||0;
-  if(!openFocusBlock({task,occurrence,taskDay:scheduled.taskDay}))return {status:'done',focusMs};
+  const key=calendarFocusKey(task.id,occurrence,blockId);
+  const focusMs=totals.get(key)||0;
+  if(!openFocusBlock({task,occurrence,taskDay:scheduled.taskDay})){
+    const finishedEarly=earlyFinishes?.get(key)<+scheduled.end;
+    return {status:'done',focusMs,...(finishedEarly?{finishedEarly}:{})};
+  }
   const {minutes}=scheduled;
   const target=minutes<=60?minutes:Math.floor(minutes/60)*50+Math.min(50,minutes%60);
   const status=focusMs>=target*60000?'focused':focusMs>0?'partial':scheduled.end<=now?'missed':'';

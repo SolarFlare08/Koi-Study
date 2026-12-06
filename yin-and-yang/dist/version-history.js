@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.3.31',date:'2026-12-06',title:'See planned and actual time on a block',changes:[
+    'Keep the original Calendar block visible and fill in the share of time recorded as focus. Label early task completions and show both durations in block details.'
+  ]},
   {version:'6.3.30',date:'2026-12-06',title:'Confirm when a task is finished',changes:[
     'Calendar shows Done for completed tasks even when you finish early.',
     'When a focus timer ends on its own, choose whether to finish the task or keep it open.'

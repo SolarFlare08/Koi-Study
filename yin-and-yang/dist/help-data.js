@@ -787,6 +787,7 @@ export const helpTopics = [
       'Choose Start focus or Resume focus in its panel. If you are switching from another task during focus, use Where you stopped to save your place first. The linked task is selected automatically. Choose Deskscape in Garden to see its handoff and pinned reference.',
       'The countdown uses the time still available before the block ends. If you start before the block, its full planned duration is available.',
       'Blocks longer than an hour use focus periods of up to 50 minutes with 10-minute breaks. Click a block later to inspect its recorded focus time and status.',
+      'In Planned Calendar, the full block shows the time you booked. The stronger fill shows the proportion of that time you recorded as focus. Completed blocks retain a faint planned outline and show Finished early when you ended the task before the booking ended. Open the block to see both durations, or switch to Actual for the exact session times.',
       'While the timer is running, choose Extend block in Garden. The preview lists the new end times and how much of each task, event, or event buffer overlaps the extension. Choose Extend 10 minutes to update the timer and this calendar occurrence. Existing breaks stay in place.'],
     tip:'Manually finished tasks show Done even if their recorded focus time was shorter than planned. For unfinished tasks, Focused, Partly done, and Missed reflect the time logged against the block.',
     action:'calendar', actionLabel:'Open Calendar', related:['timer','reporting','replan']

@@ -1495,6 +1495,29 @@ button.project-context-item:hover { color: var(--planner-accent); }
   border-radius: 2px;
   background: color-mix(in srgb,var(--planner-accent) 10%,transparent);
 }
+.calendar-focus-fill {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  pointer-events: none;
+  height: var(--focus-fill,0%);
+  max-height: 100%;
+  background: color-mix(in srgb,var(--task-color,var(--planner-accent,var(--surface-accent))) 28%,transparent);
+}
+[data-day-canvas] .calendar-focus-fill {
+  --focus-fill-end: calc(var(--start) + var(--focus-fill-minutes,0));
+  height: calc(var(--focus-fill-minutes,0) * var(--canvas-base) +
+    (clamp(0,var(--focus-fill-end) - var(--canvas-start),var(--canvas-span)) -
+      clamp(0,var(--start) - var(--canvas-start),var(--canvas-span))) * var(--canvas-extra));
+}
+#calendar-timeline-legend .calendar-focus-symbol {
+  width: 12px;
+  height: 9px;
+  border: 1px solid var(--planner-line);
+  border-radius: 2px;
+  background: linear-gradient(to bottom,color-mix(in srgb,var(--planner-accent) 28%,transparent) 50%,transparent 50%);
+}
+#mini-calendar .calendar-block[data-agenda-density="marker"] > .calendar-focus-fill { display: block; }
 #app[data-workspace="calendar"] #calendar-panel .calendar-block span { color: var(--planner-muted); }
 #app[data-workspace="calendar"] #calendar-panel .planner-month-event { color: var(--planner-ink); }
 #app[data-workspace="calendar"] #calendar-panel .planner-popover { background: var(--surface-paper); }

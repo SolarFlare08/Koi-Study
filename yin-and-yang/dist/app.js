@@ -66,7 +66,7 @@ import {tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
 import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
 import {taskScheduleOn} from './state.js';
-import {calendarBlockTimeLabel,calendarBufferBands,calendarDragRange,calendarEntryOnDay,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
+import {calendarBlockTimeLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,waitingForRecord} from './task-readiness.js';
 import {loadSubscriptions,nextSubscriptionRenewal,subscriptionAlert,subscriptionCycles,subscriptionLink,subscriptionRows} from './subscriptions.js';
@@ -5394,10 +5394,11 @@ function updateBlockPreview(now){
   if(label.textContent!==message)label.textContent=message;
   const actual=$('#block-actual-focus');
   if(!task){actual.hidden=true;return;}
-  const progress=calendarBlockProgress(task,block,occurrence,focusTotals(),now);
-  const labelText=blockProgressLabels[progress.status];
-  const value=formatDuration(progress.focusMs);
-  const actualText=`${labelText?`${labelText} · `:''}${value} focus recorded`;
+  const progress=calendarTaskProgress(task,block,occurrence,now);
+  const labelText=calendarProgressLabel(progress);
+  const planned=calendarTaskBlock(task,block,occurrence)?.minutes;
+  const actualText=[labelText,planned&&`${minutesLabel(planned)} planned`,
+    `${progress.focusMs?durationWords(progress.focusMs):'0 min'} recorded focus`].filter(Boolean).join(' · ');
   if(actual.textContent!==actualText)actual.textContent=actualText;
 }
 
@@ -6475,7 +6476,7 @@ function renderAgenda(now=new Date()){
     const blocks=calendarBlocks(tasks,date,state.calendarEvents).filter(block=>block.start<to&&block.end>from);
     const visible=layoutBlocks(blocks.map(block=>({block,start:Math.max(block.start,from),end:Math.min(block.end,to)})));
     const entries=visible.map(({block,start,end,lane,lanes})=>
-      calendarBlockMarkup({...block,lane,lanes},date,start-from,end-from,true)).join('');
+      calendarBlockMarkup({...block,lane,lanes},date,start-from,end-from,true,start-block.start)).join('');
     columns.push(`<div class="calendar-day mini-calendar-day" data-date="${dayKey(date)}" data-from="${from}" data-span="${to-from}" style="--slice-offset:${day*1440+from-start};--slice-span:${to-from}">${entries}</div>`);
   }
   const grid=`<div class="mini-hours calendar-hours" aria-hidden="true">${ticks}</div><div class="mini-track">${columns.join('')}<div class="mini-now" aria-hidden="true"></div></div>`;
@@ -6490,31 +6491,47 @@ function renderAgenda(now=new Date()){
   agendaMinute=Math.floor(now.getTime()/60000);
 }
 
-let calendarHistory,calendarHistoryLength=-1,calendarTotals=new Map();
+let calendarHistory,calendarHistoryLength=-1,calendarActivity,calendarTotals=new Map(),earlyCalendarFinishes=new Map();
 function focusTotals(){
-  if(calendarHistory!==state.history||calendarHistoryLength!==state.history.length){
+  if(calendarHistory!==state.history||calendarHistoryLength!==state.history.length||calendarActivity!==state.taskActivity){
     calendarHistory=state.history;
     calendarHistoryLength=calendarHistory.length;
+    calendarActivity=state.taskActivity;
     calendarTotals=calendarFocusTotals(calendarHistory);
+    earlyCalendarFinishes=calendarEarlyFinishes(calendarHistory,calendarActivity);
   }
   return calendarTotals;
 }
+function calendarTaskProgress(task,block,occurrence,now){
+  return calendarBlockProgress(task,block,occurrence,focusTotals(),now,earlyCalendarFinishes);
+}
 function progressForBlock(block,now=Date.now()){
-  return calendarBlockProgress(block.task,block.blockId,block.occurrence,focusTotals(),now);
+  return calendarTaskProgress(block.task,block.blockId,block.occurrence,now);
+}
+function calendarProgressLabel(progress){
+  return progress.finishedEarly?'Finished early':blockProgressLabels[progress.status]||'';
 }
 function syncCalendarProgress(now){
   const tasks=new Map(state.tasks.map(task=>[task.id,task]));
-  const totals=focusTotals();
   for(const button of app.querySelectorAll('.calendar-block[data-task],.planner-event[data-open-time]')){
     const {task,block,occurrence}=button.dataset;
     const item=tasks.get(task);
     if(!item)continue;
-    const {status}=calendarBlockProgress(item,block,occurrence,totals,now);
-    if(button.dataset.blockStatus===status)continue;
+    const progress=calendarTaskProgress(item,block,occurrence,now);
+    const {status,focusMs,finishedEarly}=progress;
+    const labelText=calendarProgressLabel(progress);
+    if(button.hasAttribute('data-focus-span')){
+      const span=Number(button.dataset.focusSpan),offset=Number(button.dataset.focusOffset);
+      const fill=calendarFocusFillMinutes(focusMs,offset,span);
+      button.style.setProperty('--focus-fill-minutes',fill);
+      button.style.setProperty('--focus-fill',`${100*fill/span}%`);
+    }
+    if(button.dataset.blockStatus===status&&button.hasAttribute('data-finished-early')===Boolean(finishedEarly))continue;
     button.dataset.blockStatus=status;
+    button.toggleAttribute('data-finished-early',Boolean(finishedEarly));
     const label=button.querySelector('.calendar-block-state');
-    if(label){label.hidden=!status;label.textContent=blockProgressLabels[status]||'';}
-    if(button.dataset.blockLabel)button.setAttribute('aria-label',button.dataset.blockLabel+(status?`, ${blockProgressLabels[status]}`:''));
+    if(label){label.hidden=!labelText;label.textContent=labelText;}
+    if(button.dataset.blockLabel)button.setAttribute('aria-label',[button.dataset.blockLabel,labelText].filter(Boolean).join(', '));
   }
 }
 function shownCalendarEvents(){
@@ -6582,18 +6599,22 @@ function timelineBlockAttributes(length,title,time,overlapping=false){
   const density=length<10?'marker':length<24?'compact':'full';
   return ` data-timeline-density="${density}"${density==='full'?'':` data-timeline-label="${escape(title+' · '+time+(overlapping?' · Overlap':''))}"`}${overlapping?' data-overlap':''}`;
 }
-function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=block.end,mini=false){
+function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=block.end,mini=false,clipOffset=0){
   const {task,blockId,lane,lanes,continues,occurrence}=block;
   const length=visibleEnd-visibleStart;
   const timeline=!mini&&workspace==='calendar';
-  const placement=`--start:${visibleStart};--length:${visibleEnd-visibleStart};--lane:${lane};--lanes:${lanes}`;
+  const placement=`--start:${visibleStart};--length:${visibleEnd-visibleStart};--lane:${lane};--lanes:${lanes};`;
   if(block.ritual)return `<div class="calendar-block calendar-ritual-block" ${block.overlapping?'data-overlap':''} style="${placement}">${renderDailyRituals(dayKey(date),[block.ritual],false)}</div>`;
   const slot=block.event||calendarTaskBlock(task,blockId,occurrence);
   const time=calendarBlockTimeLabel(block,slot);
   const name=block.event?block.event.title:task.text;
   const overlap=timeline&&block.overlapping?', overlaps another block':'';
+  const progress=task?progressForBlock(block):null;
+  const progressLabel=progress?calendarProgressLabel(progress):'';
+  const focusText=progress?.focusMs?`${durationWords(progress.focusMs)} focus`:'';
+  const displayTime=[time,focusText,progress?.finishedEarly?progressLabel:''].filter(Boolean).join(' · ');
   const density=mini?` data-agenda-density="${length<14?'marker':length<28?'compact':'full'}"`:
-    timeline?timelineBlockAttributes(length,slot?.pinned&&!block.event?`${name} · Pinned`:name,time,block.overlapping):'';
+    timeline?timelineBlockAttributes(length,slot?.pinned&&!block.event?`${name} · Pinned`:name,displayTime,block.overlapping):'';
   let handles='';
   if(slot&&!slot.pinned&&!mini&&workspace==='calendar'&&(!block.event||block.event.manual)){
     const finish=new Date(slot.end);
@@ -6604,11 +6625,14 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   if(block.event)return `<button type="button" class="calendar-block ${block.event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(block.event,placement)} data-calendar-event="${escape(block.event.id)}" data-event-day="${eventOccurrenceDay(block.event)}"${density} aria-haspopup="dialog" title="${escape(name)} · ${escape(time)}${overlap}" aria-label="${escape(name)}, ${escape(time)}, ${block.event.manual?'event':'imported event'}${overlap}"><strong>${escape(name)}</strong><span class="calendar-block-time">${escape(time)}</span>${handles}</button>`;
   const title=`${task.text}, ${date.toLocaleDateString([],{weekday:'long'})}, ${time}${continues?', continued from the previous day':''}`;
   const done=!openFocusBlock(block);
-  const {status}=progressForBlock(block);
   const important=taskPriority(task)===1;
   const pinned=slot?.pinned?', pinned':'';
-  const label=`Open ${escape(title)}${important?', important':''}${done?', done':''}${pinned}${overlap}`;
-  return `<button type="button" draggable="${!pinned}" class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(task.calendarColor,placement)}${density} ${pinned?'data-study-pinned':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-block-label="${label}" aria-label="${label}${status?`, ${blockProgressLabels[status]}`:''}" aria-haspopup="dialog" title="${escape(title)}${pinned}${overlap}"><strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span><span class="calendar-block-state" ${status?'':'hidden'}>${blockProgressLabels[status]||''}</span>${handles}</button>`;
+  const label=`Open ${escape(title)}${important?', important':''}${pinned}${overlap}`;
+  const offset=clipOffset+(continues&&slot?1440-slot.start.getHours()*60-slot.start.getMinutes():0);
+  const fill=calendarFocusFillMinutes(progress.focusMs,offset,length);
+  const shade=`--focus-fill-minutes:${fill};--focus-fill:${100*fill/length}%;`;
+  return `<button type="button" draggable="${!pinned}" class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(task.calendarColor,placement+shade)}${density} ${pinned?'data-study-pinned':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} aria-label="${[label,progressLabel,escape(focusText)].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape([name,displayTime].join(' · '))}${pinned}${overlap}">
+    <i class="calendar-focus-fill" aria-hidden="true"></i><strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span><span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
 }
 
 function renderCalendar(){
@@ -7770,7 +7794,10 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   const undo=taskStatus(task,occurrence)!=='done'?recordTaskCompletion(state,task,true,occurrence,now):null;
   const previousOpenings=state.calendarOpenings, released=undo&&earlyStudySlot(task,priorTimer,now);
   const opening=released&&noteCalendarOpening(task.text,+released.start,+released.end,task.id);
-  if(priorTimer.mode==='focus')record(state,'completed',now,{early:true});
+  if(priorTimer.mode==='focus'){
+    const session=record(state,'completed',now,{early:true});
+    if(session&&released)session.finishedTaskEarly=true;
+  }
   state.activeTask=null;
   if(mode==='break')taskFinishBreak(state,minutes);else reset(state,'focus');
   const active=activeBundleStatus(today);

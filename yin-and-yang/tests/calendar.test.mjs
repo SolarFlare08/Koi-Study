@@ -4,7 +4,7 @@ import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calen
 import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {ritualComplete} from '../dist/daily-rituals.js';
-import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEntryOnDay,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
+import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
 import {dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
@@ -23,9 +23,19 @@ test('manually finishing a moved recurring occurrence overrides partial focus on
   const undo=recordTaskCompletion(state,task,true,workDate(occurrence),at+8*60000);
   const totals=calendarFocusTotals(state.history);
   assert.deepEqual(calendarBlockProgress(task,'moved',day,totals,at+8*60000),{status:'done',focusMs:8*60000});
+  const early=calendarEarlyFinishes(state.history,state.taskActivity);
+  assert.deepEqual(calendarBlockProgress(task,'moved',day,totals,at+8*60000,early),
+    {status:'done',focusMs:8*60000,finishedEarly:true});
   assert.equal(calendarBlockProgress(task,null,'2026-12-12',totals,at+8*60000).status,'');
   assert.equal(undo(state),true);
   assert.equal(calendarBlockProgress(task,'moved',day,totals,at+8*60000).status,'partial');
+});
+
+test('focus fill is constrained to the visible slice of the original booking',()=>{
+  assert.equal(calendarFocusFillMinutes(18*60000,0,45),18);
+  assert.equal(calendarFocusFillMinutes(18*60000,15,20),3);
+  assert.equal(calendarFocusFillMinutes(18*60000,30,20),0);
+  assert.equal(calendarFocusFillMinutes(120*60000,0,45),45);
 });
 
 test('natural completion asks after the final focus segment and the prompt survives reload',()=>{
