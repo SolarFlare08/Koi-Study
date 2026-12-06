@@ -1345,9 +1345,29 @@ button.project-context-item:hover { color: var(--planner-accent); }
   clip-path: polygon(0 0,100% 0,100% 100%);
 }
 .calendar-buffer-symbol { width: 12px; height: 9px; color: var(--timeline-buffer-ink); background: var(--timeline-hatching); outline: 1px solid currentColor; }
-#app[data-workspace="calendar"] .calendar-day:has(.calendar-buffer-band) > .calendar-block {
-  left: calc(var(--lane) * (100% - var(--timeline-buffer-width)) / var(--lanes) + 1px);
-  width: calc((100% - var(--timeline-buffer-width)) / var(--lanes) - 2px);
+.calendar-day:has(> .calendar-create-strip) {
+  --calendar-create-width: max(10%, 14px, var(--timeline-buffer-width));
+}
+.calendar-day:has(> .calendar-create-strip) > .calendar-block {
+  left: calc(var(--lane) * (100% - var(--calendar-create-width)) / var(--lanes) + 1px);
+  width: calc((100% - var(--calendar-create-width)) / var(--lanes) - 2px);
+}
+.calendar-create-strip {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: var(--calendar-create-width);
+  z-index: 1;
+  border-inline-start: 1px solid color-mix(in srgb,var(--planner-line) 65%,transparent);
+  cursor: crosshair;
+}
+.calendar-slot-preview[data-create-strip] {
+  inset-inline: auto 1px;
+  width: calc(var(--calendar-create-width) - 2px);
+  padding: 0;
+  justify-content: center;
+  font-size: 13px;
+  z-index: 2;
 }
 .calendar-buffer-band {
   position: absolute; pointer-events: none; inset-inline: 0;

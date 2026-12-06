@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.3.25',date:'2026-12-06',title:'Add overlapping Calendar entries',changes:[
+    'Keep a narrow clickable strip beside timed blocks in Day, 3 days, and Week so you can add a task or event at an occupied time.'
+  ]},
   {version:'6.3.24',date:'2026-12-05',title:'Finish tasks where you open them',changes:[
     'Add a visible Finish task or Reopen task button in the task editor and Calendar block details.',
     'Finish tasks directly from Today’s plan. Repeating task editors show which date will be completed.'

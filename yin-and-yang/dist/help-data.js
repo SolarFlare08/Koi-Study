@@ -700,6 +700,7 @@ export const helpTopics = [
     steps:['Open the Calendar tab. Use Day, 3 days, Week, or Month to choose the view.',
       'Use the date picker, Today, and previous/next controls to move through dates. Timed views open near the current time. Switching between Day, 3 days, and Week keeps the same time in view. Week views also scroll horizontally.',
       'Hover over an open time slot to see its dashed preview, including after you save a task. Use the arrow keys while the grid has focus to switch to the keyboard cursor.',
+      'To add an overlapping task or event in Day, 3 days, or Week, click the narrow strip on the right side of the day column beside the existing block. The plus preview marks the start time. In Day view, the strip opens the editor directly.',
       'Timed blocks that run overnight show the full range with the ending weekday, for example 11:45 PM–12:15 AM Tue.',
       'When editing a timed repeating task block or a repeating event, check the date and choose `This occurrence`, `This and following`, or `Entire series`. For one task occurrence, edit its date, start time, or duration. Choose Entire series to edit the shared task or repeating event section.',
       'Choose This and following to set new defaults starting at the selected occurrence. Review the current and proposed dates and any saved exceptions before saving. Earlier occurrences stay as saved. Task focus history, completion dates, pins, and one-off changes are kept.',

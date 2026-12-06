@@ -6701,7 +6701,8 @@ function renderPlannerDays(now=new Date()){
       `<span class="calendar-buffer-band" data-buffer-edge="${edge}" style="--start:${start};--length:${end-start}" aria-hidden="true"></span>`).join('');
     const nowLine=current?`<div class="mini-now calendar-now" style="--now-minute:${minute}" title="Current time"></div>`:'';
     const rules=canvas?Array.from({length:24},(_,hour)=>`<span class="day-canvas-rule" style="--start:${hour*60};--length:60" aria-hidden="true"></span>`).join(''):'';
-    return {header,blocks:rules+buffers+blocks+nowLine,scale:canvas?dayCanvasScale([...layout,...bands]):null};
+    const createStrip=create?'<span class="calendar-create-strip" aria-hidden="true" title="Add a task or event at this time"></span>':'';
+    return {header,blocks:rules+buffers+blocks+nowLine+createStrip,scale:canvas?dayCanvasScale([...layout,...bands]):null};
   };
   const hours=Array.from({length:24},(_,hour)=>`<div${canvas?` style="--start:${hour*60};--length:60"`:''}>${timeLabel(hour*60)}</div>`).join('');
   const headers=plannerDays.map(date=>{
@@ -7019,14 +7020,20 @@ function rawCalendarPointerMinute(event,column){
 function calendarPointerMinute(event,column){
   return calendarSlotMinute(rawCalendarPointerMinute(event,column),1440);
 }
+calendarScroll.addEventListener('pointerdown',event=>{
+  // The keyboard cursor can scroll the grid when it receives focus.
+  if(event.pointerType==='mouse'&&event.button===0&&event.target.closest('.calendar-create-strip'))event.preventDefault();
+});
 calendarScroll.addEventListener('pointermove',event=>{
   const column=workspace==='calendar'&&!actualCalendar&&!activePanel&&event.pointerType==='mouse'&&
     !event.target.closest('button')&&event.target.closest('.calendar-day');
   if(!column){calendarSlotPreview.remove();return;}
   const minute=calendarPointerMinute(event,column);
+  const onCreateStrip=Boolean(event.target.closest('.calendar-create-strip'));
+  calendarSlotPreview.toggleAttribute('data-create-strip',onCreateStrip);
   calendarSlotPreview.style.setProperty('--start',minute);
   calendarSlotPreview.style.top=timelineTop(minute);
-  calendarSlotPreview.textContent=`${isDayCanvas()?'Find a fit ·': '+'} ${timeLabel(minute)}`;
+  calendarSlotPreview.textContent=onCreateStrip?'+':`${isDayCanvas()?'Find a fit ·': '+'} ${timeLabel(minute)}`;
   if(calendarSlotPreview.parentElement!==column)column.append(calendarSlotPreview);
 });
 calendarScroll.addEventListener('pointerleave',()=>calendarSlotPreview.remove());
@@ -9684,7 +9691,7 @@ calendarPanel.addEventListener('click',event=>{
     if(column){
       const minute=calendarPointerMinute(event,column),day=column.dataset.date;
       calendarSlotPreview.remove();
-      if(isDayCanvas())openDayCanvasGap(day,minute);
+      if(isDayCanvas()&&!event.target.closest('.calendar-create-strip'))openDayCanvasGap(day,minute);
       else openCalendarEvent(calendarScroll,{date:day,time:timeValue(minute)});
       return;
     }
