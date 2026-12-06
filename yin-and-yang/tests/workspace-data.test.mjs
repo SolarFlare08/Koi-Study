@@ -18,11 +18,42 @@ import {dayKey,STORAGE_KEY,freshState,loadState,taskPriority} from '../dist/stat
 import {matchCommands} from '../dist/command-palette.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {parseCalendarImport} from '../dist/calendar-import.js';
+import {loadSubscriptions,nextSubscriptionRenewal,subscriptionAlert,subscriptionLink} from '../dist/subscriptions.js';
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,loadGardenGrowth} from '../dist/garden-growth.js';
 import {pavilionFoundation} from '../dist/garden-ornaments.js';
 import {gardenPieceOptions,gardenPropCategories,gardenPropTypes,gardenPropLimit,gardenPropsInOrder,moveGardenPropLayer,dropGardenPropLayer,gardenPropMoveBounds,duplicateGardenProps,loadGardenProps,defaultGardenDesign,gardenLandmarkKey,gardenViewport,loadGardenDesign,gardenActivityLayout,loadGardenActivityLayouts} from '../dist/garden-layout.js';
 import {eveningCamera,renderLandscape,gardenGrowthMarkup,gardenLandmarkPositions} from '../dist/scenery.js';
 import {gardenPropBounds,gardenScenery,gardenSceneryObject,snapGardenPoint,loadGardenArrangements,placeGardenArrangement} from '../dist/garden-layout.js';
+
+test('renewal dates clamp to short months, alerts deduplicate, and canceled subscriptions do not renew',()=>{
+  const [item]=loadSubscriptions([{id:'sub',name:' Example ',renewal:'2026-01-31',cycle:'monthly',alertDays:7,alertTime:'09:00'}]);
+  assert.equal(nextSubscriptionRenewal(item,'2026-02-01'),'2026-02-28');
+  assert.equal(nextSubscriptionRenewal(item,'2026-03-01'),'2026-03-31');
+  assert.equal(nextSubscriptionRenewal({...item,cycle:'yearly',renewal:'2024-02-29'},'2025-01-01'),'2025-02-28');
+  assert.equal(nextSubscriptionRenewal({...item,cycle:'weekly'},'2026-02-01'),'2026-02-07');
+  assert.equal(nextSubscriptionRenewal({...item,cycle:'once'},'2026-02-01'),'');
+  assert.equal(subscriptionAlert(item,new Date('2026-02-21T08:59')),null);
+  const reminder=subscriptionAlert(item,new Date('2026-02-21T09:00'));
+  assert.deepEqual(reminder,{day:'2026-02-28',days:7,key:'2026-02-28:advance'});
+  item.lastAlert=reminder.key;
+  assert.equal(subscriptionAlert(item,new Date('2026-02-25T10:00')),null);
+  assert.equal(subscriptionAlert(item,new Date('2026-02-28T10:00')).key,'2026-02-28:renewal');
+  item.canceledOn='2026-02-27';
+  assert.equal(nextSubscriptionRenewal(item,'2026-01-31'),'2026-01-31');
+  assert.equal(nextSubscriptionRenewal(item,'2026-02-28'),'');
+  assert.equal(subscriptionAlert(item,new Date('2026-02-28T10:00')),null);
+  assert.equal(subscriptionLink('javascript:alert(1)'),'');
+});
+
+test('subscriptions and their alert state restore with the Calendar section',()=>{
+  const storage=memoryStorage(),state=freshState();
+  state.subscriptions=loadSubscriptions([{id:'sub',name:'Sample subscription',renewal:'2026-12-12',cycle:'monthly',
+    link:'https://example.com/billing',lastAlert:'2026-12-12:advance'}]);
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['calendar'])));
+  assert.deepEqual(loadState(storage).subscriptions,state.subscriptions);
+  assert.equal(loadState(storage).calendarEvents.length,0);
+});
 
 test('named board areas round-trip through Notes backups without modifying note stacks',()=>{
   const storage=memoryStorage(),state=freshState();

@@ -69,6 +69,7 @@ import {taskScheduleOn} from './state.js';
 import {calendarBlockTimeLabel,calendarBufferBands,calendarDragRange,calendarEntryOnDay,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,waitingForRecord} from './task-readiness.js';
+import {loadSubscriptions,nextSubscriptionRenewal,subscriptionAlert,subscriptionCycles,subscriptionLink,subscriptionRows} from './subscriptions.js';
 
 const $=s=>document.querySelector(s);
 const icons={
@@ -598,7 +599,8 @@ const planner=installPlanner({
   projectReward:id=>gardenReward(state.gardenGrowth,'project',id),
   finishProject:project=>recordGardenGrowth('project',project.id,project.name),
   previewSchedule:previewTaskSchedule,
-  calendarChanged:showPlannerCalendar,calendarDate:leadingPlannerDay,calendarRail:renderCalendarRail,shownEvents:shownCalendarEvents,eventAppearance:calendarEventAppearance,dailyRituals:renderDailyRituals,monthRituals,blockProgress:progressForBlock,notify:confirmChange,completeTask:markTask,hasPanel:()=>Boolean(activePanel)||!taskMenu.hidden||Boolean(document.querySelector('dialog[open]'))
+  calendarChanged:showPlannerCalendar,calendarDate:leadingPlannerDay,calendarRail:renderCalendarRail,shownEvents:shownCalendarEvents,eventAppearance:calendarEventAppearance,dailyRituals:renderDailyRituals,monthRituals,renewalMarkup:subscriptionRenewalsMarkup,
+  renewingSoon:()=>subscriptionRows(state.subscriptions).filter(row=>row.soon).length,blockProgress:progressForBlock,notify:confirmChange,completeTask:markTask,hasPanel:()=>Boolean(activePanel)||!taskMenu.hidden||Boolean(document.querySelector('dialog[open]'))
 });
 const penguinThoughts=[
   'Small steps still carry you forward.',
@@ -2634,7 +2636,7 @@ function checkCompletion(){
   if(!wasOvertime&&state.timer.status==='overtime'){
     const text='Focus time is up. Overtime is counting until you finish.';
     persist();render();toast(text);announce(text);wake();
-    notifyTimer('Focus overtime',text,state.timer.id+'-overtime');
+    notifyBrowser('Focus overtime',text,state.timer.id+'-overtime');
     return;
   }
   const wrapping=!completed&&state.timer.status==='running'&&focusWrapUp(state,now);
@@ -2643,7 +2645,7 @@ function checkCompletion(){
     state.timer.wrapSent=true;
     const message='Wrap-up time. Save your work and leave a next step.';
     persist();toast(message);announce(message);
-    notifyTimer('Wrap up',message,state.timer.id+'-wrap');
+    notifyBrowser('Wrap up',message,state.timer.id+'-wrap');
     return;
   }
   if(wrapping&&warning){persist();return;}
@@ -2652,7 +2654,7 @@ function checkCompletion(){
     const label=warning.mode==='focus'?'Focus':'Break';
     const message=`${formatDuration(warning.left)} left in your ${warning.mode==='focus'?'focus session':'break'}.`;
     persist();toast(message);announce(message);
-    notifyTimer(`${label} ending soon`,message,`${warning.id}-warning`);
+    notifyBrowser(`${label} ending soon`,message,`${warning.id}-warning`);
     gardenAudio.cue(warning.mode,true);
     return;
   }
@@ -2669,7 +2671,7 @@ function checkCompletion(){
   persist();render();planner.refreshReporting();
   if(!missed){
     toast(message);announce(message);
-    notifyTimer(completed.mode==='focus'?'Focus finished':'Break finished',message,`${completed.id}-complete`);
+    notifyBrowser(completed.mode==='focus'?'Focus finished':'Break finished',message,`${completed.id}-complete`);
     gardenAudio.cue(completed.mode);
   }
   if(activePanel==='progress'||activePanel==='focus-task')refreshPanel();
@@ -2705,7 +2707,7 @@ function notificationStatus(){
   if(Notification.permission==='denied')return 'Allow notifications in this site’s browser settings to enable them.';
   return state.notifications&&Notification.permission==='granted'?'Browser notifications are on.':'In-app warnings are active. Enable browser notifications for background alerts.';
 }
-function notifyTimer(title,body,tag){
+function notifyBrowser(title,body,tag){
   if(!state.notifications||!notificationsSupported()||Notification.permission!=='granted')return;
   try{new Notification(`Yin and Yang · ${title}`,{body,tag,silent:true});}
   catch{ /* Some browsers only support notifications from an installed app. */ }
@@ -2718,7 +2720,120 @@ async function toggleNotifications(){
     catch{state.notifications=false;}
   }
   persist();
-  if(activePanel==='pagoda')refreshPanel();
+  if(activePanel==='pagoda'||activePanel==='subscriptions')refreshPanel();
+}
+let subscriptionAlertMinute=null,subscriptionEditorId=null;
+function checkSubscriptionAlerts(now=new Date()){
+  const minute=Math.floor(+now/60000);
+  if(subscriptionAlertMinute===minute)return;
+  subscriptionAlertMinute=minute;
+  const alerts=state.subscriptions.flatMap(item=>{
+    const alert=subscriptionAlert(item,now);
+    return alert?[{item,...alert}]:[];
+  });
+  if(!alerts.length)return;
+  const previous=state.subscriptions,keys=new Map(alerts.map(({item,key})=>[item.id,key]));
+  state.subscriptions=previous.map(item=>keys.has(item.id)?{...item,lastAlert:keys.get(item.id)}:item);
+  if(!persist()){state.subscriptions=previous;return;}
+  const message=({item,day,days})=>days?`${item.name} renews ${shortScheduleDate(day)}. Review cancellation in Calendar → Subscriptions.`:
+    `${item.name} renews today. Open Calendar → Subscriptions to review it.`;
+  const text=alerts.length===1?message(alerts[0]):`${alerts.length} subscription renewals need a look. Open Calendar → Subscriptions.`;
+  toast(text);announce(text);
+  for(const alert of alerts)notifyBrowser('Subscription reminder',message(alert),'subscription:'+alert.item.id+':'+alert.key);
+}
+
+function subscriptionRenewalsMarkup(date){
+  const day=dayKey(date);
+  const rows=state.subscriptions.filter(item=>nextSubscriptionRenewal(item,day)===day);
+  if(!rows.length)return '';
+  return `<div class="calendar-renewals" aria-label="Subscription renewals">${rows.map(item=>
+    `<button type="button" data-open-subscription="${escape(item.id)}" aria-haspopup="dialog" title="Renewal · ${escape(item.name)}"><span aria-hidden="true">↻</span> ${escape(item.name)}<span class="sr-only"> renewal</span></button>`).join('')}</div>`;
+}
+
+function openSubscriptions(anchor,id=null){
+  subscriptionEditorId=id;
+  openPanel('subscriptions',anchor);
+}
+function subscriptionCancelLink(item){
+  return item?.link?`<a class="subscription-cancel-link" href="${escape(item.link)}" target="_blank" rel="noopener noreferrer">Open cancellation page ${icon('external')}</a>`:'';
+}
+function subscriptionsMarkup(){
+  if(subscriptionEditorId!==null){
+    const item=state.subscriptions.find(entry=>entry.id===subscriptionEditorId);
+    const renewal=item?.renewal||dayKey(shiftDay(new Date(),7));
+    return `${header('SUBSCRIPTIONS',item?'Edit subscription':'Track a subscription')}
+      <form id="subscription-form" data-subscription-id="${escape(item?.id)}">
+        <label class="event-field">Name<input name="name" maxlength="100" value="${escape(item?.name)}" required></label>
+        <div class="event-date-grid">
+          <label class="event-field">First or next renewal<input name="renewal" type="date" value="${renewal}" required></label>
+          <label class="event-field">Repeats<select name="cycle">${Object.entries(subscriptionCycles).map(([key,label])=>
+            `<option value="${key}" ${(item?.cycle||'monthly')===key?'selected':''}>${label}</option>`).join('')}</select></label>
+          <label class="event-field">Days of notice<input name="alertDays" type="number" min="0" max="30" value="${item?.alertDays??7}" required></label>
+          <label class="event-field">Alert time<input name="alertTime" type="time" value="${item?.alertTime||'09:00'}" required></label>
+        </div>
+        <p>Get a reminder before renewal and on renewal day. Set notice to 0 for the day-of alert only.</p>
+        <label class="event-field">Cancellation link<input name="link" type="url" maxlength="2048" value="${escape(item?.link)}" placeholder="https://…"></label>
+        ${subscriptionCancelLink(item)}
+        <label class="event-field">Notes<textarea name="notes" rows="2" maxlength="1000" placeholder="e.g. Cancel before midnight the day before">${escape(item?.notes)}</textarea></label>
+        <p class="event-error" data-subscription-error role="alert" hidden></p>
+        <div class="panel-actions"><button type="button" data-subscription-back>Back to subscriptions</button><button class="panel-primary" type="submit">Save subscription</button></div>
+      </form>`;
+  }
+  const rows=subscriptionRows(state.subscriptions);
+  const enabled=state.notifications&&notificationsSupported()&&Notification.permission==='granted';
+  const ago=days=>days===0?'Renews today':days===1?'Renews tomorrow':`Renews in ${days} days`;
+  return `${header('CALENDAR','Subscriptions')}
+    <div class="subscription-tools">
+      <button type="button" class="panel-primary" data-edit-subscription="">Track subscription</button>
+      <button type="button" class="text-button" id="subscription-notifications" ${!notificationsSupported()||Notification.permission==='denied'?'disabled':''}>${enabled?'Turn off browser notifications':'Enable browser notifications'}</button>
+    </div>
+    <p class="subscription-notification-status">${notificationStatus()} Alerts need the app to be open.</p>
+    ${rows.length?`<ul class="subscription-list">${rows.map(({item,day,days,soon})=>`<li data-renewing-soon="${soon}">
+      <div><button type="button" class="subscription-name" data-edit-subscription="${escape(item.id)}">${escape(item.name)}</button>
+      <small>${item.canceledOn?`Canceled ${escape(shortScheduleDate(item.canceledOn))}`:day?`${escape(ago(days))} · ${escape(shortScheduleDate(day))} · ${subscriptionCycles[item.cycle]}`:
+        `Renewal date passed · ${escape(shortScheduleDate(item.renewal))}`}</small></div>
+      ${item.notes?`<p>${escape(item.notes)}</p>`:''}
+      <div class="subscription-row-actions">${subscriptionCancelLink(item)}
+      ${item.canceledOn?'':`<button class="text-button" type="button" data-mark-subscription-canceled="${escape(item.id)}">Mark canceled</button>`}</div>
+    </li>`).join('')}</ul>`:'<p class="workspace-empty">Add a subscription to see its renewal date and set a reminder to cancel.</p>'}`;
+}
+
+function refreshSubscriptions(focusSelector){
+  if(inSchedule())renderCalendar();
+  if(activePanel==='subscriptions'){
+    refreshPanel();
+    visiblePanel()?.querySelector(focusSelector)?.focus({preventScroll:true});
+  }
+}
+function saveSubscription(form){
+  const values=Object.fromEntries(new FormData(form)),id=form.dataset.subscriptionId;
+  const previous=state.subscriptions,original=previous.find(item=>item.id===id);
+  const report=message=>{const error=form.querySelector('[data-subscription-error]');error.textContent=message;error.hidden=false;};
+  if(id&&!original){report('This subscription is no longer available.');return;}
+  if(values.link.trim()&&!subscriptionLink(values.link)){report('Enter an HTTPS cancellation link.');return;}
+  const [item]=loadSubscriptions([{...original,...values,id:id||crypto.randomUUID(),alertDays:Number(values.alertDays)}]);
+  if(!item){report('Enter a name and a valid renewal date.');return;}
+  if(original&&['renewal','cycle','alertDays','alertTime'].some(key=>item[key]!==original[key]))item.lastAlert='';
+  state.subscriptions=original?previous.map(entry=>entry===original?item:entry):[...previous,item];
+  if(!persist()){state.subscriptions=previous;report('Could not save the subscription.');return;}
+  subscriptionEditorId=null;
+  refreshSubscriptions(`[data-edit-subscription="${CSS.escape(item.id)}"]`);
+  announce('Subscription saved.');
+  subscriptionAlertMinute=null;
+  checkSubscriptionAlerts();
+}
+function markSubscriptionCanceled(id){
+  const previous=state.subscriptions,original=previous.find(item=>item.id===id&&!item.canceledOn);
+  if(!original)return;
+  const canceledOn=dayKey();
+  state.subscriptions=previous.map(item=>item===original?{...item,canceledOn}:item);
+  if(!persist()){state.subscriptions=previous;return;}
+  refreshSubscriptions(`[data-edit-subscription="${CSS.escape(id)}"]`);
+  confirmChange('Marked canceled. Future renewal alerts stopped.',latest=>{
+    const item=latest.subscriptions.find(entry=>entry.id===id);
+    if(item?.canceledOn!==canceledOn)return false;
+    item.canceledOn='';return true;
+  },`Marked ${original.name} canceled`);
 }
 function action(fn){checkCompletion();fn();persist();render();wake();if(activePanel==='pagoda')refreshPanel();}
 function runPromptTimer(command,ms=0,taskId,pauseReason=''){
@@ -5705,6 +5820,7 @@ function runAdminSandbox(action){
 }
 
 function panelContent(id){
+  if(id==='subscriptions')return subscriptionsMarkup();
   if(id==='duplicate-task')return duplicateTaskMarkup();
   if(id==='course-sessions')return courseSessionsMarkup();
   if(id==='catch-up')return catchUpMarkup();
@@ -6207,6 +6323,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='music'&&panel){panel.classList.remove('music-hidden','music-mini');panel.querySelector('.music-mini-bar').hidden=true;panel.setAttribute('aria-hidden','false');panel.setAttribute('aria-modal','true');panel.querySelector('h2').id='panel-title';panel.setAttribute('aria-labelledby','panel-title');panel.removeAttribute('aria-label');panel.inert=false;}
   else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
   if(['task-editor','block-editor','event-editor'].includes(id))panel.classList.add('workspace-editor');
+  if(id==='subscriptions')panel.classList.add('task-editor','event-editor','subscriptions-panel');
   if(id==='focus-task')panel.classList.add('focus-plan-panel');
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
@@ -6698,7 +6815,7 @@ function renderPlannerDays(now=new Date()){
     const stamp=`<span>${current?'Today':date.toLocaleDateString([],{weekday:'short'})}</span><strong>${date.getDate()}</strong>`;
     const dayLabel=escape(date.toLocaleDateString([],{dateStyle:'full'}));
     const heading=workspace==='calendar'?`<button class="calendar-day-heading" type="button" data-calendar-day="${key}" aria-label="Open day view for ${dayLabel}">${stamp}</button>`:`<div class="calendar-day-heading">${stamp}</div>`;
-    const header=`${heading}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
+    const header=`${heading}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create?subscriptionRenewalsMarkup(date):''}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
       ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>`<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape(task.text)}">${escape(task.text)}</button>`).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
     const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>calendarBlockIsVisible(block,showCompleted,item=>progressForBlock(item).focusMs));
     const layout=layoutBlocks(actual?replayBlocks(sessions,date,$('#calendar-project').value):[...planned,...timedCalendarRituals(date)]);
@@ -9670,6 +9787,8 @@ calendarPanel.addEventListener('change',event=>{
   renderCalendar();
 });
 calendarPanel.addEventListener('click',event=>{
+  const subscription=event.target.closest('[data-subscriptions],[data-open-subscription]');
+  if(subscription){openSubscriptions(subscription,subscription.dataset.openSubscription??null);return;}
   if(event.target.closest('#calendar-toggle-sidebar')){
     calendarPanel.classList.toggle(compactCalendarRail.matches?'calendar-rail-open':'calendar-rail-collapsed');
     syncCalendarRail();return;
@@ -10190,6 +10309,22 @@ root.addEventListener('click',e=>{
     persist();
   }
   const btn=e.target.closest('button');if(!btn)return;
+  if(activePanel==='subscriptions'){
+    if(btn.hasAttribute('data-edit-subscription')){
+      subscriptionEditorId=btn.dataset.editSubscription;
+      refreshPanel();
+      $('#subscription-form [name="name"]')?.focus();
+      return;
+    }
+    if(btn.hasAttribute('data-subscription-back')){
+      const previous=subscriptionEditorId;
+      subscriptionEditorId=null;
+      refreshSubscriptions(`[data-edit-subscription="${CSS.escape(previous||'')}"]`);
+      return;
+    }
+    if(btn.dataset.markSubscriptionCanceled){markSubscriptionCanceled(btn.dataset.markSubscriptionCanceled);return;}
+    if(btn.id==='subscription-notifications'){toggleNotifications();return;}
+  }
   if(btn.hasAttribute('data-finish-task')){finishTaskFromDetails(btn);return;}
   if(activePanel==='focus-task'){
     if(Object.hasOwn(focusPlanViews,btn.dataset.focusPlanView)){
@@ -10896,6 +11031,7 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='ritual-schedules-form'){saveRitualSchedules(e.target);return;}
   if(e.target.id==='calendar-list-form'){saveCalendarList(e.target);return;}
   if(e.target.id==='calendar-event-form'){saveCalendarEntry(e.target,e.submitter);return;}
+  if(e.target.id==='subscription-form'){saveSubscription(e.target);return;}
   if(e.target.id==='following-task-form'){saveFollowingTask(e.target);return;}
   if(e.target.id==='event-buffer-form'){
     const form=e.target,prior=state.calendarEvents;
@@ -11292,7 +11428,7 @@ document.addEventListener('keydown',e=>{
 });
 window.addEventListener('resize',()=>{const p=visiblePanel();if(p)positionPanel(p,lastAnchor);});
 function resumeGarden(){
-  checkCompletion();render();wake();syncNativeCaptures();
+  checkCompletion();checkSubscriptionAlerts();render();wake();syncNativeCaptures();
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)shootingStars.clear();else resumeGarden();});
 window.addEventListener('focus',resumeGarden);
@@ -11315,8 +11451,8 @@ window.addEventListener('storage',e=>{
 renderCaptures();
 syncNativeCaptures();
 setInterval(()=>{if(!document.hidden)syncNativeCaptures();},4000);
-checkCompletion();render();wake();
-setInterval(()=>{checkCompletion();render();},500);
+checkCompletion();checkSubscriptionAlerts();render();wake();
+setInterval(()=>{checkCompletion();checkSubscriptionAlerts();render();},500);
 
 const editDuration=$('#edit-duration'),durationForm=$('#duration-form'),typed=$('#typed-duration');
 const finishTimeInput=$('#typed-finish-time'),switchDurationMode=$('#switch-duration-mode');

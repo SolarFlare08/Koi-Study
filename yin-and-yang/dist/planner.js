@@ -52,7 +52,7 @@ const blankId=()=>crypto.randomUUID();
 const milestoneTime=minutes=>minutes<60?`${minutes} min`:`${Math.floor(minutes/60)} h${minutes%60?` ${minutes%60} min`:''}`;
 const milestoneMapLabels={complete:'Complete',ready:'Ready',blocked:'Blocked',snoozed:'Snoozed',scheduled:'Scheduled later',unlinked:'No tasks linked'};
 
-export function installPlanner({root,storage,getState,commit,setDayCapacity,reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,isActualCalendar,isPlannerVisible,bundleStatus,startBundle,stopBundle,editBundle}) {
+export function installPlanner({root,storage,getState,commit,setDayCapacity,reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,renewalMarkup,renewingSoon,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,isActualCalendar,isPlannerVisible,bundleStatus,startBundle,stopBundle,editBundle}) {
   const $=selector=>root.querySelector(selector);
   const sidebar=$('#planner-sidebar'), content=$('#planner-content'), dialog=$('#planner-dialog');
   const sidebarToggle=$('#planner-toggle-sidebar'), smallScreen=matchMedia('(max-width: 680px)');
@@ -435,6 +435,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         <button type="button" data-month-day="${key}" aria-label="Open ${escape(day.toLocaleDateString([],{dateStyle:'full'}))}" ${key===today?'aria-current="date"':''}>${day.getDate()}</button>
         ${view==='calendar'?`<button type="button" class="calendar-month-create" data-calendar-all-day-create="${key}" aria-label="Add event on ${escape(day.toLocaleDateString([],{dateStyle:'full'}))}">+</button>`:''}
         ${view==='calendar'?(state().hiddenCalendars.includes('tasks')?'':monthRituals(day)):dailyRituals(key)}
+        ${view==='calendar'?renewalMarkup(day):''}
         ${allDay.map(task=>`<button type="button" class="planner-month-task${taskStatus(task,day)==='done'?' all-day-done':''}" data-month-task ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape(task.text)}">${escape(task.text)}</button>`).join('')}
         ${allDayEvents(events,day).map(event=>`<button type="button" class="planner-month-event" ${eventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}
         ${calendarBlocks([],day,events).map(block=>`<button type="button" class="planner-month-event" ${eventAppearance(block.event)} data-calendar-event="${escape(block.event.id)}" data-event-day="${eventOccurrenceDay(block.event)}" title="${escape(block.event.title)} · ${calendarBlockTimeLabel(block)}">${timeLabel(block.start)} · ${escape(block.event.title)}</button>`).join('')}
@@ -947,7 +948,9 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const replan=standalone||view==='today'?'<button type="button" data-replan-today aria-haspopup="dialog">Replan today</button>':'';
     const actions=$('#planner-heading-actions');
     if(standalone){
-      actions.innerHTML=actual?'':`<button type="button" class="planner-primary" data-calendar-add-event>${icon('plus')} Create</button>
+      const renewals=renewingSoon();
+      const subscriptionButton=`<button type="button" data-subscriptions aria-haspopup="dialog">Subscriptions${renewals?` <span class="subscription-badge" aria-label="${renewals} renewing soon">${renewals}</span>`:''}</button>`;
+      actions.innerHTML=subscriptionButton+(actual?'':`<button type="button" class="planner-primary" data-calendar-add-event>${icon('plus')} Create</button>
         <button type="button" data-calendar-rituals aria-haspopup="dialog">Rituals</button>
         <details class="calendar-tools"><summary>More</summary><div class="planner-popover">
           ${addTask}${replan}<button type="button" data-open-availability>Availability</button>
@@ -956,7 +959,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
           <button type="button" data-calendar-day-templates>Day templates</button>
           <button type="button" data-manage="calendar-import">Import .ics</button>
           <button type="button" data-manage="calendar-export">Export .ics</button>
-        </div></details>`;
+        </div></details>`);
     }else actions.innerHTML=addTask+settings+replan+'<button type="button" data-plan-tomorrow aria-haspopup="dialog">Plan tomorrow</button><button type="button" data-plan-deadline aria-haspopup="dialog">Plan to deadline</button>';
     if(!standalone)$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-build-week aria-haspopup="dialog">Build my week</button>');
     if(view==='today')$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-catch-up aria-haspopup="dialog">Catch-up plan</button><button type="button" data-day-recap aria-haspopup="dialog">End-of-day recap</button>');

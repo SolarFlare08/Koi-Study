@@ -354,3 +354,49 @@
 .task-shorthand-hint code { color: var(--ui-accent); }
 .panel .task-shorthand-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+.subscription-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  padding-inline: 3px;
+  border-radius: 6px;
+  color: var(--important-ink);
+  background: color-mix(in srgb,var(--important-edge) 17%,var(--surface-paper));
+  font-size: 10px;
+}
+.calendar-renewals { display: grid; gap: 2px; margin: 2px 3px; }
+.calendar-renewals button {
+  min-width: 0;
+  overflow: hidden;
+  padding: 3px 5px;
+  border: 1px solid color-mix(in srgb,var(--important-edge) 37%,transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb,var(--important-edge) 13%,var(--surface-paper));
+  color: var(--important-ink);
+  font-size: 10px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.calendar-renewals button:hover { background: color-mix(in srgb,var(--important-edge) 24%,var(--surface-paper)); }
+#panel-root .subscriptions-panel { width: min(540px,calc(100vw - 24px)); backdrop-filter: none; }
+.subscriptions-panel .subscription-tools,
+.subscriptions-panel .subscription-row-actions { display: flex; flex-wrap: wrap; gap: 5px 11px; align-items: center; }
+.subscriptions-panel .subscription-notification-status { margin: 7px 0 13px; }
+.subscription-list { display: grid; gap: 7px; padding: 0; margin: 0; list-style: none; }
+.subscription-list li { display: grid; gap: 4px; padding: 9px 11px; border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-field); }
+.subscription-list li[data-renewing-soon="true"] { border-inline-start: 3px solid var(--important-edge); }
+.subscription-name { padding: 0; font-weight: 650; text-align: left; overflow-wrap: anywhere; }
+.subscription-list small { display: block; margin-top: 2px; color: var(--surface-muted); font-size: 11px; }
+.subscriptions-panel .subscription-list p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.subscription-cancel-link { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-accent); font-size: 12px; text-underline-offset: 2px; }
+.subscription-cancel-link svg { width: 12px; height: 12px; }
+.subscriptions-panel .text-button:disabled { opacity: .65; }
+#subscription-form { display: grid; gap: 10px; }
+#subscription-form .event-field { display: grid; gap: 4px; min-width: 0; font-size: 12px; }
+#subscription-form :is(input,select) { min-width: 0; }
+#subscription-form textarea { min-height: 60px; }
+#subscription-form p { margin: 0; }
+#subscription-form [data-subscription-error] { color: var(--surface-danger); }
+#subscription-form .panel-actions { margin-top: 4px; flex-wrap: wrap; }
+

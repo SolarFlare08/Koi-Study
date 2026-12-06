@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.3.29',date:'2026-12-06',title:'Subscription renewal reminders',changes:[
+    'Track renewal dates in Calendar with configurable advance reminders, a cancellation link, and a canceled status.',
+    'Show subscription records in Calendar backups and offer in-app and browser alerts while the app is open.'
+  ]},
   {version:'6.3.28',date:'2026-12-06',title:'Quick task notes and importance',changes:[
     'Use double asterisks to mark tasks Important and triple asterisks to add notes to their descriptions.',
     'Important tasks get a gold accent and clearer labels in Planner, Calendar, and Garden.'

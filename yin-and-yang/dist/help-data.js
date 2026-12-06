@@ -532,6 +532,16 @@ export const helpTopics = [
     action:'calendar',actionLabel:'Open Calendar',related:['calendar','multiple-blocks','backup']
   },
   {
+    id:'subscription-renewals',group:'Calendar & planning',title:'Track subscriptions and get renewal alerts',
+    summary:'See upcoming charges on your Calendar and give yourself time to cancel.',
+    steps:['Open Calendar → `Subscriptions` → `Track subscription`. Enter the first or next renewal date and choose One time, Weekly, Monthly, or Yearly.',
+      'Set days of notice and a local alert time. You get one advance reminder and one on renewal day. Use 0 for a day-of reminder only. Choose `Enable browser notifications` for system alerts. The app needs to be open for reminders to fire.',
+      'Add the provider’s HTTPS cancellation link. Open it from the tracker and cancel with the provider. Then choose `Mark canceled` to stop future Calendar markers and alerts. Use Undo if you marked it by mistake.',
+      'Select a renewal marker in Planned Calendar to edit the subscription. Renewal markers leave the day available for planning. Subscriptions are included when you back up or restore Calendar.'],
+    action:'calendar',actionLabel:'Open Calendar',related:['calendar','backup'],
+    keywords:'subscriptions renewal renew free trial cancel cancellation alerts billing reminder recurring'
+  },
+  {
     id:'calendar-task-colors',group:'Calendar & planning',title:'Mark important calendar tasks and choose colors',
     summary:'Flag priority tasks and identify them by color across calendar views.',
     steps:['In Calendar, choose `Create → Task`. Turn on `Important` or type a title like `**Submit lab report**` to set it to P1. A gold edge and star distinguish the task on Calendar while keeping any color you chose.',
