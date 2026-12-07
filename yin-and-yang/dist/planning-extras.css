@@ -699,6 +699,21 @@ button.project-context-item:hover { color: var(--planner-accent); }
 #app :is(.calendar-block,.planner-event) .calendar-block-state { color: var(--block-status); font-weight: 650; }
 .planner-event .calendar-block-state { margin-left: 4px; white-space: nowrap; }
 #block-actual-focus { font-weight: 650; color: var(--surface-accent); }
+#focus-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 1px solid var(--surface-line);
+  border-radius: 7px;
+  background: var(--surface-paper);
+  color: var(--surface-ink);
+  font-size: 11px;
+}
+#focus-pair span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#remove-focus-pair { color: var(--surface-accent); text-decoration: underline; }
 .resume-task { max-width: min(320px,84vw); margin-top: 7px; padding: 4px 7px; border-radius: 6px; background: var(--scene-paper); color: var(--scene-ink); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resume-task:hover { text-decoration: underline; }
 .capture-card .capture-actions { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 4px; }

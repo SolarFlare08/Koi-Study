@@ -1,10 +1,31 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {freshState,loadState,startPause,record,settle,breakIdeasThatFit,startTaskTiming,taskFinishBreak,finishOvertime,overtimeElapsed,loadSoundtracks} from '../dist/state.js';
-import {actualScheduleSessions,actualScheduleTotals,replaySessions,replayTaskSwitch,replayBlocks,projectSessionTimeline} from '../dist/focus-replay.js';
+import {actualScheduleSessions,actualScheduleTotals,replaySessions,replayTaskSwitch,replayBlocks,projectSessionTimeline,setPairedFocusTask} from '../dist/focus-replay.js';
+import {calendarFocusKey,calendarFocusTotals} from '../dist/calendar.js';
 import {createBackup,readBackup} from '../dist/backup.js';
 import {examPlan} from '../dist/exam-plans.js';
 import {handoffLink} from '../dist/session-handoff.js';
+
+test('paired tasks credit both bookings without counting elapsed time twice',()=>{
+  let state=freshState();
+  const day='2026-12-07',minute=60000,start=+new Date(day+'T13:00'),at=offset=>start+offset*minute;
+  state.tasks=[{id:'one',text:'Watch lecture',done:false},{id:'two',text:'Draft notes',done:false,projectId:'course'}];
+  startPause(state,at(0),'one');
+  state.timer.calendarBlock={occurrence:day,blockId:'primary'};
+  assert.equal(setPairedFocusTask(state.timer,{id:'two',title:'Draft notes',projectId:'course',occurrence:day,blockId:'secondary'},at(5)),true);
+  startPause(state,at(8));
+  state=loadState({getItem:()=>JSON.stringify(state)});
+  startPause(state,at(10));
+  assert.equal(setPairedFocusTask(state.timer,null,at(12)),true);
+  record(state,'completed',at(15),{early:true});
+  const totals=calendarFocusTotals(state.history,state.tasks);
+  assert.equal(totals.get(calendarFocusKey('one',day,'primary')),13*minute);
+  assert.equal(totals.get(calendarFocusKey('two',day,'secondary')),5*minute);
+  const date=new Date(start),sessions=actualScheduleSessions(state.history,null,at(15));
+  assert.deepEqual(actualScheduleTotals(replayBlocks(sessions,date),date),{focus:13*minute,break:0});
+  assert.deepEqual(actualScheduleTotals(replayBlocks(sessions,date,'course'),date),{focus:5*minute,break:0});
+});
 
 test('Actual time records breaks across midnight while leaving paused minutes untracked',()=>{
   let state=freshState();

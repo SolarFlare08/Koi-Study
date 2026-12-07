@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.4.3',date:'2026-12-07',title:'Pair tasks and start partway through a booking',changes:[
+    'Pair a second Calendar task with the current Garden timer. Both bookings get credit for the shared stretch, and Actual time displays it once.',
+    'When you start partway through a Calendar booking, choose the time left or its full booked duration. Past bookings can start a new timer now.'
+  ]},
   {version:'6.4.2',date:'2026-12-07',title:'See the schedule you actually worked',changes:[
     'Actual time shows recorded focus and breaks in a separate Calendar view, with daily totals and replay details.',
     'Break sessions now save their elapsed time and timer events. Previously saved focus sessions still appear.'

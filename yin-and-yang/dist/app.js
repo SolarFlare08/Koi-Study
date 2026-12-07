@@ -6,7 +6,7 @@ import {gardenConstellationSketch} from './scenery.js';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusTotals, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
 import {actualScheduleSessions,actualScheduleTotals,addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
-import {currentFocusPause,editFocusPause} from './focus-replay.js';
+import {currentFocusPause,editFocusPause,setPairedFocusTask} from './focus-replay.js';
 import {handoffLink,sessionHandoff,nextFocusSubtask} from './session-handoff.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
 import {countdownFinishTime,focusCompletionTaskId,pendingTaskCompletion} from './state.js';
@@ -2552,6 +2552,9 @@ function render(){
   const taskName=task?.text||(t.mistakeId?'Mistake retry':'')||(bundleWaiting?'Bundle waiting':'Choose a task');
   if(currentTaskName.textContent!==taskName)currentTaskName.textContent=taskName;
   currentTaskButton.title=task?task.text:'Choose a task';
+  const paired=t.replay?.at(-1)?.pairedTask,pairRow=$('#focus-pair');
+  pairRow.hidden=!paired;
+  if(paired&&pairRow.querySelector('strong').textContent!==paired.title)pairRow.querySelector('strong').textContent=paired.title;
   finishTaskButton.hidden=!task||t.mode!=='focus'||Boolean(t.mistakeId);
   currentTaskButton.disabled=Boolean(t.mistakeId);
   renderBriefCurrentAction(task);
@@ -2987,6 +2990,9 @@ document.querySelectorAll('[data-mode]').forEach(el=>el.onclick=()=>{if(el.datas
 currentTaskButton.onclick=()=>{
   if(activePanel==='focus-task'){closePanel();return;}
   openPanel('focus-task',currentTaskButton);
+};
+$('#remove-focus-pair').onclick=()=>{
+  if(saveFocusPair(null))currentTaskButton.focus({preventScroll:true});
 };
 finishTaskButton.onclick=()=>openPanel('finish-task',finishTaskButton);
 $('#focus-goal').onclick=()=>openPanel('focus-goal',$('#focus-goal'));
@@ -5278,6 +5284,8 @@ function calendarBlockPreview(){
       ${stoppingPointField(source,{named:true})}<p class="event-error" role="alert" hidden></p></div>`:''}
     <div class="panel-actions calendar-block-actions">
       <button class="panel-primary" type="button" id="start-block-focus">${icon('play')} ${resume?'Resume focus':'Start focus'}</button>
+      <button type="button" class="text-button" id="start-full-block-focus" hidden>Use full booked time</button>
+      <button type="button" class="text-button" id="pair-calendar-task" hidden>Pair with current task</button>
       ${task?taskCompletionButton(task,taskOccurrence(lastAnchor),'finish-calendar-task'):''}
       <button type="button" class="text-button" id="edit-calendar-block">${blockId||slot?.pinned?'Edit block':'Edit task'}</button>
       ${slot?`<button type="button" class="text-button" id="toggle-study-block-pin">${slot.pinned?'Unpin block':'Pin block'}</button>`:''}
@@ -5359,10 +5367,21 @@ function previewPromptExtension(minutes,reviewed){
   return {text:`${block?'Calendar block and session':'Session'} extended by ${minutesLabel(minutes)}.`};
 }
 
-function selectedBlockTiming(now){
+function selectedBlockTiming(now,full=false){
   const {task,block,occurrence}=lastAnchor.dataset;
   const selected=state.tasks.find(item=>item.id===task);
-  return selected ? blockFocusTiming(selected,block,occurrence,now) : null;
+  const slot=selected&&calendarTaskBlock(selected,block,occurrence);
+  if(!slot||!openFocusBlock({task:selected,occurrence,taskDay:slot.taskDay}))return null;
+  return full?{available:slot.minutes*60000,split:slot.minutes>60}:blockFocusTiming(selected,block,occurrence,now);
+}
+function saveFocusPair(pair){
+  checkCompletion();
+  const timer=state.timer,previous=timer.replay;
+  if(!setPairedFocusTask(timer,pair,Date.now()))return false;
+  if(!persist()){timer.replay=previous;return false;}
+  render();wake();
+  toast(pair?`Also focusing on ${pair.title}.`:'Second task removed from this session.');
+  return true;
 }
 function saveCalendarBlockFocus(task,blockId,occurrence,taskDay,timing,now,handoff){
   const {activeTask,activeTaskDay,activeBundle,timer}=state,historyLength=state.history.length;
@@ -5383,12 +5402,25 @@ function updateBlockPreview(now){
   const {task:id,block,occurrence}=lastAnchor.dataset;
   const task=state.tasks.find(item=>item.id===id);
   const prerequisites=waitingOn(task);
-  start.disabled=!timing?.available||Boolean(task?.waitingFor||prerequisites.length);
+  const blocked=Boolean(task?.waitingFor||prerequisites.length);
+  start.disabled=!timing?.available||blocked;
+  const slot=task&&calendarTaskBlock(task,block,occurrence);
+  const full=$('#start-full-block-focus');
+  full.hidden=!timing||+slot.start>=now;
+  full.disabled=blocked;
+  const startText=timing?.available&&!full.hidden?'Start with time left':hasHandoff(task)||task?.reference?'Resume focus':'Start focus';
+  if(start.textContent.trim()!==startText)start.innerHTML=icon('play')+' '+startText;
+  const timer=state.timer,last=timer.replay?.at(-1),pair=$('#pair-calendar-task');
+  const isPaired=last?.pairedTask?.id===id;
+  pair.hidden=!isPaired&&(!timing||blocked||!last?.taskId||last.taskId===id||
+    timer.mode!=='focus'||timer.mistakeId||timer.sequence||!['running','paused','overtime'].includes(timer.status));
+  const pairLabel=isPaired?'Remove from this session':last?.pairedTask?'Replace second task':'Pair with current task';
+  if(pair.textContent!==pairLabel)pair.textContent=pairLabel;
   const waiting=$('#block-prerequisites');
   waiting.hidden=!task?.waitingFor&&!prerequisites.length;
   const waitingText=task?.waitingFor?`Waiting for ${task.waitingFor.subject}`:prerequisites.length?`Waiting on ${prerequisites.map(item=>item.text).join(', ')}`:'';
   if(waiting.textContent!==waitingText)waiting.textContent=waitingText;
-  const message=!timing?.available?'This block has ended or is no longer scheduled.':
+  const message=!timing?'This booking is unavailable for focus.':!timing.available?'This booking ended. Use the full booked time to start a new session now.':
     `${formatDuration(timing.available)} ${timing.early?'if you start now':'left in this block'}.${timing.split&&timing.available>50*60000?' The timer alternates up to 50 minutes of focus with 10 minutes of rest.':''}`;
   const label=$('#block-focus-time');
   if(label.textContent!==message)label.textContent=message;
@@ -6775,7 +6807,7 @@ function renderDailyRituals(date,kinds,showDetails=true){
   const showReading=day?.annotate?.title||date===dayKey(now)||date===dayKey(shiftDay(now,1));
   return dailyRitualMarkup(date,day,journal.completedAt(date),showDetails&&showReading?annotationContext(state.dailyRituals,date,undefined,state.libraryBooks):null,kinds);
 }
-const replayLabels={start:'Started',pause:'Paused',park:'Parked for another course',resume:'Resumed',switch:'Switched to',overtime:'Overtime began',finish:'Timer finished',early:'Finished early',skip:'Skipped'};
+const replayLabels={start:'Started',pause:'Paused',park:'Parked for another course',resume:'Resumed',switch:'Switched to',pair:'Added second task',unpair:'Removed second task',overtime:'Overtime began',finish:'Timer finished',early:'Finished early',skip:'Skipped'};
 const replayClock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
 function focusReplayMarkup(){
   const id=lastAnchor?.dataset.replaySession;
@@ -6793,13 +6825,13 @@ function focusReplayMarkup(){
     ${session.overtimeMs?`<p>Overtime · ${formatDuration(session.overtimeMs)}</p>`:''}
     ${session.estimated?`<p>Estimated ${replayClock(session.finishedAt-durationMs)}–${replayClock(session.finishedAt)}. This session only saved its duration and finish time.</p>`:
       `<ol class="replay-events">${session.events.map(item=>`<li><time datetime="${new Date(item.at).toISOString()}">${escape(replayClock(item.at))}</time>
-        <span>${replayLabels[item.action]}${!rest&&(item.action==='switch'||item.action==='start'&&item.title)?` · ${escape(item.title||'Unassigned focus')}`:''}${item.note?`<small class="replay-pause-note">${escape(item.note)}</small>`:''}</span></li>`).join('')}</ol>`}
+        <span>${replayLabels[item.action]}${item.action==='pair'&&item.pairedTask?` · ${escape(item.pairedTask.title)}`:!rest&&(item.action==='switch'||item.action==='start'&&item.title)?` · ${escape(item.title||'Unassigned focus')}`:''}${item.note?`<small class="replay-pause-note">${escape(item.note)}</small>`:''}</span></li>`).join('')}</ol>`}
     ${session.goal?`<p>Outcome · ${escape(session.goal)}</p>`:''}`;
 }
 function actualBlockMarkup(block){
   const {session,segment,start,end,lane,lanes}=block;
   const rest=session.mode==='break';
-  const title=rest?'Break':segment.title||'Unassigned focus';
+  const title=rest?'Break':[segment.title||'Unassigned focus',segment.pairedTask?.title].filter(Boolean).join(' + ');
   const note=segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
   const label=`${title}, ${replayClock(segment.at)} to ${replayClock(segment.end)}, ${note}`;
   return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"
@@ -7768,7 +7800,13 @@ function finishTaskFromDetails(button){
   const row=button.closest('[data-queue-id]');
   const nextIds=[row?.nextElementSibling?.dataset.queueId,row?.previousElementSibling?.dataset.queueId].filter(Boolean);
   const undo=markTask(task,done,day,button);
-  if(!persist()){undo?.(state);refreshTasks();return;}
+  const replay=state.timer.replay;
+  const paired=replay?.at(-1)?.pairedTask;
+  if(done&&paired?.id===task.id&&(!repeats(task)||
+      (calendarTaskBlock(task,paired.blockId,paired.occurrence)?.taskDay||paired.occurrence)===dayKey(day))){
+    setPairedFocusTask(state.timer,null,Date.now());
+  }
+  if(!persist()){state.timer.replay=replay;undo?.(state);refreshTasks();return;}
   refreshTasks();
   if(activePanel==='focus-task'){
     refreshPanel();
@@ -10511,9 +10549,17 @@ root.addEventListener('click',e=>{
     }else if(block)openBlockEditor(id,anchor,block);
     else openTaskEditor(id,anchor);
   }
-  if(btn.id==='start-block-focus'){
+  if(btn.id==='pair-calendar-task'){
+    const {task:id,block,occurrence}=lastAnchor.dataset;
+    const task=state.tasks.find(item=>item.id===id);
+    const paired=state.timer.replay?.at(-1)?.pairedTask?.id===id;
+    if(!paired&&(!selectedBlockTiming(Date.now())||!task||task.waitingFor||waitingOn(task).length))return;
+    if(saveFocusPair(paired?null:{id,title:task.text,projectId:task.projectId||'',occurrence,blockId:block||null}))updateBlockPreview(Date.now());
+    return;
+  }
+  if(btn.id==='start-block-focus'||btn.id==='start-full-block-focus'){
     checkCompletion();
-    const now=Date.now(),timing=selectedBlockTiming(now);
+    const now=Date.now(),timing=selectedBlockTiming(now,btn.id==='start-full-block-focus');
     const id=lastAnchor.dataset.task;
     const task=state.tasks.find(task=>task.id===id);
     if(!timing?.available||!task||task.waitingFor||waitingOn(task).length){updateBlockPreview(now);return;}

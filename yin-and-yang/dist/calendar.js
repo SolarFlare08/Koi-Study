@@ -325,6 +325,11 @@ export function calendarFocusBooking(task,at,previous,{includeCompleted=false,en
 
 export function calendarFocusTotals(history,tasks=[]){
   const totals=new Map();
+  const add=(id,booking,elapsed)=>{
+    if(!booking||!elapsed)return;
+    const key=calendarFocusKey(id,booking.occurrence,booking.blockId);
+    totals.set(key,(totals.get(key)||0)+elapsed);
+  };
   const byId=new Map(tasks.map(task=>[task.id,task]));
   const sessions=history.filter(session=>session.mode==='focus'&&session.focusMs>0)
     .sort((a,b)=>a.finishedAt-b.finishedAt);
@@ -336,13 +341,12 @@ export function calendarFocusTotals(history,tasks=[]){
       calendarFocusBooking(task,at,previous,{includeCompleted:true,end:session.finishedAt}):null);
     const switched=session.replay?.some(event=>event.action==='switch');
     previous=switched?null:{...session,calendarBlock:booking};
-    if(!booking)continue;
-    const focusMs=switched?replaySessions([session]).at(0).segments.reduce((sum,segment)=>
-      sum+(segment.taskId===session.taskId?segment.end-segment.at:0),0):session.focusMs;
-    if(!focusMs)continue;
-    const {occurrence,blockId}=booking;
-    const key=calendarFocusKey(session.taskId,occurrence,blockId);
-    totals.set(key,(totals.get(key)||0)+focusMs);
+    const segments=switched||session.replay?.some(event=>event.action==='pair')?replaySessions([session])[0].segments:null;
+    if(!segments){add(session.taskId,booking,session.focusMs);continue;}
+    for(const {taskId,at,end,pairedTask} of segments){
+      if(taskId===session.taskId)add(taskId,booking,end-at);
+      if(pairedTask?.occurrence)add(pairedTask.id,pairedTask,end-at);
+    }
   }
   return totals;
 }

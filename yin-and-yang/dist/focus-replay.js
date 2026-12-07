@@ -1,4 +1,4 @@
-const actions=new Set(['start','pause','park','resume','switch','overtime','finish','early','skip']);
+const actions=new Set(['start','pause','park','resume','switch','pair','unpair','overtime','finish','early','skip']);
 const stops=new Set(['pause','park','finish','early','skip']);
 
 export function loadReplay(value){
@@ -8,6 +8,11 @@ export function loadReplay(value){
     events.push({action:item.action,at:item.at,taskId:typeof item.taskId==='string'?item.taskId:'',
       title:typeof item.title==='string'?item.title.slice(0,160):'',
       projectId:typeof item.projectId==='string'?item.projectId:'',
+      ...(typeof item.pairedTask?.id==='string'&&typeof item.pairedTask.title==='string'?{pairedTask:{
+        id:item.pairedTask.id,title:item.pairedTask.title.slice(0,300),projectId:typeof item.pairedTask.projectId==='string'?item.pairedTask.projectId:'',
+        ...(typeof item.pairedTask.occurrence==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(item.pairedTask.occurrence)?
+          {occurrence:item.pairedTask.occurrence,blockId:typeof item.pairedTask.blockId==='string'?item.pairedTask.blockId:null}:{}),
+      }}:{}),
       ...(item.action==='pause'&&typeof item.note==='string'&&item.note.trim()?{note:item.note.trim().slice(0,240)}:{})});
   }
   return events;
@@ -28,13 +33,24 @@ export function editFocusPause(timer,expected,text){
   return timer.replay.map((item,index)=>index===pause.index?event:item);
 }
 
-export function addReplayEvent(timer,action,now,task){
+export function addReplayEvent(timer,action,now,task,pairedTask){
   if(!['focus','break'].includes(timer.mode))return;
   if(action!=='start'&&!timer.replay?.length)return;
   const last=timer.replay?.at(-1);
   const current=task===undefined?(last||timer.taskSnapshot):task;
+  const pair=action==='pair'?pairedTask:action==='switch'||action==='unpair'?null:last?.pairedTask;
   timer.replay=[...(timer.replay||[]),{action,at:Math.max(now,last?.at??now),
-    taskId:current?.taskId??current?.id??'',title:current?.title??current?.text??'',projectId:current?.projectId||''}];
+    taskId:current?.taskId??current?.id??'',title:current?.title??current?.text??'',projectId:current?.projectId||'',
+    ...(pair?{pairedTask:pair}:{})}];
+}
+
+export function setPairedFocusTask(timer,pairedTask,now){
+  const previous=timer.replay?.at(-1);
+  if(timer.mode!=='focus'||!timer.id||!previous?.taskId||timer.mistakeId||timer.sequence||
+      !['running','paused','overtime'].includes(timer.status)||timer.status==='running'&&timer.endAt<=now||
+      pairedTask?.id===previous.taskId||(!pairedTask&&!previous.pairedTask))return false;
+  addReplayEvent(timer,pairedTask?'pair':'unpair',now,undefined,pairedTask);
+  return true;
 }
 
 export function replayTaskSwitch(timer,task,now){
@@ -63,7 +79,7 @@ export function replaySessions(history,timer,now,mode='focus'){
     }
     for(const event of events){
       if(stops.has(event.action)){close(event.at);running=false;}
-      else if(event.action==='switch'){close(event.at);if(running)start=event;}
+      else if(['switch','pair','unpair'].includes(event.action)){close(event.at);if(running)start=event;}
       else{close(event.at);running=true;start=event;}
     }
     if(start)close(session.finishedAt);
@@ -103,8 +119,10 @@ export function replayBlocks(sessions,date,project='all'){
   const blocks=[];
   for(const session of sessions){
     session.segments.forEach((segment,index)=>{
+      if(segment.end===segment.at&&['pair','unpair'].includes(segment.action))return;
       if(session.mode==='break'&&(project!=='all'||segment.end<=segment.at))return;
-      if(project!=='all'&&(segment.projectId||'inbox')!==project)return;
+      if(project!=='all'&&(segment.projectId||'inbox')!==project&&
+          (!segment.pairedTask||(segment.pairedTask.projectId||'inbox')!==project))return;
       if(segment.at>=+next||segment.end<+day||segment.end===+day&&segment.at<+day)return;
       const start=segment.at<=+day?0:Math.min(1439,Math.floor(minute(segment.at)));
       const end=segment.end>=+next?1440:Math.max(start+1,Math.ceil(minute(segment.end)));
