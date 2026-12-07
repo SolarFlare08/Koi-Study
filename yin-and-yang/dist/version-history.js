@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.4.2',date:'2026-12-07',title:'See the schedule you actually worked',changes:[
+    'Actual time shows recorded focus and breaks in a separate Calendar view, with daily totals and replay details.',
+    'Break sessions now save their elapsed time and timer events. Previously saved focus sessions still appear.'
+  ]},
   {version:'6.4.1',date:'2026-12-07',title:'Accurate focus totals on Calendar',changes:[
     'Count consecutive focus sessions against the same booking when you continue after its scheduled end.',
     'Mark overruns in purple and show the time over plan while keeping the original booking visible.'

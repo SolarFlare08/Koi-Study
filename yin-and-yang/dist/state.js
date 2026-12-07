@@ -698,6 +698,7 @@ export function record(state, outcome, now=Date.now(), {early=false}={}) {
   const examProject=examId&&state.projects.find(project=>project.exams?.some(exam=>exam.id===examId));
   const intention=t.block?(task?.text||state.intention):(state.intention||task?.text||'');
   const h={id:t.id,mode:t.mode,outcome,finishedAt:finish,day:dayKey(new Date(finish)),focusMs:t.mode==='focus'?Math.max(0,t.total-remaining(state,now))+overtimeMs:0,intention,taskTitle:task?.text||'',taskId:task?.id||'',projectId:task?task.projectId||'':examProject?.id||null};
+  if(t.mode==='break')h.breakMs=Math.max(0,t.total-remaining(state,now));
   if(overtime)h.overtimeMs=overtimeMs;
   if(t.replay?.length){
     // Record the closing event on the snapshot so a failed save can restore the running timer.

@@ -1,10 +1,31 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {freshState,loadState,startPause,record,settle,breakIdeasThatFit,startTaskTiming,taskFinishBreak,finishOvertime,overtimeElapsed,loadSoundtracks} from '../dist/state.js';
-import {replaySessions,replayTaskSwitch,replayBlocks,projectSessionTimeline} from '../dist/focus-replay.js';
+import {actualScheduleSessions,actualScheduleTotals,replaySessions,replayTaskSwitch,replayBlocks,projectSessionTimeline} from '../dist/focus-replay.js';
 import {createBackup,readBackup} from '../dist/backup.js';
 import {examPlan} from '../dist/exam-plans.js';
 import {handoffLink} from '../dist/session-handoff.js';
+
+test('Actual time records breaks across midnight while leaving paused minutes untracked',()=>{
+  let state=freshState();
+  const minute=60000,start=+new Date(2026,11,7,23,58),at=offset=>start+offset*minute;
+  taskFinishBreak(state,25);
+  startPause(state,at(0));
+  startPause(state,at(1));
+  startPause(state,at(3));
+  assert.equal(actualScheduleSessions(state.history,state.timer,at(4))[0].breakMs,2*minute);
+  const done=settle(state,at(7));
+  assert.equal(done.breakMs,5*minute);
+  assert.equal(done.focusMs,0);
+  state=loadState({getItem:()=>JSON.stringify(state)});
+  const sessions=actualScheduleSessions(state.history,state.timer,at(7));
+  const first=new Date(at(0)),next=new Date(at(7));
+  assert.deepEqual(sessions[0].events.map(({action})=>action),['start','pause','resume','finish']);
+  assert.deepEqual(actualScheduleTotals(replayBlocks(sessions,first),first),{focus:0,break:minute});
+  assert.deepEqual(actualScheduleTotals(replayBlocks(sessions,next),next),{focus:0,break:4*minute});
+  assert.deepEqual(replayBlocks(sessions,next,'inbox'),[]);
+  assert.deepEqual(replaySessions(state.history,state.timer,at(7)),[]);
+});
 
 test('replay preserves pauses and task switches after reload and ends at the actual early stop',()=>{
   let state=freshState();

@@ -82,7 +82,7 @@ export const helpTopics = [
   {id:'shooting-stars',group:'Garden',title:'Watch for shooting stars',summary:'A golden streak crosses the dark Garden sky and disappears behind the mountains.',steps:['Leave Garden visible with dark skies and Gentle or Lively motion. The first shooting star appears after 45–90 seconds, then one passes every 3–6 minutes while Garden stays visible and dark. Still scenery and reduced motion turn them off.','To see one on demand, use Sandbox → Simulate a shooting star. The preview closes the sandbox panel and plays in Garden, even in daylight. Each pass takes a different diagonal path, with a bright cream-colored center, a soft yellow halo, and a tail that varies in length and width.'],related:['admin-sandbox','star-unlocks']},
   {id:'star-unlocks',group:'Garden',title:'Unlock constellations with earned stars',summary:'Collect exam and test stars to fill the Garden sky.',steps:['Record a test in the Field Guide or save an exam result in Planner to earn a star. At 3, 6, 10, 15, and 21 stars, a constellation unlocks. Its lit points use earned stars from elsewhere in the sky, one per point. After the fifth unlock, new stars fill the remaining points.','Open Garden Field Guide → Star constellations to see unassigned stars, the next unlock, and how many points are lit. Open a constellation and expand Tests in this constellation to read its original test records. Historical views and postcards use the selected date. The landscape can hide stars, so use the Field Guide to open a star or constellation behind a peak.','Orion uses apparent magnitudes and does not use earned stars. Garden constellations use illustrated brightness values. In Follow timer, stars fade out as the sky brightens and return when it gets dark. Day only shows swallows in their place. Standalone test stars twinkle as scattered golden diamonds of different sizes. Still scenery and reduced motion keep them steady.'],related:['garden-growth','postcard-viewpoints']},
   {id:'before-class',group:'Focus & rest',title:'Find what fits before class',summary:'Use the gap before your next timed Calendar event.',steps:['In Garden → Session tools, choose What fits before class? Set the minutes you want to get ready. The picker subtracts that buffer and shows ready tasks with estimates that fit.','Choose a task to start focus immediately. Spare time is what remains after the suggested work and any planned mid-session rest.'],related:['timer','focus-replay']},
-  {id:'pause-notes',group:'Focus & rest',title:'Remember why you paused',summary:'Save a short note at a specific pause in your focus session.',steps:['Pause a focus session and choose Add pause note in Garden or the mini timer. Save a short reason, or continue without adding one. You can edit the note until you resume.','In Calendar, switch to Actual, open the session, and read the reason on the matching Paused entry.'],related:['focus-replay','mini-focus']},
+  {id:'pause-notes',group:'Focus & rest',title:'Remember why you paused',summary:'Save a short note at a specific pause in your focus session.',steps:['Pause a focus session and choose Add pause note in Garden or the mini timer. Save a short reason, or continue without adding one. You can edit the note until you resume.','In Calendar, switch to Actual time, open the session, and read the reason on the matching Paused entry.'],related:['focus-replay','mini-focus']},
   {id:'garden-deskscape',group:'Focus & rest',title:'Use Garden Deskscape',summary:'Keep the current task, reference, subtasks, and handoff beside the timer.',steps:[
     'Choose a task in Garden, then open Deskscape below it. The drawer follows the current task when you switch.',
     'Check or reopen subtasks in the drawer and see the updated count. Use Edit task to add more. Use Pin reference to save a formula, example, or diagram, or Leave a handoff to save your stopping point.',
@@ -225,7 +225,7 @@ export const helpTopics = [
       'For syntax and examples without leaving Prompt, type `help move` or replace move with the command you want.',
       'Use `status`, `start`, and `pause` for the current timer. Use `focus 25m` or `rest 5m` for a one-off countdown. Use minutes, seconds, or MM:SS. Finish an active countdown or plan in Garden before replacing it.',
       'Type `today` to see the next timed calendar commitment, ready focus tasks pinned for today, and Planner’s overdue work. Type `next` to see the first ready task in Garden’s focus order, its estimate, and any saved handoff.',
-      'Type `pause "Looking up the formula"` to pause focus and save the reason on that pause in Calendar → Actual. Run it again while paused to revise the reason.',
+      'Type `pause "Looking up the formula"` to pause focus and save the reason on that pause in Calendar → Actual time. Run it again while paused to revise the reason.',
       'Type `queue pin "LinAlg" first` to move a ready task to the front of today’s focus queue. Choose a task if several names match. A running session keeps its current task.',
       'Type `agenda tomorrow` to see tomorrow’s first task, visible calendar commitments, and open gaps from 9 AM to your planning cutoff. Gaps account for availability, buffers, cooldowns, and hidden calendar commitments.',
       'Type `free tomorrow` to list all free windows across the full day, including early mornings and evenings. The report subtracts unavailable hours, all-day events, hidden calendar commitments, travel and setup buffers, and cooldowns.',
@@ -325,7 +325,7 @@ export const helpTopics = [
     summary:'Continue after zero and record the extra time separately.',
     steps:['Turn on `Overtime` in Garden before an ordinary or task-timed focus countdown ends. The setting stays on until you turn it off.',
       'At zero, the timer counts up. Choose `Finish overtime` to record the extra time and prepare the next break.',
-      'Open Calendar → `Actual` to see a separate overtime segment. Calendar-started blocks, routines, and mistake retries end on schedule.'],
+      'Open Calendar → `Actual time` to see a separate overtime segment. Calendar-started blocks, routines, and mistake retries end on schedule.'],
     action:'focus',actionLabel:'Open Garden',related:['timer','focus-replay','focus-task-timing']
   },
   {
@@ -727,11 +727,11 @@ export const helpTopics = [
     action:'calendar', actionLabel:'Open Calendar', related:['multiple-blocks','events','block-focus','focus-replay']
   },
   {
-    id:'focus-replay', group:'Calendar & planning', title:'Replay actual focus sessions',
-    summary:'Compare your planned schedule with the timer activity you recorded.',
-    steps:['Open Calendar and choose `Actual`. Use Day, 3 days, or Week, then navigate to the dates you want.',
-      'Select a focus block to see its start, pauses, resumptions, task switches, and how the session ended. Gaps between blocks show paused time.',
-      'Choose `Planned` to return to scheduling. Older sessions with only a duration and finish time are marked Estimated.'],
+    id:'focus-replay', group:'Calendar & planning', title:'See actual time and replay sessions',
+    summary:'See where you spent time on focus and breaks in a separate calendar view.',
+    steps:['Open Calendar and choose `Actual time`. Use Day, 3 days, or Week. Each day’s header adds up the focus and break time you recorded. Choose All projects to include breaks.',
+      'Select a block to see its start, pauses, resumptions, and end. Focus blocks also show task switches. Blank periods are untracked. Calendar bookings and imported events don’t create actual time records.',
+      'Choose `Planned` to return to scheduling. Older focus sessions with only a duration and finish time are marked Estimated. Breaks saved before break timing was recorded have no slot on the timeline.'],
     action:'focus-replay', actionLabel:'Open Actual calendar', related:['calendar','block-focus','resume','reporting']
   },
   {
@@ -788,7 +788,7 @@ export const helpTopics = [
       'Choose Start focus or Resume focus in its panel. If you are switching from another task during focus, use Where you stopped to save your place first. The linked task is selected automatically. Choose Deskscape in Garden to see its handoff and pinned reference.',
       'The countdown uses the time still available before the block ends. If you start before the block, its full planned duration is available.',
       'Blocks longer than an hour use focus periods of up to 50 minutes with 10-minute breaks. Click a block later to inspect its recorded focus time and status.',
-      'In Planned Calendar, the full block shows the time you booked. The stronger fill shows the focus you recorded across sessions for that booking. A completed block keeps a faint outline and can show Finished early. Purple means your recorded focus exceeded the booking. Open the block to see the booked time, total focus, and time over plan, or switch to Actual for the exact session times.',
+      'In Planned Calendar, the full block shows the time you booked. The stronger fill shows the focus you recorded across sessions for that booking. A completed block keeps a faint outline and can show Finished early. Purple means your recorded focus exceeded the booking. Open the block to see the booked time, total focus, and time over plan, or switch to Actual time for the exact session times.',
       'If you edit the countdown and continue working on the same task after its booking ends, Calendar can carry that time onto the same block. Starting within another booking for that task uses the new booking.',
       'While the timer is running, choose Extend block in Garden. The preview lists the new end times and how much of each task, event, or event buffer overlaps the extension. Choose Extend 10 minutes to update the timer and this calendar occurrence. Existing breaks stay in place.'],
     tip:'Manually finished tasks show Done even if their recorded focus time was shorter than planned. For unfinished tasks, Focused, Partly done, and Missed reflect the time logged against the block.',

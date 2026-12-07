@@ -1111,6 +1111,31 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .setup-step-error { color: var(--surface-danger); }
 #focus-overtime[aria-pressed="true"] { outline: 1px solid currentColor; outline-offset: 1px; }
 .calendar-block.replay-block[data-replay-status="overtime"] { border-inline-start: 3px solid #bd8a5d; }
+.actual-day-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 3px 10px;
+  min-height: 26px;
+  padding: 2px 8px 6px;
+  color: var(--planner-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.actual-day-totals [data-kind] { display: inline-flex; align-items: center; gap: 4px; }
+.actual-day-totals [data-kind]::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--planner-accent);
+}
+.actual-day-totals [data-kind="rest"]::before { background: #6b94c5; }
+#app #calendar-panel .replay-block[data-replay-kind="rest"] {
+  background: color-mix(in srgb,#6b94c5 24%,var(--surface-paper));
+  border-inline-start-color: #6b94c5;
+}
 .soundtrack-controls { margin-top: 10px; padding: 9px; border: 1px solid var(--surface-line); border-radius: 7px; font-size: 12px; }
 .soundtrack-controls .music-link { margin-top: 4px; }
 .soundtrack-controls select { min-width: 0; flex: 1; }

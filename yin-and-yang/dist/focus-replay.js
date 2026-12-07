@@ -29,7 +29,7 @@ export function editFocusPause(timer,expected,text){
 }
 
 export function addReplayEvent(timer,action,now,task){
-  if(timer.mode!=='focus')return;
+  if(!['focus','break'].includes(timer.mode))return;
   if(action!=='start'&&!timer.replay?.length)return;
   const last=timer.replay?.at(-1);
   const current=task===undefined?(last||timer.taskSnapshot):task;
@@ -44,11 +44,12 @@ export function replayTaskSwitch(timer,task,now){
   if((last?.taskId??timer.taskSnapshot?.id??'')!==(task?.id||''))addReplayEvent(timer,'switch',now,task||null);
 }
 
-export function replaySessions(history,timer,now){
-  const sessions=history.filter(item=>item.mode==='focus');
-  if(timer?.mode==='focus'&&timer.id&&!sessions.some(item=>item.id===timer.id)){
-    sessions.push({id:timer.id,replay:timer.replay,taskId:timer.taskSnapshot?.id,taskTitle:timer.taskSnapshot?.text,
-      projectId:timer.taskSnapshot?.projectId,focusMs:Math.max(0,timer.total-(timer.status==='running'?Math.max(0,timer.endAt-now):timer.remaining))+
+export function replaySessions(history,timer,now,mode='focus'){
+  const sessions=history.filter(item=>item.mode===mode);
+  const timeField=mode==='break'?'breakMs':'focusMs';
+  if(timer?.mode===mode&&timer.id&&!sessions.some(item=>item.id===timer.id)){
+    sessions.push({id:timer.id,mode,replay:timer.replay,taskId:timer.taskSnapshot?.id,taskTitle:timer.taskSnapshot?.text,
+      projectId:timer.taskSnapshot?.projectId,[timeField]:Math.max(0,timer.total-(timer.status==='running'?Math.max(0,timer.endAt-now):timer.remaining))+
         (timer.status==='overtime'?Math.max(0,now-timer.endAt):0),
       finishedAt:timer.status==='running'?Math.min(now,timer.endAt):now,live:timer.status,
       overtimeMs:timer.status==='overtime'?Math.max(0,now-timer.endAt):0});
@@ -66,8 +67,9 @@ export function replaySessions(history,timer,now){
       else{close(event.at);running=true;start=event;}
     }
     if(start)close(session.finishedAt);
-    const estimated=!events.length&&session.focusMs>0&&!session.live;
-    if(estimated)segments.push({at:session.finishedAt-session.focusMs,end:session.finishedAt,
+    const elapsed=session[timeField];
+    const estimated=!events.length&&Number.isFinite(elapsed)&&elapsed>0&&!session.live;
+    if(estimated)segments.push({at:session.finishedAt-elapsed,end:session.finishedAt,
       taskId:session.taskId,title:session.taskTitle,projectId:session.projectId});
     if(!segments.length&&events.length){
       const event=events[0];
@@ -75,6 +77,20 @@ export function replaySessions(history,timer,now){
     }
     return {...session,events,segments,estimated};
   });
+}
+
+export function actualScheduleSessions(history,timer,now){
+  return [...replaySessions(history,timer,now),...replaySessions(history,timer,now,'break')];
+}
+
+export function actualScheduleTotals(blocks,date){
+  const start=+new Date(date.getFullYear(),date.getMonth(),date.getDate());
+  const end=+new Date(date.getFullYear(),date.getMonth(),date.getDate()+1);
+  const totals={focus:0,break:0};
+  for(const {segment,session} of blocks){
+    totals[session.mode==='break'?'break':'focus']+=Math.max(0,Math.min(end,segment.end)-Math.max(start,segment.at));
+  }
+  return totals;
 }
 
 export function replayBlocks(sessions,date,project='all'){
@@ -87,6 +103,7 @@ export function replayBlocks(sessions,date,project='all'){
   const blocks=[];
   for(const session of sessions){
     session.segments.forEach((segment,index)=>{
+      if(session.mode==='break'&&(project!=='all'||segment.end<=segment.at))return;
       if(project!=='all'&&(segment.projectId||'inbox')!==project)return;
       if(segment.at>=+next||segment.end<+day||segment.end===+day&&segment.at<+day)return;
       const start=segment.at<=+day?0:Math.min(1439,Math.floor(minute(segment.at)));

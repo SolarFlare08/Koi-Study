@@ -5,7 +5,7 @@ import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusTotals, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
-import {addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
+import {actualScheduleSessions,actualScheduleTotals,addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {currentFocusPause,editFocusPause} from './focus-replay.js';
 import {handoffLink,sessionHandoff,nextFocusSubtask} from './session-handoff.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
@@ -1131,7 +1131,7 @@ function commandEntries(includeArchived=false){
     action('Evening lights','Open the shutdown checklist by the lake','night sunset tomorrow shutdown',()=>runHelpAction('evening-lights')),
     action('Export Garden postcard','Download a PNG of your Garden','image caption semester',()=>runHelpAction('garden-postcard')),
     action('End-of-day recap','Review today’s work and tomorrow’s plans','daily recap finished moved tomorrow',()=>runHelpAction('day-recap')),
-    action('Focus session replay','See actual focus time in Calendar','actual timeline pause switch',()=>runHelpAction('focus-replay')),
+    action('Actual time','See logged focus and breaks in Calendar','actual timeline pause switch session replay',()=>runHelpAction('focus-replay')),
     action('Fit a task today','Compare which calendar blocks could move','tradeoffs trade-offs schedule today',()=>runHelpAction('tradeoffs')),
     action('Waiting for','Review tasks on hold and due follow-ups','waiting blocked response follow-up',()=>runHelpAction('waiting')),
     action('Project health','Find missing next actions, prerequisites, and deadline risks','blocked stalled capacity',()=>runHelpAction('health')),
@@ -6698,7 +6698,7 @@ function currentCalendarMinute(){
 }
 function calendarStartMinute(date,visibleDays){
   const tasks=planner.calendarTasks();
-  const sessions=workspace==='calendar'&&actualCalendar?replaySessions(state.history,state.timer,Date.now()):null;
+  const sessions=workspace==='calendar'&&actualCalendar?actualScheduleSessions(state.history,state.timer,Date.now()):null;
   let minute=sessions?Infinity:8*60;
   const events=shownCalendarEvents();
   for(let offset=0;offset<visibleDays;offset++){
@@ -6779,29 +6779,31 @@ const replayLabels={start:'Started',pause:'Paused',park:'Parked for another cour
 const replayClock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
 function focusReplayMarkup(){
   const id=lastAnchor?.dataset.replaySession;
-  const rest=state.history.find(item=>item.id===id&&item.mode==='break');
-  if(rest)return `${header('SESSION HISTORY','Break session')}<p>Break ended at ${escape(replayClock(rest.finishedAt))}.</p>`;
-  const session=replaySessions(state.history,state.timer,Date.now()).find(item=>item.id===id);
+  const session=actualScheduleSessions(state.history,state.timer,Date.now()).find(item=>item.id===id);
   if(!session)return header('CALENDAR','Session unavailable');
+  const rest=session.mode==='break';
+  const durationMs=rest?session.breakMs:session.focusMs;
+  const activity=rest?'rest':'focus';
   const status=session.live==='overtime'?'In overtime':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.events.at(-1)?.action==='early'?'Finished early':
     session.outcome==='skipped'?'Skipped':'Completed';
-  const duration=formatDuration(session.focusMs);
-  return `${header('ACTUAL FOCUS',escape(session.events[0]?.title||session.taskTitle||'Focus session'))}
-    <p class="replay-summary"><strong>${duration} focused</strong><span>${status}</span></p>
+  if(rest&&!durationMs&&!session.events.length)return `${header('SESSION HISTORY','Break session')}<p>Break ended at ${escape(replayClock(session.finishedAt))}.</p>`;
+  return `${header('ACTUAL TIME',rest?'Break session':escape(session.events[0]?.title||session.taskTitle||'Focus session'))}
+    <p class="replay-summary"><strong>${formatDuration(durationMs)} ${activity}</strong><span>${status}</span></p>
     ${session.setup===true?'<p>Setup session</p>':''}
     ${session.overtimeMs?`<p>Overtime · ${formatDuration(session.overtimeMs)}</p>`:''}
-    ${session.estimated?`<p>Estimated ${replayClock(session.finishedAt-session.focusMs)}–${replayClock(session.finishedAt)}. This older session only saved its duration and finish time.</p>`:
+    ${session.estimated?`<p>Estimated ${replayClock(session.finishedAt-durationMs)}–${replayClock(session.finishedAt)}. This session only saved its duration and finish time.</p>`:
       `<ol class="replay-events">${session.events.map(item=>`<li><time datetime="${new Date(item.at).toISOString()}">${escape(replayClock(item.at))}</time>
-        <span>${replayLabels[item.action]}${item.action==='switch'||item.action==='start'&&item.title?` · ${escape(item.title||'Unassigned focus')}`:''}${item.note?`<small class="replay-pause-note">${escape(item.note)}</small>`:''}</span></li>`).join('')}</ol>`}
+        <span>${replayLabels[item.action]}${!rest&&(item.action==='switch'||item.action==='start'&&item.title)?` · ${escape(item.title||'Unassigned focus')}`:''}${item.note?`<small class="replay-pause-note">${escape(item.note)}</small>`:''}</span></li>`).join('')}</ol>`}
     ${session.goal?`<p>Outcome · ${escape(session.goal)}</p>`:''}`;
 }
 function actualBlockMarkup(block){
   const {session,segment,start,end,lane,lanes}=block;
-  const title=segment.title||'Unassigned focus';
-  const note=segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?'Skipped':'Actual';
+  const rest=session.mode==='break';
+  const title=rest?'Break':segment.title||'Unassigned focus';
+  const note=segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
   const label=`${title}, ${replayClock(segment.at)} to ${replayClock(segment.end)}, ${note}`;
   return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"
-    data-replay-segment="${block.index}" data-replay-status="${note.toLowerCase()}"${timelineBlockAttributes(end-start,title,`${replayClock(segment.at)}–${replayClock(segment.end)} · ${note}`)} aria-haspopup="dialog" title="${escape(label)}" aria-label="${escape(label)}"
+    data-replay-segment="${block.index}" data-replay-kind="${rest?'rest':'focus'}" data-replay-status="${note.toLowerCase()}"${timelineBlockAttributes(end-start,title,`${replayClock(segment.at)}–${replayClock(segment.end)} · ${note}`)} aria-haspopup="dialog" title="${escape(label)}" aria-label="${escape(label)}"
     style="--start:${start};--length:${end-start};--lane:${lane};--lanes:${lanes}"><strong>${escape(title)}</strong>
     <span class="calendar-block-time">${timeLabel(start)} – ${timeLabel(end)} · ${note}</span></button>`;
 }
@@ -6862,7 +6864,7 @@ function renderPlannerDays(now=new Date()){
     start:event.day?+new Date(event.day+'T00:00:00'):event.start,
     end:event.day?+new Date(event.endDay+'T00:00:00'):event.end,
     recurring:event.manual&&repeats(event)}));
-  const sessions=actual?replaySessions(state.history,state.timer,+now):null;
+  const sessions=actual?actualScheduleSessions(state.history,state.timer,+now):null;
   replayRenderKey=actual?actualReplayKey(now):'';
   const canvas=isDayCanvas();
   calendarGrid.toggleAttribute('data-day-canvas',canvas);
@@ -6877,13 +6879,16 @@ function renderPlannerDays(now=new Date()){
     const stamp=`<span>${current?'Today':date.toLocaleDateString([],{weekday:'short'})}</span><strong>${date.getDate()}</strong>`;
     const dayLabel=escape(date.toLocaleDateString([],{dateStyle:'full'}));
     const heading=workspace==='calendar'?`<button class="calendar-day-heading" type="button" data-calendar-day="${key}" aria-label="Open day view for ${dayLabel}">${stamp}</button>`:`<div class="calendar-day-heading">${stamp}</div>`;
-    const header=`${heading}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create?subscriptionRenewalsMarkup(date):''}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
+    const actualBlocks=actual?replayBlocks(sessions,date,$('#calendar-project').value):[];
+    const totals=actual?actualScheduleTotals(actualBlocks,date):null;
+    const dailyTotals=totals?`<div class="actual-day-totals">${totals.focus?`<span data-kind="focus">${durationWords(totals.focus)} focus</span>`:''}${totals.break?`<span data-kind="rest">${durationWords(totals.break)} rest</span>`:''}${!totals.focus&&!totals.break?'<span>No time recorded</span>':''}</div>`:'';
+    const header=`${heading}${dailyTotals}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create?subscriptionRenewalsMarkup(date):''}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
       ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>{
         const links=taskLinks?.get(task.id);
         return `<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,...(links||[])].join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</button>`;
       }).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
     const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>calendarBlockIsVisible(block,showCompleted,item=>progressForBlock(item).focusMs));
-    const layout=layoutBlocks(actual?replayBlocks(sessions,date,$('#calendar-project').value):[...planned,...timedCalendarRituals(date)]);
+    const layout=layoutBlocks(actual?actualBlocks:[...planned,...timedCalendarRituals(date)]);
     const blocks=layout.map(block=>actual?actualBlockMarkup(block):calendarBlockMarkup(block,date,undefined,undefined,false,0,taskLinks)).join('');
     const bufferedEvents=create?nearbyEvents.filter(event=>event.bufferBefore||event.bufferAfter):[];
     const bands=calendarBufferBands(bufferedEvents,date);
@@ -6997,7 +7002,7 @@ function updatePlannerViewport(){
     const hasVisible=timelineColumns.slice(first,last+1).some(column=>column.querySelector('[data-replay-session]'));
     const message=$('#actual-calendar-message');
     message.classList.toggle('workspace-empty',!hasVisible);
-    const messageText=hasVisible?'Select a session to replay its timer events.':'No recorded focus for these dates.';
+    const messageText=hasVisible?'Recorded focus and breaks. Open a block for details. Blank time is untracked.':'No time recorded for these dates. Start a focus or break timer in Garden to add to this view.';
     if(message.textContent!==messageText)message.textContent=messageText;
   }
 }
