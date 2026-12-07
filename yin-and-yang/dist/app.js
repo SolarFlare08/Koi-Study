@@ -1009,6 +1009,7 @@ function showWorkspace(next){
   workspaceMore.setAttribute('aria-label',current?'More workspaces · Current: '+current.textContent:'More workspaces');
   setWorkspaceMenu(false);
   if(next==='focus')renderNextCommitment(new Date());
+  renderGardenTaskReminder();
 }
 $('#workspace-tabs').addEventListener('click',event=>{
   const button=event.target.closest('button[data-workspace]');
@@ -2520,6 +2521,7 @@ function render(){
   if(!$('#duration-form').hidden)renderDurationFinish(clock);
   if(planner.checkReminders(clock))persist();
   checkTaskReminders(clock);
+  renderGardenTaskReminder(clock);
   const task=focusedTask(clock);
   const bundle=activeBundleStatus(clock),bundleButton=$('#focus-bundle');
   bundleButton.hidden=!bundle;
@@ -2766,13 +2768,14 @@ const taskReminderNotificationLabel=()=>state.notifications&&notificationsSuppor
 const taskReminderTime=at=>new Date(at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
 const reminderTasks=(now=new Date())=>gardenTasks().filter(task=>task.reminderAt&&taskStatus(task,now)!=='done')
   .sort((a,b)=>a.reminderAt-b.reminderAt);
+const reminderDue=(task,now)=>!task.waitingFor&&task.reminderAt<=+now;
 let taskReminderMinute=-1;
 function checkTaskReminders(now){
   if(document.hidden&&(!state.notifications||!notificationsSupported()||Notification.permission!=='granted'))return;
   const minute=Math.floor(+now/60000);
   if(minute===taskReminderMinute)return;
   taskReminderMinute=minute;
-  const due=reminderTasks(now).filter(task=>!task.waitingFor&&!task.reminderShown&&task.reminderAt<=+now);
+  const due=reminderTasks(now).filter(task=>!task.reminderShown&&reminderDue(task,now));
   if(!due.length)return;
   due.forEach(task=>{task.reminderShown=true;});
   if(!persist()){
@@ -2780,13 +2783,39 @@ function checkTaskReminders(now){
     return;
   }
   const message=due.length===1?`Task reminder · ${due[0].text}`:`${due.length} tasks to revisit. Open Reminders in Planner.`;
-  toast(message);announce(message);
+  if(workspace!=='focus'){toast(message);announce(message);}
   for(const task of due)notifyBrowser('Task reminder',task.text,`task:${task.id}:${task.reminderAt}`);
   renderTasks(now);
   if(activePanel==='task-reminders'&&!$('#task-reminder-list').contains(document.activeElement)){
     $('#task-reminder-list').innerHTML=taskReminderList(now);
   }
 }
+function renderGardenTaskReminder(now=new Date()){
+  const popup=$('#garden-task-reminder');
+  const due=workspace==='focus'&&!activePanel?
+    reminderTasks(now).filter(task=>reminderDue(task,now)&&task.reminderPopupAt!==task.reminderAt):[];
+  const task=due[0];
+  popup.hidden=!task;
+  if(!task)return;
+  popup.dataset.taskId=task.id;
+  const title=$('#garden-task-reminder-title'),count=$('#garden-task-reminder-count');
+  if(title.textContent!==task.text)title.textContent=task.text;
+  const label=due.length>1?`+${due.length-1} more`:'';
+  if(count.textContent!==label)count.textContent=label;
+}
+function acknowledgeGardenTaskReminder(open){
+  const popup=$('#garden-task-reminder'),now=new Date();
+  const task=reminderTasks(now).find(item=>item.id===popup.dataset.taskId&&reminderDue(item,now)&&item.reminderPopupAt!==item.reminderAt);
+  if(!task||popup.hidden)return;
+  const previous=task.reminderPopupAt;
+  task.reminderPopupAt=task.reminderAt;
+  if(!persist()){task.reminderPopupAt=previous;return;}
+  if(open)openTaskEditor(task.id,timerButton);
+  renderGardenTaskReminder(now);
+  if(!open)(popup.hidden?timerButton:$('#dismiss-garden-task-reminder')).focus({preventScroll:true});
+}
+$('#open-garden-task-reminder').onclick=()=>acknowledgeGardenTaskReminder(true);
+$('#dismiss-garden-task-reminder').onclick=()=>acknowledgeGardenTaskReminder(false);
 function taskReminderList(now){
   const reminders=reminderTasks(now);
   const group=(heading,tasks)=>tasks.length?`<section><h3>${heading}</h3><ul>${tasks.map(task=>
@@ -6461,6 +6490,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   selectedLandmark=landmarkIndex;
   if(selectedLandmark!==null)$(`[data-garden-landmark="${selectedLandmark}"]`)?.classList.add('landmark-selected');
   activePanel=id;lastAnchor=anchor;anchor?.setAttribute('aria-expanded','true');
+  renderGardenTaskReminder();
   let panel=root.querySelector('#music-panel');
   if(id==='music'&&panel){panel.classList.remove('music-hidden','music-mini');panel.querySelector('.music-mini-bar').hidden=true;panel.setAttribute('aria-hidden','false');panel.setAttribute('aria-modal','true');panel.querySelector('h2').id='panel-title';panel.setAttribute('aria-labelledby','panel-title');panel.removeAttribute('aria-label');panel.inert=false;}
   else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
@@ -6520,6 +6550,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   if(selectedLandmark!==null)$(`[data-garden-landmark="${selectedLandmark}"]`)?.classList.remove('landmark-selected');
   selectedLandmark=null;
   activePanel=null;
+  renderGardenTaskReminder();
   if(wasEvening)render();
   restoreScroll?.();
   if(restore&&returnToSearch)returnToSearch();
@@ -10261,7 +10292,7 @@ root.addEventListener('click',e=>{
     if(clear){
       const previous=state.tasks;
       state.tasks=previous.map(task=>task.id===clear.dataset.clearTaskReminder?
-        {...task,reminderAt:null,reminderShown:false,reminderHold:false}:task);
+        {...task,reminderAt:null,reminderShown:false,reminderPopupAt:null,reminderHold:false}:task);
       if(!persist()){state.tasks=previous;return;}
       refreshTasks();refreshPanel();$('#task-reminder-form [name="title"]')?.focus();
       toast('Reminder cleared. The task is still in Planner.');
@@ -11434,6 +11465,7 @@ root.addEventListener('submit',e=>{
       projectId:fields.get('projectId'), sectionId:fields.get('sectionId'), deadline:fields.get('deadline'),
       labels:taskLabels(fields.get('labels')),
       reminderAt:Number.isFinite(reminderAt)?reminderAt:null, reminderShown:existing?.reminderAt===reminderAt&&existing?.reminderShown===true,
+      reminderPopupAt:existing?.reminderAt===reminderAt?existing.reminderPopupAt:null,
       reminderHold:Number.isFinite(reminderAt)&&fields.has('reminderHold'),
       subtasks,comments,done:repeat==='none'&&existing?.done===true,
       completedOn:sameRepeatType?existing.completedOn||'':'',completions:sameRepeatType?existing.completions||[]:[]

@@ -196,6 +196,7 @@ function loadTask(task) {
       : [],
     reminderAt:Number.isFinite(task.reminderAt)&&Math.abs(task.reminderAt)<=8.64e15?task.reminderAt:null,
     reminderShown:task.reminderShown===true,
+    ...(Number.isFinite(task.reminderPopupAt)&&task.reminderPopupAt===task.reminderAt?{reminderPopupAt:task.reminderPopupAt}:{}),
     ...(task.reminderHold===true?{reminderHold:true}:{}),
     repeatEvery:Number.isInteger(task.repeatEvery)&&task.repeatEvery>=2&&task.repeatEvery<=365?task.repeatEvery:2,
     subtasks:Array.isArray(task.subtasks)?task.subtasks.filter(item=>item&&typeof item.id==='string'&&typeof item.text==='string'&&typeof item.done==='boolean'):[],

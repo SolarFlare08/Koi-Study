@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.6',date:'2026-12-07',title:'Task reminders in Garden',changes:[
+    'Due reminders pop up in Garden with Open task and Dismiss. They appear one at a time and stay available when you return from another tab.'
+  ]},
   {version:'6.4.5',date:'2026-12-07',title:'Reminders for unscheduled tasks',changes:[
     'Save future work in Planner → Reminders without booking Calendar time. It enters the Garden focus queue when the reminder is due.',
     'Review upcoming and due reminders, and enable system alerts in supported browsers.'
