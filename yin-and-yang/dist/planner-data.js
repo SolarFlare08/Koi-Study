@@ -1,8 +1,13 @@
-import {dayKey, taskOccursOn, taskPriority, taskStatus} from './state.js';
+import {dayKey,taskColorAttributes,taskOccursOn,taskPriority,taskStatus,taskType,taskTypes} from './state.js';
 import {openFocusBlock, scheduledTaskTime, shiftDay, timeValue, weekDays} from './calendar.js';
 import {taskReference} from './focus-reference.js';
 import {rubricPoints} from './rubric.js';
 import {handoffLink} from './session-handoff.js';
+
+export function taskTypeBadge(task){
+  const type=taskTypes[taskType(task.type)];
+  return type?`<span class="task-type-badge" ${taskColorAttributes(type.color)}>${type.label}</span>`:'';
+}
 
 const weekdays = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
 const relativeDates={today:0,tomorrow:1,'next week':7};
@@ -78,7 +83,7 @@ export function cleanTaskCopy(task,{title,subtasks,labels,references},newId=()=>
   return {
     id,text:title.trim(),description:task.description||'',projectId:task.projectId||'',sectionId:task.sectionId||'',
     estimate:task.estimate??null,cautiousEstimate:task.cautiousEstimate??null,minimumUsefulMinutes:task.minimumUsefulMinutes??null,
-    energy:task.energy||'',priority:priorityLevel!==4,priorityLevel,calendarColor:task.calendarColor||'',
+    energy:task.energy||'',priority:priorityLevel!==4,priorityLevel,calendarColor:task.calendarColor||'',type:taskType(task.type),
     labels:labels?[...(task.labels||[])]:[],subtasks:checklist,
     ...(reference?{reference}:{}),
     ...(references&&task.journalEntryIds?.length?{journalEntryIds:[...task.journalEntryIds]}:{}),

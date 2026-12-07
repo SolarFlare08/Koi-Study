@@ -4,7 +4,7 @@ export const helpTopics = [
     summary:'See what happens to a running or paused timer when the device wakes.',
     steps:['A running timer follows its saved end time. Return to Garden after sleep to see the remaining time or the next phase. A paused timer keeps the same time left.',
       'A regular countdown records its finish once and prepares the next phase. A running Calendar block catches up to the phase that matches the clock.',
-      'When a session ends while you’re away, a note below the timer in Garden shows its finish time and the current phase. Select the note to open the recorded session or use Dismiss timer update to remove it. Delayed completions appear quietly when you return.'],
+      'When a focus or break timer ends, a popup stays visible across tabs until you dismiss it. If the timer ended while you were away, it shows the finish time when you return. Choose Session details to see the recording. To get a system alert too, enable browser notifications in Timer settings.'],
     related:['timer','block-focus','windows-app']},
   {id:'garden-home',group:'Start here',title:'Find your place in Garden',summary:'See your timer, current task, and what’s next on the calendar.',steps:[
     'The Garden brief below the timer shows Current task, Up next, and Fits before next. Choose Current task to change what you’re working on, or use its Start, Pause, or Resume button.',
@@ -496,6 +496,7 @@ export const helpTopics = [
     steps:['Choose `Add task` in Garden or Planner. You can also use the `Add task` action in `Ctrl+K`.',
       'Enter the name. Add a description, next step, subtasks (one per line), and a comment if useful.',
       'The full task editor uses the same layout in Garden, Planner, and Calendar. Set project, schedule, estimate, deadline, labels, and other properties on the right. On a narrow screen, choose `Jump to schedule` to reach the date field.',
+      'Choose a Task type in the editor, such as Assignment, Exam prep, or Reading. The type gives the task a badge and a default Calendar color. Choose a different Task color to override it. In Planner, select Sort by → Task type to group the list.',
       'Set `Snooze until` to keep the task out of the focus queue until that date. Its schedule and deadline stay visible in Planner. Clear the date to bring it back early.',
       'Expand `Task templates` and choose `Save as template` to reuse a task’s subtasks, labels, and estimate. In a new task, select a saved template and choose `Use template`. Review the draft and save it as a task.',
       'Choose `Save task` in the footer, which stays visible as you scroll. Click the task’s title to edit it again. Closing the editor returns you to the same scroll position in the task list or calendar.',

@@ -108,13 +108,6 @@
           <button id="brief-capacity-review" type="button" class="brief-action" aria-label="Review today’s capacity in Planner">Review</button>
         </div>
         <button id="garden-opening-review" class="brief-action opening-review" type="button" aria-haspopup="dialog" hidden>Review opening</button>
-        <div id="timer-recovery" hidden>
-          <button id="open-recovered-session" type="button" aria-haspopup="dialog" title="View recorded session">
-            <span data-icon="calendar" aria-hidden="true"></span><span id="timer-recovery-message"></span>
-            <span data-icon="right" aria-hidden="true"></span>
-          </button>
-          <button id="dismiss-timer-recovery" type="button" aria-label="Dismiss timer update"><span data-icon="close" aria-hidden="true"></span></button>
-        </div>
       </section>
       <p id="routine-phase" class="routine-phase-caption" aria-live="polite" hidden></p>
       <p id="routine-next-phase" class="routine-phase-caption" hidden></p>
@@ -253,7 +246,7 @@
           </div>
           <details id="planner-display"><summary aria-label="Display options"><span data-icon="sliders"></span></summary><div class="planner-popover">
             <label id="planner-completed-option"><input id="planner-completed" type="checkbox"> Show completed</label>
-            <label id="planner-sort-label">Sort by <select id="planner-sort"><option value="schedule">Schedule</option><option value="priority">Priority</option><option value="name">Name</option></select></label>
+            <label id="planner-sort-label">Sort by <select id="planner-sort"><option value="schedule">Schedule</option><option value="priority">Priority</option><option value="name">Name</option><option value="type">Task type</option></select></label>
             <label id="calendar-project-label" hidden>Project <select id="calendar-project"></select></label>
           </div></details>
           <button data-command-launch class="icon-button" type="button" aria-label="Open command palette" title="Search and actions (Ctrl+K)" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog"><span data-icon="search"></span></button>
@@ -409,6 +402,14 @@
     <div id="task-menu" role="menu" aria-label="Task actions" hidden></div>
     <div id="toast" role="status" aria-live="polite"></div>
     <div id="garden-notice-stack">
+      <section id="timer-finish-notice" aria-labelledby="timer-finish-title" hidden>
+        <div class="garden-reminder-heading"><span data-icon="focus" aria-hidden="true"></span><strong id="timer-finish-title"></strong></div>
+        <p id="timer-finish-message" role="status"></p>
+        <div class="focus-completion-actions">
+          <button id="open-timer-finish-session" type="button" aria-haspopup="dialog">Session details</button>
+          <button id="dismiss-timer-finish-notice" type="button">Dismiss</button>
+        </div>
+      </section>
       <section id="garden-task-reminder" aria-labelledby="garden-task-reminder-heading" hidden>
         <div class="garden-reminder-heading">
           <span data-icon="calendar" aria-hidden="true"></span>

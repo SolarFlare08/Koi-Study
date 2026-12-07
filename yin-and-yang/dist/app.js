@@ -1,4 +1,4 @@
-import {STORAGE_KEY,freshState,loadState,remaining,startPause,startBlockFocus,skipPhase,reset,record,recoverTimer,consumeTimerWarning,dayCapacityModes,todayProgress,duration,formatDuration,formatTypedDuration,parseDuration,dayKey,taskOccursOn,taskStatus,taskCompletionId,recordTaskCompletion,taskEnergyLevels,taskFrequencies,taskCalendarColors,taskCalendarColor,taskColorAttributes,repeatSettings,taskPriority,createsDependencyCycle,unfinishedPrerequisites,breakIdeaMinutes,breakIdeasThatFit,loadSoundtracks,startTaskTiming,resetTaskTiming,taskFinishBreak,overtimeElapsed,finishOvertime} from './state.js';
+import {STORAGE_KEY,freshState,loadState,remaining,startPause,startBlockFocus,skipPhase,reset,record,recoverTimer,consumeTimerWarning,dayCapacityModes,todayProgress,duration,formatDuration,formatTypedDuration,parseDuration,dayKey,taskOccursOn,taskStatus,taskCompletionId,recordTaskCompletion,taskEnergyLevels,taskFrequencies,taskCalendarColors,taskCalendarColor,taskColorAttributes,taskDisplayColor,taskType,taskTypes,repeatSettings,taskPriority,createsDependencyCycle,unfinishedPrerequisites,breakIdeaMinutes,breakIdeasThatFit,loadSoundtracks,startTaskTiming,resetTaskTiming,taskFinishBreak,overtimeElapsed,finishOvertime} from './state.js';
 import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveningCamera,gardenFieldSketch,gardenGrowthMarkup,gardenLandmarkPositions,applySceneryAppearance,mountGardenPreview,applyGardenDesign,constellationLitPoints,mountainRidges,mountainCovers} from './scenery.js';
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
@@ -33,7 +33,7 @@ import {installAutomaticBackup} from './automatic-backup.js';
 import {installFocusCompass,focusCompass,focusWeek} from './focus-compass.js';
 import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,wrapUpMinutes} from './state.js';
 import {calendarBlockDurationChange,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerExtensionConflicts} from './calendar.js';
-import {cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask,taskCompletionDate,taskTitleShorthand} from './planner-data.js';
+import {cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask,taskCompletionDate,taskTitleShorthand,taskTypeBadge} from './planner-data.js';
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
@@ -2507,7 +2507,7 @@ function render(){
     if(activePreset.textContent!==label)activePreset.textContent=label;
   }
   const t=state.timer, overtime=t.status==='overtime';
-  renderTimerRecovery(t);
+  renderTimerFinishNotice();
   const ms=remaining(state),seconds=overtime?Math.floor(overtimeElapsed(t,clock.getTime())/1000):Math.ceil(ms/1000);
   const mins=Math.floor(seconds/60),secs=seconds%60;
   $('#countdown').innerHTML=`${overtime?'+':''}${String(mins).padStart(2,'0')}<span>:</span>${String(secs).padStart(2,'0')}`;
@@ -2644,8 +2644,9 @@ function checkCompletion(){
   if(focused)resumeTaskId=focused.replay?.at(-1)?.taskId??focused.taskId??null;
   if(!wasOvertime&&state.timer.status==='overtime'){
     const text='Focus time is up. Overtime is counting until you finish.';
-    persist();render();toast(text);announce(text);wake();
-    notifyBrowser('Focus overtime',text,state.timer.id+'-overtime');
+    state.timerFinishNotice={id:state.timer.id,title:'Focus time is up',message:'Your planned focus time ended. Open the session to see the time recorded.'};
+    persist();render();wake();
+    notifyBrowser('Focus overtime',text,state.timer.id+'-overtime',true);
     return;
   }
   const wrapping=!completed&&state.timer.status==='running'&&focusWrapUp(state,now);
@@ -2677,26 +2678,20 @@ function checkCompletion(){
   else if(completed.goal)message+=' Review your outcome when you’re ready.';
   if(focused?.completionDay)message+=' Confirm whether the task is finished.';
   const missed=delayed||now-completed.finishedAt>=missedTimerDelay;
-  if(missed||document.hidden)showTimerRecovery(completed,now);
-  persist();render();planner.refreshReporting();
-  if(!missed){
-    toast(message);announce(message);
-    notifyBrowser(completed.mode==='focus'?'Focus finished':'Break finished',message,`${completed.id}-complete`);
-    gardenAudio.cue(completed.mode);
+  const title=completed.mode==='focus'?'Focus timer finished':'Break timer finished';
+  if(missed){
+    const finished=new Date(completed.finishedAt);
+    const time=clockFormat.format(finished);
+    const when=dayKey(finished)===dayKey(new Date(now))?time:`${shortScheduleDate(dayKey(finished))}, ${time}`;
+    message=`Ended at ${when}. ${message}`;
   }
+  state.timerFinishNotice={id:completed.id,title,message};
+  persist();render();planner.refreshReporting();
+  notifyBrowser(title,message,`${completed.id}-complete`,true);
+  if(!missed)gardenAudio.cue(completed.mode);
   if(activePanel==='progress'||activePanel==='focus-task')refreshPanel();
   if(focused&&workspace==='planner'&&!activePanel)planner.render();
   wake();
-}
-function showTimerRecovery(session,now){
-  const finished=new Date(session.finishedAt),today=dayKey(new Date(now));
-  const at=dayKey(finished)===today?clockFormat.format(finished):`${shortScheduleDate(dayKey(finished))}, ${clockFormat.format(finished)}`;
-  const button=$('#open-recovered-session');
-  button.dataset.finishedText=`${session.mode==='break'?'Break':'Focus'} ended at ${at}`;
-  button.dataset.replaySession=session.id;
-  $('#timer-recovery').hidden=false;
-  renderTimerRecovery(state.timer);
-  if(!document.hidden)announce($('#timer-recovery-message').textContent);
 }
 function renderFocusCompletionCheck(){
   const pending=pendingTaskCompletion(state);
@@ -2725,18 +2720,22 @@ function answerFocusCompletion(done,button){
 }
 $('#focus-completion-done').onclick=event=>answerFocusCompletion(true,event.currentTarget);
 $('#focus-completion-open').onclick=event=>answerFocusCompletion(false,event.currentTarget);
-function renderTimerRecovery(timer){
-  if($('#timer-recovery').hidden)return;
-  const next=timer.mode==='break'?'Break':'Focus';
-  const label={running:`${next} running`,paused:`${next} paused`,idle:`${next} ready`,overtime:'Overtime running'};
-  const message=`${$('#open-recovered-session').dataset.finishedText} · ${label[timer.status]}`;
-  const text=$('#timer-recovery-message');
-  if(text.textContent!==message)text.textContent=message;
+function renderTimerFinishNotice(){
+  const notice=state.timerFinishNotice,panel=$('#timer-finish-notice');
+  panel.hidden=!notice;
+  if(!notice)return;
+  const title=$('#timer-finish-title'),message=$('#timer-finish-message');
+  if(title.textContent!==notice.title)title.textContent=notice.title;
+  if(message.textContent!==notice.message)message.textContent=notice.message;
+  $('#open-timer-finish-session').dataset.replaySession=notice.id;
 }
-$('#open-recovered-session').onclick=event=>openPanel('focus-replay',event.currentTarget);
-$('#dismiss-timer-recovery').onclick=()=>{
-  $('#timer-recovery').hidden=true;
-  $('#toggle-timer').focus({preventScroll:true});
+$('#open-timer-finish-session').onclick=event=>openPanel('focus-replay',event.currentTarget);
+$('#dismiss-timer-finish-notice').onclick=()=>{
+  const notice=state.timerFinishNotice;
+  state.timerFinishNotice=null;
+  if(!persist()){state.timerFinishNotice=notice;return;}
+  renderTimerFinishNotice();
+  (workspace==='focus'?timerButton:workspaceButton(workspace))?.focus({preventScroll:true});
 };
 const notificationsSupported=()=>!adminSandbox&&globalThis.isSecureContext&&typeof Notification!=='undefined';
 function notificationStatus(){
@@ -2744,9 +2743,9 @@ function notificationStatus(){
   if(Notification.permission==='denied')return 'Allow notifications in this site’s browser settings to enable them.';
   return state.notifications&&Notification.permission==='granted'?'Browser notifications are on.':'In-app warnings are active. Enable browser notifications for background alerts.';
 }
-function notifyBrowser(title,body,tag){
+function notifyBrowser(title,body,tag,requireInteraction=false){
   if(!state.notifications||!notificationsSupported()||Notification.permission!=='granted')return;
-  try{new Notification(`Yin and Yang · ${title}`,{body,tag,silent:true});}
+  try{new Notification(`Yin and Yang · ${title}`,{body,tag,silent:true,requireInteraction});}
   catch{ /* Some browsers only support notifications from an installed app. */ }
 }
 async function toggleNotifications(){
@@ -4005,13 +4004,14 @@ function taskCard(task,status,date,currentId,prerequisites){
   }
   const selected=status==='todo'&&currentId===task.id;
   const name=escape(task.text);
-  return `<li class="task-card${selected?' task-selected':''}" data-task="${escape(task.id)}" data-important="${taskPriority(task)===1}" ${taskColorAttributes(task.calendarColor)} draggable="true">
+  return `<li class="task-card${selected?' task-selected':''}" data-task="${escape(task.id)}" data-important="${taskPriority(task)===1}" ${taskColorAttributes(taskDisplayColor(task))} draggable="true">
     <div class="task-card-title">
       ${status==='upcoming'?'':`<input type="checkbox" class="task-check" aria-label="${status==='done'?'Reopen':'Complete'} ${name}" ${status==='done'?'checked':''}>`}
       <button type="button" class="task-open" aria-label="Edit ${name}" aria-haspopup="dialog">${name}</button>
       <button type="button" class="task-more" aria-label="Actions for ${name}" aria-haspopup="menu" aria-expanded="false">⋯</button>
     </div>
     ${taskPriority(task)===1?'<span class="task-importance-badge">★ Important</span>':taskPriority(task)<4?'<span class="task-priority">Priority</span>':''}
+    ${taskTypeBadge(task)}
     ${task.description?`<p class="task-description">${escape(task.description)}</p>`:''}
     ${details.length?`<p class="task-meta">${escape(details.join(' · '))}</p>`:''}
     ${prerequisites.length?`<p class="task-waiting">Waiting on ${escape(prerequisites.map(item=>item.text).join(', '))}</p>`:''}
@@ -5204,9 +5204,13 @@ function taskEditor(){
           ${task?gardenTaskReadiness(task,project?.archived):taskCaptureMatchRegion()}
           <div class="task-calendar-options">
             <label class="task-important"><input type="checkbox" id="task-important" name="important" ${taskPriority(values)===1?'checked':''}> Important</label>
+            <label class="task-calendar-color" for="task-type">Task type
+              <select id="task-type" name="taskType"><option value="">No type</option>${Object.entries(taskTypes).map(([key,type])=>
+                `<option value="${key}" ${values.type===key?'selected':''}>${type.label}</option>`).join('')}</select>
+            </label>
             <label class="task-calendar-color" for="task-calendar-color">Task color
-              <span class="task-color-swatch" ${taskColorAttributes(values.calendarColor)} aria-hidden="true"></span>
-              <select id="task-calendar-color" name="calendarColor"><option value="">Default</option>${Object.entries(taskCalendarColors).map(([key,label])=>
+              <span class="task-color-swatch" ${taskColorAttributes(taskDisplayColor(values))} aria-hidden="true"></span>
+              <select id="task-calendar-color" name="calendarColor"><option value="">Automatic</option>${Object.entries(taskCalendarColors).map(([key,label])=>
                 `<option value="${key}" ${values.calendarColor===key?'selected':''}>${label}</option>`).join('')}<option value="custom" ${customCalendarColor(values.calendarColor)?'selected':''}>Custom</option></select>
             </label></div>
           ${customColorFields(values.calendarColor,!customCalendarColor(values.calendarColor))}
@@ -5335,7 +5339,7 @@ function taskColorPicker(task){
   const color=taskCalendarColor(task.calendarColor);
   return `<fieldset class="task-color-picker" data-color-task="${escape(task.id)}">
     <legend>Task color</legend><div class="task-color-choices">
-      ${Object.entries({'':'Default',...taskCalendarColors}).map(([value,label])=>`<button type="button" data-task-color-choice="${value}" data-task-color="${value}" aria-pressed="${color===value}">
+      ${Object.entries({'':'Automatic',...taskCalendarColors}).map(([value,label])=>`<button type="button" data-task-color-choice="${value}" ${taskColorAttributes(value||taskDisplayColor({...task,calendarColor:''}))} aria-pressed="${color===value}">
         <span class="task-color-swatch" aria-hidden="true"></span>${label}
       </button>`).join('')}
     </div>${customColorFields(color)}
@@ -5568,7 +5572,7 @@ function focusPlanCalendar(date,tasks,blocks,events){
   const dayItems=allDayEvents(events,date).map(event=>eventItem(event,'All day'));
   if(showTasks){
     for(const task of calendarAllDayTasks(tasks,date,true)){
-      dayItems.push(calendarItem(task.text,'All day',`data-edit-focus-plan-task="${escape(task.id)}"`,taskColorAttributes(task.calendarColor),taskStatus(task,date)==='done'));
+      dayItems.push(calendarItem(task.text,'All day',`data-edit-focus-plan-task="${escape(task.id)}"`,taskColorAttributes(taskDisplayColor(task)),taskStatus(task,date)==='done'));
     }
     const ritualsToday=renderDailyRituals(today,scheduledRituals(state.ritualSchedules,date,'allDay'),false);
     if(ritualsToday)dayItems.push(ritualsToday);
@@ -5579,7 +5583,7 @@ function focusPlanCalendar(date,tasks,blocks,events){
       const label=calendarBlockTimeLabel(block);
       const item=ritual?renderDailyRituals(today,[ritual],false):event?eventItem(event,label):
         calendarItem(task.text,label,`data-focus-plan-block data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${escape(occurrence)}" data-task-day="${escape(block.taskDay)}"`,
-          taskColorAttributes(task.calendarColor),!openFocusBlock(block));
+          taskColorAttributes(taskDisplayColor(task)),!openFocusBlock(block));
       return `<li><time datetime="${timeValue(block.start)}">${timeLabel(block.start)}</time>${item}</li>`;
     }).join('')}</ol>`:'<p class="workspace-empty">No timed blocks today.</p>'}`;
 }
@@ -6379,7 +6383,8 @@ function taskEditValues(task,tasks){
     Section:project?.sections?.find(item=>item.id===task.sectionId)?.name||task.sectionId||'',
     Date:task.date||'', Time:task.time||'', Repeat:task.repeat==='interval'?`Every ${task.repeatEvery} days`:taskFrequencies[task.repeat||'none'],
     'Likely estimate':task.estimate??'', 'Cautious estimate':task.cautiousEstimate??'', 'Minimum useful time':task.minimumUsefulMinutes??'', Energy:task.energy||'',
-    Deadline:task.deadline||'', Snooze:task.snoozedUntil||'', Priority:`P${taskPriority(task)}`, Color:task.calendarColor||'',
+    Deadline:task.deadline||'', Snooze:task.snoozedUntil||'', Priority:`P${taskPriority(task)}`,
+    'Task type':taskTypes[taskType(task.type)]?.label||'', Color:task.calendarColor||'',
     Labels:(task.labels||[]).join(', '), Reminder:task.reminderAt?new Date(task.reminderAt).toLocaleString():'',
     Prerequisites:(task.prerequisiteIds||[]).map(id=>tasks.find(item=>item.id===id)?.text||id).join(', '),
     'Waiting for':[waiting?.subject,waiting?.followUp,waiting?.decisionOn,waiting?.fallback].filter(Boolean).join('\n'),
@@ -6783,7 +6788,7 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const shade=`--focus-fill-minutes:${fill};--focus-fill:${100*fill/length}%;`;
   const hover=[name,time,slot?.pinned?'Pinned':'',overlap?'Overlap':'',...(links||[])].filter(Boolean).join(' · ');
   const hoverText=[hover,focusText,progress.finishedEarly||progress.overrunMs?progressLabel:''].filter(Boolean).join(' · ');
-  return `<button type="button" draggable="${!pinned}" class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(task.calendarColor,placement+shade)}${density} ${pinned?'data-study-pinned':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-block-hover="${escape(hover)}" data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText)].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
+  return `<button type="button" draggable="${!pinned}" class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(taskDisplayColor(task),placement+shade)}${density} ${pinned?'data-study-pinned':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-block-hover="${escape(hover)}" data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText)].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
     <i class="calendar-focus-fill" aria-hidden="true"></i><strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span><span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
 }
 
@@ -7036,7 +7041,7 @@ function renderPlannerDays(now=new Date()){
     const header=`${heading}${dailyTotals}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create?subscriptionRenewalsMarkup(date):''}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
       ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>{
         const links=taskLinks?.get(task.id);
-        return `<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,...(links||[])].join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</button>`;
+        return `<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(taskDisplayColor(task))} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,...(links||[])].join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</button>`;
       }).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
     const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>calendarBlockIsVisible(block,showCompleted,item=>progressForBlock(item).focusMs));
     const plannedLayout=actual?[]:layoutBlocks([...planned,...timedCalendarRituals(date)]);
@@ -9603,9 +9608,11 @@ function calendarColorPicker(label,selected,inherited){
 function updateTaskColorFields(form){
   const custom=form.elements.calendarColor.value==='custom';
   form.querySelector('.custom-color-fields').hidden=!custom;
-  const swatch=form.querySelector('.task-color-swatch'),hex=customCalendarColor(form.elements.customColor.value);
-  swatch.dataset.taskColor=custom?hex:taskCalendarColor(form.elements.calendarColor.value);
-  if(custom&&hex)swatch.style.setProperty('--task-color',hex);
+  const swatch=form.querySelector('.task-color-swatch');
+  const calendarColor=custom?customCalendarColor(form.elements.customColor.value):taskCalendarColor(form.elements.calendarColor.value);
+  const color=taskDisplayColor({calendarColor,type:form.elements.taskType.value});
+  swatch.dataset.taskColor=color;
+  if(customCalendarColor(color))swatch.style.setProperty('--task-color',color);
   else swatch.style.removeProperty('--task-color');
 }
 function calendarColorPreview(title,detail,color){
@@ -10963,7 +10970,7 @@ root.addEventListener('change',event=>{
     else $('#task-priority').value=['2','3'].includes(event.target.dataset.previous)?event.target.dataset.previous:'4';
   }
   if(event.target.id==='task-priority')$('#task-important').checked=event.target.value==='1';
-  if(event.target.id==='task-calendar-color')updateTaskColorFields(event.target.form);
+  if(['task-calendar-color','task-type'].includes(event.target.id))updateTaskColorFields(event.target.form);
   if(event.target.id==='tradeoff-task'){
     tradeoffTaskId='';tradeoffPreview=[];
     $('.tradeoff-options')?.remove();
@@ -11462,6 +11469,7 @@ root.addEventListener('submit',e=>{
       energy:Object.hasOwn(taskEnergyLevels,fields.get('energy'))?fields.get('energy'):'',repeat,
       repeatEvery:Number(fields.get('repeatEvery'))||2,
       priority:priorityLevel!==4, priorityLevel,calendarColor:taskCalendarColor(fields.get('calendarColor')==='custom'?fields.get('customColor'):fields.get('calendarColor')),
+      type:taskType(fields.get('taskType')),
       projectId:fields.get('projectId'), sectionId:fields.get('sectionId'), deadline:fields.get('deadline'),
       labels:taskLabels(fields.get('labels')),
       reminderAt:Number.isFinite(reminderAt)?reminderAt:null, reminderShown:existing?.reminderAt===reminderAt&&existing?.reminderShown===true,

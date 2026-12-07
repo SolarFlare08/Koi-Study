@@ -127,6 +127,17 @@ export function recordTaskCompletion(state, task, checked, occurrence = new Date
 }
 
 export const taskCalendarColors={jade:'Jade',lake:'Lake blue',plum:'Plum',rose:'Rose',amber:'Amber',clay:'Terracotta'};
+export const taskTypes={
+  admin:{label:'Admin',color:'clay'},
+  assignment:{label:'Assignment',color:'lake'},
+  exam:{label:'Exam prep',color:'rose'},
+  personal:{label:'Personal',color:'amber'},
+  project:{label:'Project work',color:'plum'},
+  reading:{label:'Reading',color:'#548e8d'},
+  study:{label:'Study',color:'jade'}
+};
+export const taskType=value=>Object.hasOwn(taskTypes,value)?value:'';
+export const taskDisplayColor=task=>task.calendarColor||taskTypes[taskType(task.type)]?.color||'';
 export const taskCalendarColor=value=>Object.hasOwn(taskCalendarColors,value)?value:customCalendarColor(value);
 export function taskColorAttributes(value,style=''){
   const color=taskCalendarColor(value);
@@ -183,6 +194,7 @@ function loadTask(task) {
     repeat,
     priority:task.priority === true,
     calendarColor:taskCalendarColor(task.calendarColor),
+    type:taskType(task.type),
     priorityLevel:[1,2,3,4].includes(task.priorityLevel)?task.priorityLevel:undefined,
     projectId:typeof task.projectId==='string'?task.projectId:'',
     sectionId:typeof task.sectionId==='string'?task.sectionId:'',
@@ -264,7 +276,7 @@ export function freshState() {
     replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], captureArchive:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
     taskBundles:[],activeBundle:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
-    timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
+    timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
 }
 export function routinePhases(value) {
   if(!Array.isArray(value)||value.length<2||value.length>12)return null;
@@ -323,6 +335,10 @@ export function loadState(storage) {
   try {
     const raw = JSON.parse(storage.getItem(STORAGE_KEY));
     if (!raw || typeof raw !== 'object') return base;
+    const notice=raw.timerFinishNotice;
+    if(typeof notice?.id==='string'&&typeof notice.title==='string'&&typeof notice.message==='string'){
+      base.timerFinishNotice={id:notice.id,title:notice.title.slice(0,80),message:notice.message.slice(0,300)};
+    }
     base.appearance=loadAppearance(raw.appearance);
     base.gardenLooks=loadGardenLooks(raw.gardenLooks);
     base.gardenDesign=loadGardenDesign(raw.gardenDesign);

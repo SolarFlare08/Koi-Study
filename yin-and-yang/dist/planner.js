@@ -2,13 +2,13 @@ import {calendarProgressLabel,calendarAllDayTasks,calendarBlockIsVisible,calenda
 import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
 import {summarizeWeek,weeklyPlannedTime,weeklyProjectProgress,weeklyStudySummary,weeklyVisualTimeline} from './weekly-planning.js';
-import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
+import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskDisplayColor,taskType,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
 import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
 import {handoffLink,nextFocusSubtask} from './session-handoff.js';
 import {captureTaskChange,groupScheduleUndos,undoEventTime,withUndoDetails} from './task-undo.js';
 import {preserveTaskCheckFocus} from './task-list-focus.js';
-import {importTodoistProject,matchesPlannerQuery,nextTaskDate,overdueTaskDate as overdueDate,quickTask} from './planner-data.js';
+import {importTodoistProject,matchesPlannerQuery,nextTaskDate,overdueTaskDate as overdueDate,quickTask,taskTypeBadge} from './planner-data.js';
 import {activityLabels,estimateAccuracy,estimateCsv,estimateReportDays,estimateSummary,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics,suggestTaskEstimate} from './planner-report.js';
 import {calendarTaskLinks,milestoneProgress,projectDecision,projectMilestone} from './project-planning.js';
 import {milestoneDependencies,projectMilestoneMap} from './milestone-dependencies.js';
@@ -158,10 +158,29 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
 
   function sortTasks(tasks) {
     return [...tasks].sort((a,b)=>{
+      if (sort.value==='type'){
+        const first=taskType(a.type),second=taskType(b.type);
+        return Number(!first)-Number(!second)||first.localeCompare(second)||a.text.localeCompare(b.text);
+      }
       if (sort.value==='name') return a.text.localeCompare(b.text);
       if (sort.value==='priority') return taskPriority(a)-taskPriority(b)||a.text.localeCompare(b.text);
       return (a.time||'99:99').localeCompare(b.time||'99:99')||taskPriority(a)-taskPriority(b)||a.text.localeCompare(b.text);
     });
+  }
+
+  function taskCards(tasks,dateForTask){
+    const ordered=sortTasks(tasks);
+    const renderCard=task=>card(task,dateForTask(task));
+    if(sort.value!=='type')return ordered.map(renderCard).join('');
+    const groups=new Map();
+    for(const task of ordered){
+      const type=taskType(task.type);
+      if(!groups.has(type))groups.set(type,[]);
+      groups.get(type).push(task);
+    }
+    return [...groups].map(([type,group])=>`<section class="planner-type-group">
+      <h4>${taskTypeBadge({type})||'No type'} <small>${group.length}</small></h4>
+      ${group.map(renderCard).join('')}</section>`).join('');
   }
 
   function card(task, occurrence) {
@@ -174,12 +193,13 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const waiting=!complete&&task.prerequisiteIds?.length
       ?unfinishedPrerequisites(task,new Map(state().tasks.map(item=>[item.id,item])))
       :[];
-    return `<article class="planner-task${complete?' planner-task-done':''}" data-task="${escape(task.id)}" ${taskColorAttributes(task.calendarColor)} data-occurrence="${escape(current)}" data-priority="${priority}" draggable="true">
+    return `<article class="planner-task${complete?' planner-task-done':''}" data-task="${escape(task.id)}" ${taskColorAttributes(taskDisplayColor(task))} data-occurrence="${escape(current)}" data-priority="${priority}" draggable="true">
       <button type="button" class="planner-check" data-complete-task aria-pressed="${complete}" aria-label="${complete?'Reopen':'Complete'} ${title}">${complete?'✓':''}</button>
       <div class="planner-task-copy">
         <button type="button" class="planner-task-title" data-edit-task>${title}</button>
         ${task.description?`<p>${escape(task.description)}</p>`:''}
         <div class="planner-task-meta">
+          ${taskTypeBadge(task)}
           ${dateLabel?`<span class="planner-task-date${dateLabel<dayKey()&&!complete?' is-overdue':''}">${icon('today')} ${dateLabel===dayKey()?'Today':dateLabel===dayKey(shiftDay(new Date(),1))?'Tomorrow':plainDate(dateLabel)}${time&&dateLabel>=dayKey()&&(recurring||task.date===dateLabel)?` ${scheduledTime(time)}`:''}${recurring?' ↻':''}</span>`:''}
           ${view==='inbox'?'':`<span class="planner-task-project">${project?icon('project'):icon('inbox')} ${escape(project?.name||'Inbox')}</span>`}
           ${priority===1?'<span class="task-importance-badge">★ Important</span>':priority<4?`<span class="planner-priority">P${priority}</span>`:''}
@@ -229,7 +249,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       const progress=calendarProgressLabel(actual);
       const links=taskLinks?.get(block.task.id);
       const label=`${escape(block.task.text)}${taskPriority(block.task)===1?', important':''}, ${time}${links?.size?', linked work':''}`;
-      return `<button type="button" class="planner-event${done?' calendar-done':''}" data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-block-label="${label}" ${finishedEarly?'data-finished-early':''} ${overrunMs?'data-focus-overrun':''} data-priority="${taskPriority(block.task)}" ${taskColorAttributes(block.task.calendarColor)} data-important="${taskPriority(block.task)===1}" aria-label="${[label,progress].filter(Boolean).join(', ')}" ${links?.size?`title="${escape([...links].join(' · '))}"`:''}><time>${time}</time><span>${links?.size?'<i class="calendar-linked-indicator" aria-hidden="true">↳</i>':''}${escape(block.task.text)}</span><small class="calendar-block-state" ${progress?'':'hidden'}>${progress}</small></button>`;
+      return `<button type="button" class="planner-event${done?' calendar-done':''}" data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-block-label="${label}" ${finishedEarly?'data-finished-early':''} ${overrunMs?'data-focus-overrun':''} data-priority="${taskPriority(block.task)}" ${taskColorAttributes(taskDisplayColor(block.task))} data-important="${taskPriority(block.task)===1}" aria-label="${[label,progress].filter(Boolean).join(', ')}" ${links?.size?`title="${escape([...links].join(' · '))}"`:''}><time>${time}</time><span>${links?.size?'<i class="calendar-linked-indicator" aria-hidden="true">↳</i>':''}${escape(block.task.text)}</span><small class="calendar-block-state" ${progress?'':'hidden'}>${progress}</small></button>`;
     };
     const now=new Date(), minute=now.getHours()*60+now.getMinutes();
     const past=splitPast?blocks.filter(block=>block.end<=minute):[];
@@ -244,25 +264,25 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   }
 
   function inboxMarkup(tasks) {
-    const visible=sortTasks(tasks.filter(task=>completed.checked||taskStatus(task)!=='done'));
-    return `<section class="planner-flat-inbox">${visible.map(task=>card(task,nextTaskDate(task,new Date(),completed.checked))).join('')||'<p class="planner-empty workspace-empty">Your Inbox is clear. Use Add task to capture something new.</p>'}${quickForm('general',{})}</section>`;
+    const visible=tasks.filter(task=>completed.checked||taskStatus(task)!=='done');
+    return `<section class="planner-flat-inbox">${taskCards(visible,task=>nextTaskDate(task,new Date(),completed.checked))||'<p class="planner-empty workspace-empty">Your Inbox is clear. Use Add task to capture something new.</p>'}${quickForm('general',{})}</section>`;
   }
 
   function todayMarkup(tasks) {
     const now=new Date(), today=dayKey(now);
     const visible=tasks.filter(task=>completed.checked||taskStatus(task,now)!=='done');
-    const overdue=sortTasks(visible.filter(task=>overdueDate(task,now)));
-    const due=sortTasks(visible.filter(task=>!overdueDate(task,now)&&(task.repeat==='none'||nextTaskDate(task,now,completed.checked)===today)));
-    const list=due.map(task=>card(task,today)).join('');
+    const overdue=visible.filter(task=>overdueDate(task,now));
+    const due=visible.filter(task=>!overdueDate(task,now)&&(task.repeat==='none'||nextTaskDate(task,now,completed.checked)===today));
+    const list=taskCards(due,()=>today);
     const schedule=timeStack(tasks,today,true);
     const dateTitle=`${shortDay(now)} · Today · ${now.toLocaleDateString([],{weekday:'long'})}`;
-    return `${overdue.length?listGroup('overdue','Overdue',overdue.map(task=>card(task,overdueDate(task,now))).join(''),{count:overdue.length,action:'<button class="planner-group-action" type="button" data-manage="reschedule">Reschedule</button>'}):''}
+    return `${overdue.length?listGroup('overdue','Overdue',taskCards(overdue,task=>overdueDate(task,now)),{count:overdue.length,action:'<button class="planner-group-action" type="button" data-manage="reschedule">Reschedule</button>'}):''}
       ${listGroup('today',dateTitle,dailyRituals(today)+schedule+list+quickForm(today,{date:today}))}`;
   }
 
   function column({key,title,tasks,day='',sectionId='',overdue=false,allowAdd=true,scheduleTasks=tasks}) {
     const dateForTask=task=>day||nextTaskDate(task,new Date(),true);
-    const cards=sortTasks(tasks).map(task=>card(task,dateForTask(task))).join('');
+    const cards=taskCards(tasks,dateForTask);
     return `<section class="planner-column" data-board-key="${escape(key)}" ${day?`data-board-day="${day}"`:view==='project'?`data-board-section="${escape(sectionId)}"`:''}>
       <header><h3>${escape(title)} <small>${tasks.length}</small></h3>${overdue?'<button type="button" data-manage="reschedule">Reschedule</button>':''}${sectionId?`<button type="button" data-manage="section" data-value="${escape(sectionId)}" aria-label="Edit ${escape(title)} section">⋯</button>`:''}</header>
       <div class="planner-column-body">${day?dailyRituals(day):''}${timeStack(scheduleTasks,day)}${cards}${allowAdd?quickForm(key,{date:day,sectionId}):''}${!cards&&!allowAdd?'<p class="planner-empty">No tasks here.</p>':''}</div>
@@ -444,7 +464,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         ${view==='calendar'?renewalMarkup(day):''}
         ${allDay.map(task=>{
           const links=taskLinks?.get(task.id);
-          return `<button type="button" class="planner-month-task${taskStatus(task,day)==='done'?' all-day-done':''}" data-month-task ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,...(links||[])].join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</button>`;
+          return `<button type="button" class="planner-month-task${taskStatus(task,day)==='done'?' all-day-done':''}" data-month-task ${taskColorAttributes(taskDisplayColor(task))} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,...(links||[])].join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</button>`;
         }).join('')}
         ${allDayEvents(events,day).map(event=>`<button type="button" class="planner-month-event" ${eventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}
         ${calendarBlocks([],day,events).map(block=>`<button type="button" class="planner-month-event" ${eventAppearance(block.event)} data-calendar-event="${escape(block.event.id)}" data-event-day="${eventOccurrenceDay(block.event)}" title="${escape(block.event.title)} · ${calendarBlockTimeLabel(block)}">${timeLabel(block.start)} · ${escape(block.event.title)}</button>`).join('')}

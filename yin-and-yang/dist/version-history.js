@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.4.8',date:'2026-12-07',title:'Task types and timer finish popups',changes:[
+    'Choose a color-coded task type and group Planner lists by type. Calendar uses the type color automatically unless you choose a task color.',
+    'Focus and break finish alerts stay on screen until dismissed, with a shortcut to the recorded session.'
+  ]},
   {version:'6.4.7',date:'2026-12-07',title:'Keep Reading updates open while editing',changes:[
     'Keep book details and annotation logs open through outside clicks and background saves so your typing stays in place.'
   ]},

@@ -965,6 +965,21 @@ button.project-context-item:hover { color: var(--planner-accent); }
 
 .task-calendar-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 5px 0 12px; }
 .task-calendar-options label { font-size: 12px; color: var(--surface-ink); }
+.task-type-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: start;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--surface-ink);
+  background: color-mix(in srgb,var(--task-color) 22%,var(--surface-paper));
+}
+.task-type-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--task-color); }
+.planner-type-group > h4 { display: flex; align-items: center; gap: 7px; margin: 14px 0 5px; color: var(--planner-muted); font-size: 12px; }
+.planner-type-group > h4 small { font-variant-numeric: tabular-nums; }
 .task-important, .task-calendar-color { display: inline-flex; align-items: center; gap: 6px; }
 .task-important { padding: 6px 8px; border: 1px solid var(--surface-line); border-radius: 7px; cursor: pointer; }
 .task-important:has(:checked) { border-color: var(--surface-accent); background: var(--surface-raised); }
