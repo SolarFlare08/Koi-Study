@@ -52,7 +52,7 @@ const blankId=()=>crypto.randomUUID();
 const milestoneTime=minutes=>minutes<60?`${minutes} min`:`${Math.floor(minutes/60)} h${minutes%60?` ${minutes%60} min`:''}`;
 const milestoneMapLabels={complete:'Complete',ready:'Ready',blocked:'Blocked',snoozed:'Snoozed',scheduled:'Scheduled later',unlinked:'No tasks linked'};
 
-export function installPlanner({root,storage,getState,commit,setDayCapacity,reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,renewalMarkup,renewingSoon,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,isActualCalendar,isPlannerVisible,bundleStatus,startBundle,stopBundle,editBundle}) {
+export function installPlanner({root,storage,getState,commit,setDayCapacity,reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,renewalMarkup,renewingSoon,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,calendarActivityMode,isPlannerVisible,bundleStatus,startBundle,stopBundle,editBundle}) {
   const $=selector=>root.querySelector(selector);
   const sidebar=$('#planner-sidebar'), content=$('#planner-content'), dialog=$('#planner-dialog');
   const sidebarToggle=$('#planner-toggle-sidebar'), smallScreen=matchMedia('(max-width: 680px)');
@@ -932,7 +932,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const filter=view==='filter'?state().plannerFilters.find(item=>item.id===selection):null;
     if (view==='project'&&!project||view==='filter'&&!filter) { view='upcoming'; selection=''; selectLayout(defaultLayout(),false); }
     const standalone=view==='calendar';
-    const actual=standalone&&isActualCalendar();
+    const layer=standalone?calendarActivityMode():'planned';
+    const actual=layer==='actual',overlay=layer==='overlay';
     sidebar.hidden=standalone;
     $('#calendar-sidebar').hidden=!standalone;
     $('#calendar-toggle-sidebar').hidden=!standalone;
@@ -940,7 +941,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const sectionView=['filters','reporting','search','review','workload','health','bundles','waiting'].includes(view);
     const calendar=timeLayout()&&!sectionView;
     root.dataset.plannerView=view;
-    $('#calendar-timeline-legend').hidden=!standalone||!calendar||actual;
+    $('#calendar-timeline-legend').hidden=!standalone||!calendar||layer!=='planned';
+    $('#calendar-overlay-key').hidden=!overlay;
     root.dataset.plannerLayout=layout;
     $('#planner-heading').textContent=standalone?'Calendar':project?.name||filter?.name||(view==='label'?`%${selection}`:views[view]);
     const detail=$('#planner-heading-detail');
@@ -987,7 +989,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     $('#planner-appearance').hidden=standalone;
     root.querySelectorAll('[data-calendar-layout]').forEach(button=>{
       button.setAttribute('aria-pressed',String(button.dataset.calendarLayout===layout));
-      button.disabled=actual&&button.dataset.calendarLayout==='month';
+      button.disabled=layer!=='planned'&&button.dataset.calendarLayout==='month';
     });
     $('#planner-sort-label').hidden=standalone;
     $('#calendar-project-label').hidden=!standalone;
@@ -1002,7 +1004,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     $('#calendar-toolbar').hidden=!standalone&&!calendar;
     $('#calendar-activity-mode').hidden=!standalone;
     $('#calendar-next-work').hidden=!standalone||actual;
-    $('#actual-calendar-message').hidden=!actual;
+    $('#actual-calendar-message').hidden=layer==='planned';
     $('#planner-display').hidden=actual||sectionView&&view!=='search';
     $('#planner-completed-option').hidden=standalone;
     $('#calendar-queue-toggle').hidden=!calendar||actual;
@@ -1035,7 +1037,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         parkedPlanner={view,selection,query,date:timeLayout()?calendarDate():date,layout,quick,left:content.scrollLeft,top:content.scrollTop};
       }
       view='calendar'; selection=''; query=''; quick=null; date=anchorDate;
-      selectLayout((timeFocus||isActualCalendar())&&calendarLayout==='month'?'day':calendarLayout,false);
+      selectLayout((timeFocus||calendarActivityMode()!=='planned')&&calendarLayout==='month'?'day':calendarLayout,false);
     } else if (parkedPlanner) {
       ({view,selection,query,date,quick}=parkedPlanner);
       selectLayout(parkedPlanner.layout,false);
@@ -1818,7 +1820,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   document.addEventListener('keydown',event=>{
     if (root.hidden||root.inert||dialog.open||hasPanel()||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.target.closest('input,textarea,select,[contenteditable]')) return;
     if (event.key.toLowerCase()==='q') {
-      if(view==='calendar'&&isActualCalendar())return;
+      if(view==='calendar'&&calendarActivityMode()==='actual')return;
       event.preventDefault();
       if(view==='bundles'){editBundle();return;}
       if (view==='calendar') $('#planner-heading-actions [data-calendar-new]').click(); else add();

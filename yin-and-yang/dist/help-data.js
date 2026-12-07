@@ -735,6 +735,14 @@ export const helpTopics = [
     action:'focus-replay', actionLabel:'Open Actual calendar', related:['calendar','block-focus','resume','reporting']
   },
   {
+    id:'calendar-overlay', group:'Calendar & planning', title:'Overlay planned and actual time',
+    summary:'See what you booked and what the timer recorded on the same timeline.',
+    steps:['Open Calendar and select `Overlay` beside Planned and Actual time. Use Day, 3 days, or Week.',
+      'Planned blocks have a dashed edge behind the recording. Green shows focus, blue shows breaks, and amber shows overtime. Each block opens its own details, and each day shows its recorded totals.',
+      'Switch between the views to compare the same dates and hour. From Month, Overlay opens a timed Day view.'],
+    action:'calendar', actionLabel:'Open Calendar', related:['calendar','focus-replay','block-focus']
+  },
+  {
     id:'schedule-preview', group:'Calendar & planning', title:'Check free time and scheduling overlaps',
     summary:'See what a timed task would overlap and how much open time would remain.',
     steps:['Enter a time and estimate in the task editor or choose a task from Calendar’s `Task shelf` to set a block duration.',

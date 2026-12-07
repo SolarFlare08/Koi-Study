@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.4',date:'2026-12-07',title:'Overlay planned and actual time',changes:[
+    'Compare bookings with recorded focus, breaks, and overtime on the same timeline. Both layers remain clickable, and switching views keeps your place.'
+  ]},
   {version:'6.4.3',date:'2026-12-07',title:'Pair tasks and start partway through a booking',changes:[
     'Pair a second Calendar task with the current Garden timer. Both bookings get credit for the shared stretch, and Actual time displays it once.',
     'When you start partway through a Calendar booking, choose the time left or its full booked duration. Past bookings can start a new timer now.'

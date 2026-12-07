@@ -281,12 +281,21 @@
             <div id="calendar-activity-mode" role="group" aria-label="Schedule source" hidden>
               <button type="button" data-calendar-activity="planned" aria-pressed="true">Planned</button>
               <button type="button" data-calendar-activity="actual" aria-pressed="false">Actual time</button>
+              <button type="button" data-calendar-activity="overlay" aria-pressed="false">Overlay</button>
             </div>
             <button id="calendar-queue-toggle" type="button" aria-expanded="false" aria-controls="calendar-queue"><span data-icon="list"></span> Task shelf <small id="calendar-queue-count"></small></button>
             <input id="calendar-jump-date" type="date" aria-label="Jump to calendar date">
           </div>
         </div>
-        <p id="actual-calendar-message" aria-live="polite" hidden></p>
+        <div id="calendar-activity-summary">
+          <div id="calendar-overlay-key" aria-label="Overlay legend" hidden>
+            <span data-kind="plan">Planned</span>
+            <span data-kind="focus">Focus</span>
+            <span data-kind="rest">Break</span>
+            <span data-kind="overtime">Overtime</span>
+          </div>
+          <p id="actual-calendar-message" aria-live="polite" hidden></p>
+        </div>
         <div id="planner-board-tools">
           <input id="planner-jump-date" type="date" aria-label="Jump to date">
           <span id="planner-month"></span>

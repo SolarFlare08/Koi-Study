@@ -1558,6 +1558,67 @@ button.project-context-item:hover { color: var(--planner-accent); }
   background: linear-gradient(to bottom,color-mix(in srgb,var(--planner-accent) 28%,transparent) 50%,transparent 50%);
 }
 #mini-calendar .calendar-block[data-agenda-density="marker"] > .calendar-focus-fill { display: block; }
+#calendar-panel {
+  --overlay-focus: #3c957b;
+  --overlay-rest: #7097ca;
+  --overlay-overtime: #bf8956;
+}
+#calendar-activity-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+#calendar-overlay-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 8px;
+  border: 1px solid var(--planner-line);
+  border-radius: 7px;
+  color: var(--planner-ink);
+  font-size: 11px;
+}
+#calendar-overlay-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+#calendar-overlay-key span::before { content: ""; width: 9px; height: 8px; border-radius: 2px; background: var(--overlay-swatch); }
+#calendar-overlay-key [data-kind="plan"]::before { border: 1px dashed var(--planner-muted); }
+#calendar-overlay-key [data-kind="focus"] { --overlay-swatch: var(--overlay-focus); }
+#calendar-overlay-key [data-kind="rest"] { --overlay-swatch: var(--overlay-rest); }
+#calendar-overlay-key [data-kind="overtime"] { --overlay-swatch: var(--overlay-overtime); }
+#app #calendar-activity-summary:has(#calendar-overlay-key:not([hidden])) #actual-calendar-message { margin: 4px 0; }
+#calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day {
+  --overlay-room: calc(100% - var(--calendar-create-width,0px));
+  --overlay-recording-width: min(clamp(42px,43%,300px),54%);
+  --overlay-planned-width: var(--overlay-room);
+}
+#calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day:has(> .replay-block) {
+  --overlay-planned-width: calc(var(--overlay-room) - var(--overlay-recording-width) + 10px);
+}
+#app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .calendar-block:not(.replay-block) {
+  left: calc(var(--lane) * var(--overlay-planned-width) / var(--lanes) + 1px);
+  width: calc(var(--overlay-planned-width) / var(--lanes) - 2px);
+  background: color-mix(in srgb,var(--task-color,var(--event-color,var(--planner-accent))) 10%,var(--surface-paper));
+  border-color: color-mix(in srgb,var(--task-color,var(--event-color,var(--planner-accent))) 54%,var(--planner-line));
+  border-inline-start-style: dashed;
+  color: var(--planner-ink);
+}
+[data-schedule-overlay] :is(.calendar-focus-fill,.calendar-block-state) { display: none; }
+#app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .replay-block {
+  --overlay-recording: var(--overlay-focus);
+  left: calc(var(--overlay-room) - var(--overlay-recording-width) + var(--lane) * var(--overlay-recording-width) / var(--lanes) + 1px);
+  width: calc(var(--overlay-recording-width) / var(--lanes) - 2px);
+  z-index: 2;
+  padding-inline: 5px;
+  background: color-mix(in srgb,var(--overlay-recording) 24%,var(--surface-paper));
+  color: var(--planner-ink);
+  border: 1px solid color-mix(in srgb,var(--overlay-recording) 68%,var(--planner-line));
+  border-inline-start: 3px solid var(--overlay-recording);
+  box-shadow: -2px 2px 5px #1225211a;
+}
+#app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .replay-block[data-replay-kind="rest"] { --overlay-recording: var(--overlay-rest); }
+#app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .replay-block[data-replay-status="overtime"] { --overlay-recording: var(--overlay-overtime); }
+#app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-block:is(:hover,:focus-visible) { z-index: 4; }
 #app {
   --focus-overrun-ink: #e2c6ff;
   --focus-overrun-fill: #9f72d7;
