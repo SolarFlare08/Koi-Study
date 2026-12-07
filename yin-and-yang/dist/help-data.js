@@ -1056,7 +1056,7 @@ export const helpTopics = [
     steps:['Open `Annotate` from your Calendar, or from Calendar → Rituals for the displayed date.',
       'Enter the book and author. Optionally choose `Search Open Library` to look up a title; you can always enter it yourself.',
       'Choose Chapter or Page as the goal type and enter your next-session target, such as `12` or `45–60`.',
-      'Log chapters annotated, one per line or as a range. Use `Where you stopped` for a bookmark such as “Page 52,” then choose `Save annotation log`.'],
+      'Log chapters annotated, one per line or as a range. Use `Where you stopped` for a bookmark such as “Page 52,” then choose `Save annotation log`. The editor stays open when you click outside it or another window saves. Use Close or Escape to leave without saving.'],
     tip:'The daily Annotate item shows your goal and last stopping point. An unfinished goal can carry into the next day; check the ritual off when you finish it.',
     action:'calendar', actionLabel:'Open Calendar', related:['reading-shelf','daily-rituals'], keywords:'book annotation bookmark chapters pages target'
   },
@@ -1081,6 +1081,7 @@ export const helpTopics = [
       'In an unfinished book, use Edit library entry to change its information or shelf, or Mark book finished to move it to Finished.',
       'If a typo split a book, open the duplicate and choose `Merge duplicate book`. Pick the book you want to keep. Logs, chapter notes, and sticky links move there. If both are finished, their review text is combined and the kept book’s completion and lantern take priority.',
       'Read `Where you left off`, chapters annotated, and the dated history of your logs. Add a total page count and log your page in Annotate or the reading bookmark to see your percentage and pages left. When recent annotation progress varies, Reading shows a range of sittings.',
+      'Book details stay open while you work, including when another window saves. Close the book with its × button or Escape.',
       'Use `Add chapter note` on a book to save a question, quote, or insight. Use `Copy chapter reference` on a note to copy a reference like Golden Son · Ch. 14. Choose `Schedule review` on a note to see it again in three days.',
       'Use Calendar and the daily Annotate item to add your next log or goal. Ctrl+K can also find a book and open its history directly.'],
     tip:'Your library saves to this browser profile and site address. If books are missing after switching ports or browsers, reopen the original address and export a backup from there.',

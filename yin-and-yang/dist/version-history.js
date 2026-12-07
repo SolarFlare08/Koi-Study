@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.7',date:'2026-12-07',title:'Keep Reading updates open while editing',changes:[
+    'Keep book details and annotation logs open through outside clicks and background saves so your typing stays in place.'
+  ]},
   {version:'6.4.6',date:'2026-12-07',title:'Task reminders in Garden',changes:[
     'Due reminders pop up in Garden with Open task and Dismiss. They appear one at a time and stay available when you return from another tab.'
   ]},

@@ -11612,6 +11612,7 @@ document.addEventListener('click',()=>syncSound(true),{capture:true});
 document.addEventListener('pointerdown',e=>{
   if(workspaceMenuOpen()&&!workspaceNav.contains(e.target))setWorkspaceMenu(false);
   if(!taskMenu.hidden&&!e.target.closest('#task-menu'))closeTaskMenu(false);
+  if(activePanel==='daily-ritual'&&$('#daily-ritual-form')?.dataset.kind==='annotate')return;
   if(activePanel==='task-editor'&&e.target.closest('#workspace-tabs button[data-workspace], #close-calendar'))return;
   if(activePanel&&!e.target.closest('.panel, dialog[open], #undo-toast, [data-garden-landmark]')&&!e.target.closest('[data-panel]')&&!e.target.closest('#music-shortcut')&&!e.target.closest('#current-task, #resume-task, #finish-current-task')){
     if(!confirmTaskEditorLeave(true))closePanel(false);
@@ -11706,10 +11707,9 @@ window.addEventListener('storage',e=>{
   if(key===undefined)return;
   if(key===STORAGE_KEY){
     state=loadState(storage);savedSchedule=snapshotSchedule(state);syncSound();checkCompletion();refreshTasks();stickyBoard.render();renderCaptures();
-    if(workspace==='reading'&&!$('#reading-workspace dialog[open]'))reading.render();
-    if(workspace==='reading')reading.render();
+    if(workspace==='reading')reading.refreshFromStorage();
     if(workspace==='journal')journal.refresh();
-    if(activePanel&&!visiblePanel()?.contains(document.activeElement))refreshPanel();
+    if(activePanel&&activePanel!=='daily-ritual'&&!visiblePanel()?.contains(document.activeElement))refreshPanel();
   }
   if(key===null||key?.startsWith(CAPTURE_PREFIX))renderCaptures();
 });

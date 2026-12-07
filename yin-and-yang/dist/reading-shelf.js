@@ -1373,7 +1373,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
   }
   addBook.addEventListener('click',()=>openLibraryEditor());
   libraryEditor.addEventListener('click',event=>{
-    if(event.target===libraryEditor||event.target.closest('[data-library-close]'))libraryEditor.close();
+    if(event.target.closest('[data-library-close]'))libraryEditor.close();
   });
   libraryEditor.addEventListener('submit',event=>{
     event.preventDefault();
@@ -1428,7 +1428,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     finally{button.disabled=false;}
   });
   details.addEventListener('click',event=>{
-    if(event.target===details||event.target.closest('[data-reading-close]'))details.close();
+    if(event.target.closest('[data-reading-close]'))details.close();
   });
   details.addEventListener('close',()=>{
     const returnToSearch=detailSearchReturn;
@@ -1441,6 +1441,14 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     const anchor=detailAnchor?.isConnected?detailAnchor:indexButton||bookButton||addBook;
     anchor.focus({preventScroll:true});
   });
-  return {render,openBook(id,returnToSearch){detailSearchReturn=returnToSearch;filter='all';search.value='';if(!activeRoom()?.books.includes(id))roomId='';showDetail(id);},
+  let refreshPending=false;
+  function refreshFromStorage(){
+    refreshPending=Boolean(root.querySelector('dialog[open]'));
+    if(!refreshPending)render();
+  }
+  root.addEventListener('close',()=>{
+    if(refreshPending&&!root.hidden)refreshFromStorage();
+  },true);
+  return {render,refreshFromStorage,openBook(id,returnToSearch){detailSearchReturn=returnToSearch;filter='all';search.value='';if(!activeRoom()?.books.includes(id))roomId='';showDetail(id);},
     close(){detailSearchReturn=null;filter='all';search.value='';for(const dialog of root.querySelectorAll('dialog[open]'))dialog.close();}};
 }
