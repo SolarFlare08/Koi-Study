@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.4.5',date:'2026-12-07',title:'Reminders for unscheduled tasks',changes:[
+    'Save future work in Planner → Reminders without booking Calendar time. It enters the Garden focus queue when the reminder is due.',
+    'Review upcoming and due reminders, and enable system alerts in supported browsers.'
+  ]},
   {version:'6.4.4',date:'2026-12-07',title:'Overlay planned and actual time',changes:[
     'Compare bookings with recorded focus, breaks, and overtime on the same timeline. Both layers remain clickable, and switching views keeps your place.'
   ]},

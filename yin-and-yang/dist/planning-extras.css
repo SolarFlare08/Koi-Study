@@ -714,6 +714,25 @@ button.project-context-item:hover { color: var(--planner-accent); }
 }
 #focus-pair span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #remove-focus-pair { color: var(--surface-accent); text-decoration: underline; }
+.task-reminders-panel { max-width: min(480px, calc(100vw - 24px)); }
+#task-reminder-form { display: grid; gap: 10px; }
+#task-reminder-form > .panel-primary { justify-self: end; }
+#task-reminder-list section { margin-top: 16px; }
+#task-reminder-list h3 { margin-bottom: 6px; font-size: 13px; }
+#task-reminder-list ul { list-style: none; margin: 0; padding: 0; }
+#task-reminder-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--surface-line);
+}
+#task-reminder-list [data-edit-reminded-task] { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+#task-reminder-list small, .task-reminder-footer small { display: block; color: var(--surface-muted); }
+.task-reminder-footer { display: grid; gap: 4px; margin-top: 12px; }
+.task-reminder-footer button { justify-self: start; }
+.task-reminder-hold { margin-top: 6px; }
 .resume-task { max-width: min(320px,84vw); margin-top: 7px; padding: 4px 7px; border-radius: 6px; background: var(--scene-paper); color: var(--scene-ink); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resume-task:hover { text-decoration: underline; }
 .capture-card .capture-actions { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 4px; }

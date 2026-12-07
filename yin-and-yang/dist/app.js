@@ -62,7 +62,7 @@ import {calendarTaskLinks,taskTemplate,projectResource,validCautiousEstimate} fr
 import {validTemplateDay,loadDayTemplates,captureCalendarDay,previewCalendarDay,copyCalendarDay} from './calendar-day-templates.js';
 import {deadlinePace,estimateSamples,estimateSummary,suggestTaskEstimate,taskSplitSuggestion} from './planner-report.js';
 import {blockSplitPreview,loadRoutinePhase,routinePhases} from './state.js';
-import {tasksWithinTime,taskTimeFit} from './calendar.js';
+import {taskReminderHeld,tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
 import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
 import {taskScheduleOn} from './state.js';
@@ -928,6 +928,7 @@ const gardenToolGroups=[
   ]],
   ['Notes & support',[
     ['notes','note','Quick notes','Capture a thought or open the inbox','sticky distraction scratchpad'],
+    ['task-reminders','calendar','Task reminders','Save something to revisit later','future deferred remind me notification'],
     ['help','help','Help guide','How-to guides and shortcuts','instructions documentation version history']
   ]]
 ];
@@ -1158,6 +1159,7 @@ function commandEntries(includeArchived=false){
       visitWorkspace('planner');$('[data-plan-tomorrow]')?.click();
     }),
     action('Add task','Create a task in Planner','new create inbox',()=>openTaskEditor(null,visitWorkspace('planner'))),
+    action('Task reminders','Add or review unscheduled tasks with a reminder','future remind later defer notification',()=>openPanel('task-reminders',visitWorkspace('planner'))),
     ...tasks,...noteSearchEntries(includeArchived),...books,...entries
   ];
 }
@@ -1320,7 +1322,7 @@ function focusedTask(date=new Date()){
   if(state.timer.mistakeId)return state.tasks.find(task=>task.id===state.timer.taskSnapshot?.id);
   if(state.timer.block)return state.tasks.find(task=>task.id===state.timer.block.taskId&&!task.waitingFor);
   const plan=state.timer.taskPlan;
-  const planned=plan&&plan.stage!=='final'&&state.tasks.find(task=>task.id===plan.taskId&&!task.waitingFor&&taskStatus(task,date)!=='done');
+  const planned=plan&&plan.stage!=='final'&&state.tasks.find(task=>task.id===plan.taskId&&!task.waitingFor&&!taskReminderHeld(task,+date)&&taskStatus(task,date)!=='done');
   if(planned)return planned;
   const queue=gardenFocusQueue(date);
   const sessionId=state.timer.mode==='focus'?state.timer.replay?.at(-1)?.taskId||state.timer.taskSnapshot?.id:null;
@@ -2517,6 +2519,7 @@ function render(){
   renderOpeningReview(clock);
   if(!$('#duration-form').hidden)renderDurationFinish(clock);
   if(planner.checkReminders(clock))persist();
+  checkTaskReminders(clock);
   const task=focusedTask(clock);
   const bundle=activeBundleStatus(clock),bundleButton=$('#focus-bundle');
   bundleButton.hidden=!bundle;
@@ -2752,7 +2755,80 @@ async function toggleNotifications(){
     catch{state.notifications=false;}
   }
   persist();
-  if(activePanel==='pagoda'||activePanel==='subscriptions')refreshPanel();
+  if(activePanel==='task-reminders'){
+    const button=$('#task-reminder-notifications');
+    button.textContent=taskReminderNotificationLabel();
+    button.disabled=Notification.permission==='denied';
+  }else if(activePanel==='pagoda'||activePanel==='subscriptions')refreshPanel();
+}
+const taskReminderNotificationLabel=()=>state.notifications&&notificationsSupported()&&Notification.permission==='granted'?
+  'Turn off browser notifications':'Enable browser notifications';
+const taskReminderTime=at=>new Date(at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+const reminderTasks=(now=new Date())=>gardenTasks().filter(task=>task.reminderAt&&taskStatus(task,now)!=='done')
+  .sort((a,b)=>a.reminderAt-b.reminderAt);
+let taskReminderMinute=-1;
+function checkTaskReminders(now){
+  if(document.hidden&&(!state.notifications||!notificationsSupported()||Notification.permission!=='granted'))return;
+  const minute=Math.floor(+now/60000);
+  if(minute===taskReminderMinute)return;
+  taskReminderMinute=minute;
+  const due=reminderTasks(now).filter(task=>!task.waitingFor&&!task.reminderShown&&task.reminderAt<=+now);
+  if(!due.length)return;
+  due.forEach(task=>{task.reminderShown=true;});
+  if(!persist()){
+    due.forEach(task=>{task.reminderShown=false;});
+    return;
+  }
+  const message=due.length===1?`Task reminder · ${due[0].text}`:`${due.length} tasks to revisit. Open Reminders in Planner.`;
+  toast(message);announce(message);
+  for(const task of due)notifyBrowser('Task reminder',task.text,`task:${task.id}:${task.reminderAt}`);
+  renderTasks(now);
+  if(activePanel==='task-reminders'&&!$('#task-reminder-list').contains(document.activeElement)){
+    $('#task-reminder-list').innerHTML=taskReminderList(now);
+  }
+}
+function taskReminderList(now){
+  const reminders=reminderTasks(now);
+  const group=(heading,tasks)=>tasks.length?`<section><h3>${heading}</h3><ul>${tasks.map(task=>
+    `<li><button type="button" data-edit-reminded-task="${escape(task.id)}"><strong>${escape(task.text)}</strong><small>${escape(taskReminderTime(task.reminderAt))}</small></button>
+      <button type="button" class="text-button" data-clear-task-reminder="${escape(task.id)}" aria-label="Clear reminder for ${escape(task.text)}">Clear</button></li>`).join('')}</ul></section>`:'';
+  return group('Ready to revisit',reminders.filter(task=>task.reminderAt<=+now))+
+    group('Upcoming',reminders.filter(task=>task.reminderAt>+now))||
+    '<p class="workspace-empty">No task reminders yet.</p>';
+}
+function taskRemindersMarkup(){
+  const now=new Date();
+  return `${header('PLANNER','Task reminders')}
+    <p class="panel-subtle">Save a task in Inbox and choose when it should return to your focus queue.</p>
+    <form id="task-reminder-form">
+      <label>Task name<input name="title" maxlength="300" required></label>
+      <div class="task-editor-grid">
+        <label>Remind on<input name="date" type="date" min="${dayKey(now)}" value="${dayKey(shiftDay(now,1))}" required></label>
+        <label>At<input name="time" type="time" value="09:00" required></label>
+      </div>
+      <p data-reminder-error class="event-error" role="alert" hidden></p>
+      <button class="panel-primary" type="submit">Add reminder</button>
+    </form>
+    <div id="task-reminder-list">${taskReminderList(now)}</div>
+    <footer class="task-reminder-footer">
+      <button type="button" class="text-button" id="task-reminder-notifications" ${!notificationsSupported()||Notification.permission==='denied'?'disabled':''}>${taskReminderNotificationLabel()}</button>
+      <small>Alerts run while Yin and Yang is open. Reminders missed while it’s closed appear when you reopen it.</small>
+    </footer>`;
+}
+function saveTaskReminder(form){
+  const {text,important,description}=taskTitleShorthand(form.elements.title.value);
+  const reminderAt=+new Date(`${form.elements.date.value}T${form.elements.time.value}`);
+  const fail=message=>{
+    const error=form.querySelector('[data-reminder-error]');
+    error.hidden=false;error.textContent=message;
+  };
+  if(!text)return fail('Enter a task name.');
+  if(!Number.isFinite(reminderAt)||reminderAt<=Date.now())return fail('Choose a reminder time in the future.');
+  if(!saveQuickTask({id:crypto.randomUUID(),text,description,priority:important,date:'',time:'',repeat:'none',
+    done:false,reminderAt,reminderHold:true,reminderShown:false}))return fail('The reminder could not be saved.');
+  refreshTasks();refreshPanel();
+  $('#task-reminder-form [name="title"]')?.focus();
+  toast(`Reminder set for ${taskReminderTime(reminderAt)}.`);
 }
 let subscriptionAlertMinute=null,subscriptionEditorId=null;
 function checkSubscriptionAlerts(now=new Date()){
@@ -3910,6 +3986,7 @@ function taskCard(task,status,date,currentId,prerequisites){
     ${task.description?`<p class="task-description">${escape(task.description)}</p>`:''}
     ${details.length?`<p class="task-meta">${escape(details.join(' · '))}</p>`:''}
     ${prerequisites.length?`<p class="task-waiting">Waiting on ${escape(prerequisites.map(item=>item.text).join(', '))}</p>`:''}
+    ${status!=='done'&&taskReminderHeld(task,+date)?`<p class="task-waiting">Reminder · ${escape(taskReminderTime(task.reminderAt))}</p>`:''}
     ${status!=='done'&&task.snoozedUntil>dayKey(date)?`<p class="task-waiting">Snoozed until ${escape(shortScheduleDate(task.snoozedUntil))}</p>`:''}
     ${status==='todo'&&!prerequisites.length&&!(task.snoozedUntil>dayKey(date))?`<button type="button" class="task-active" aria-label="Focus on ${name}" aria-pressed="${selected}">${icon('target')} ${selected?'In focus':'Focus on this'}</button>`:''}
   </li>`;
@@ -3933,7 +4010,7 @@ function renderTasks(date=new Date()){
   const visibleDone=[];
   let hasClearedDone=false;
   for(const task of ordered){
-    const status=queued.has(task)?'todo':taskStatus(task,date);
+    const status=queued.has(task)?'todo':taskReminderHeld(task,+date)&&!task.done?'upcoming':taskStatus(task,date);
     if(status==='done'){
       const id=taskCompletionId(task,date);
       const key=JSON.stringify([id,activity.get(id)??task.completedOn??'']);
@@ -5035,8 +5112,9 @@ function updateTemplateButtons(picker){
   }
 }
 function gardenTaskReadiness(task,archivedProject,now=new Date()){
-  const holds=focusTaskHolds(task,dayKey(now),taskIndex());
+  const holds=focusTaskHolds(task,dayKey(now),taskIndex(),+now);
   const reasons=holds.map(hold=>{
+    if(hold.kind==='reminder')return `Returns to the queue at ${taskReminderTime(hold.at)}.`;
     if(hold.kind==='snoozed')return `Snoozed until ${shortScheduleDate(hold.day)}.`;
     if(hold.kind==='waiting')return `Waiting for ${hold.subject}.`;
     return `Blocked by ${hold.prerequisites.map(item=>item.text).join(', ')}.`;
@@ -5185,7 +5263,8 @@ function taskEditor(){
           </div>
           <div class="task-detail-property">
             <label class="field-label" for="task-reminder">Reminder</label><input id="task-reminder" name="reminder" type="datetime-local" aria-describedby="task-reminder-hint" value="${escape(reminder)}">
-            <p id="task-reminder-hint">Shown while the app is open.</p>
+            <label class="task-reminder-hold"><input type="checkbox" name="reminderHold" ${values.reminderHold?'checked':''}> Hold out of the focus queue until then</label>
+            <p id="task-reminder-hint">A reminder can be saved without a Calendar date or time.</p>
           </div>
         </div>
       </div>
@@ -5485,8 +5564,8 @@ function focusTaskPicker(){
   const ordering=focusPlanView==='order',rows=work[focusPlanView],view=focusPlanViews[focusPlanView];
   const choices=rows.map(({task,due,booked,next,todayStart,ready},index)=>{
     const selected=task.id===current?.id,id=escape(task.id),title=escape(task.text);
-    const [hold]=ready?[]:focusTaskHolds(task,today,tasksById);
-    const holdLabel=hold?.kind==='snoozed'?`Snoozed until ${shortScheduleDate(hold.day)}`:
+    const [hold]=ready?[]:focusTaskHolds(task,today,tasksById,+date);
+    const holdLabel=hold?.kind==='reminder'?`Reminder · ${taskReminderTime(hold.at)}`:hold?.kind==='snoozed'?`Snoozed until ${shortScheduleDate(hold.day)}`:
       hold?.kind==='waiting'?(hold.subject?`Waiting for ${hold.subject}`:'Waiting for a reply or material'):hold?.kind==='blocked'?'Blocked by prerequisites':
       !ready&&state.courseSessions.some(item=>item.timer.courseContext.taskId===task.id)?'Paused session':'';
     const dateLabel=todayStart!==undefined?timeLabel(todayStart):booked?`Booked ${shortScheduleDate(booked)}`:
@@ -5883,6 +5962,7 @@ function runAdminSandbox(action){
 
 function panelContent(id){
   if(id==='subscriptions')return subscriptionsMarkup();
+  if(id==='task-reminders')return taskRemindersMarkup();
   if(id==='duplicate-task')return duplicateTaskMarkup();
   if(id==='course-sessions')return courseSessionsMarkup();
   if(id==='catch-up')return catchUpMarkup();
@@ -6386,6 +6466,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
   if(['task-editor','block-editor','event-editor'].includes(id))panel.classList.add('workspace-editor');
   if(id==='subscriptions')panel.classList.add('task-editor','event-editor','subscriptions-panel');
+  if(id==='task-reminders')panel.classList.add('task-editor','event-editor','task-reminders-panel');
   if(id==='focus-task')panel.classList.add('focus-plan-panel');
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
@@ -7523,7 +7604,7 @@ function openTaskMenu(id,anchor,x,y){
   if(anchor.dataset.block)actions.push(['edit-block','Edit block'],['remove-block','Remove block']);
   if(recurringTaskDate(task,anchor))actions.push(['skip-date','Skip this date']);
   if(taskCalendarDestination(task,anchor))actions.push(['show-calendar','Show on Calendar']);
-  if(taskStatus(task)==='todo'&&!task.waitingFor&&!waitingOn(task).length&&!(task.snoozedUntil>dayKey()))actions.push(['focus',state.activeTask===id?'Clear focus':'Focus on this']);
+  if(taskStatus(task)==='todo'&&!taskReminderHeld(task)&&!task.waitingFor&&!waitingOn(task).length&&!(task.snoozedUntil>dayKey()))actions.push(['focus',state.activeTask===id?'Clear focus':'Focus on this']);
   if(!task.waitingFor&&canPlanDeadline(task))actions.push(['plan-deadline','Plan to deadline…']);
   if(status!=='upcoming'||!task.repeat||task.repeat==='none')actions.unshift(['complete',status==='done'?'Reopen task':'Finish task']);
   if(task.date&&task.time&&!anchor.dataset.block)actions.push(['unschedule','Remove scheduled time']);
@@ -9910,6 +9991,8 @@ calendarPanel.addEventListener('change',event=>{
   renderCalendar();
 });
 calendarPanel.addEventListener('click',event=>{
+  const reminderButton=event.target.closest('[data-open-task-reminders]');
+  if(reminderButton){openPanel('task-reminders',reminderButton);return;}
   const subscription=event.target.closest('[data-subscriptions],[data-open-subscription]');
   if(subscription){openSubscriptions(subscription,subscription.dataset.openSubscription??null);return;}
   if(event.target.closest('#calendar-toggle-sidebar')){
@@ -10171,6 +10254,21 @@ function changeSound(key,value){
 }
 
 root.addEventListener('click',e=>{
+  if(activePanel==='task-reminders'){
+    const edit=e.target.closest('[data-edit-reminded-task]');
+    if(edit){openTaskEditor(edit.dataset.editRemindedTask,lastAnchor);return;}
+    const clear=e.target.closest('[data-clear-task-reminder]');
+    if(clear){
+      const previous=state.tasks;
+      state.tasks=previous.map(task=>task.id===clear.dataset.clearTaskReminder?
+        {...task,reminderAt:null,reminderShown:false,reminderHold:false}:task);
+      if(!persist()){state.tasks=previous;return;}
+      refreshTasks();refreshPanel();$('#task-reminder-form [name="title"]')?.focus();
+      toast('Reminder cleared. The task is still in Planner.');
+      return;
+    }
+    if(e.target.closest('#task-reminder-notifications')){toggleNotifications();return;}
+  }
   if(e.target.closest('[data-editor-schedule]')){$('#task-date')?.focus();return;}
   if(e.target.closest('[data-catch-up-review]')){catchUpPreview=null;showCatchUpStage();return;}
   if(e.target.closest('[data-catch-up-apply]')){saveCatchUp();return;}
@@ -10927,6 +11025,7 @@ root.addEventListener('change',event=>{
 });
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='task-reminder-form')return saveTaskReminder(e.target);
   if(e.target.id==='duplicate-task-form')return saveDuplicateTask(e.target);
   if(e.target.id==='course-session-form')return manageCourseSession(e.target,e.submitter);
   if(e.target.id==='focus-first-step-form')return saveFirstStep(e.target);
@@ -11335,6 +11434,7 @@ root.addEventListener('submit',e=>{
       projectId:fields.get('projectId'), sectionId:fields.get('sectionId'), deadline:fields.get('deadline'),
       labels:taskLabels(fields.get('labels')),
       reminderAt:Number.isFinite(reminderAt)?reminderAt:null, reminderShown:existing?.reminderAt===reminderAt&&existing?.reminderShown===true,
+      reminderHold:Number.isFinite(reminderAt)&&fields.has('reminderHold'),
       subtasks,comments,done:repeat==='none'&&existing?.done===true,
       completedOn:sameRepeatType?existing.completedOn||'':'',completions:sameRepeatType?existing.completions||[]:[]
     };

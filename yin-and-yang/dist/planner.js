@@ -142,7 +142,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const scroll=sidebar.querySelector('.planner-rail-sections')?.scrollTop||0;
     sidebar.innerHTML=`<div class="planner-brand"><span>${icon('pavilion')}</span><div><strong>Planner</strong><small>Yin and Yang</small></div></div>
       <div class="planner-rail-actions"><button class="planner-add" type="button" title="Add task (Q)" data-planner-add>${icon('plus')} <span>Add task</span> <kbd aria-hidden="true">Q</kbd></button>
-      <button class="planner-search-link" type="button" data-planner-view="search" data-value="" title="Search tasks (/)" ${view==='search'?'aria-current="page"':''}>${icon('search')} <span>Search tasks</span> <kbd aria-hidden="true">/</kbd></button></div>
+      <button class="planner-search-link" type="button" data-planner-view="search" data-value="" title="Search tasks (/)" ${view==='search'?'aria-current="page"':''}>${icon('search')} <span>Search tasks</span> <kbd aria-hidden="true">/</kbd></button>
+      <button class="planner-search-link" type="button" data-open-task-reminders aria-haspopup="dialog">${icon('calendar')} <span>Reminders</span></button></div>
       <div class="planner-rail-sections">
         ${pinned.length?`<section class="planner-rail-group"><div class="planner-sidebar-heading"><h3>Pinned work views</h3></div><nav aria-label="Pinned work views">${pinned.map(filter=>navItem('filter',filter.name,'',filter.id,icon('filters'))).join('')}</nav></section>`:''}
         <section class="planner-rail-group"><div class="planner-sidebar-heading"><h3>Plan</h3></div><nav aria-label="Plan">${plan}</nav></section>
@@ -977,6 +978,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     if(!standalone&&view==='today')$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-open-tradeoffs aria-haspopup="dialog">Fit a task today</button>');
     if(!standalone)$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-open-mistakes aria-haspopup="dialog">Mistake notebook</button>');
     if(view==='bundles')$('#planner-heading-actions').innerHTML='<button type="button" class="planner-heading-add" data-bundle-new aria-haspopup="dialog">+ New bundle</button>';
+    if(!standalone)actions.insertAdjacentHTML('afterbegin','<button class="planner-mobile-add" type="button" data-open-task-reminders aria-haspopup="dialog">Reminders</button>');
     if(project)$('#planner-heading-actions').insertAdjacentHTML('beforeend',
       `<button type="button" data-manage="calendar-export" data-value="${escape(project?.id)}">Export .ics</button>`);
     if(project)$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-manage="milestones" aria-haspopup="dialog">Milestones</button>');
@@ -1840,13 +1842,10 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const tasks=activeTasks(),today=dayKey(now);
     const followUps=tasks.filter(task=>!task.done&&task.waitingFor?.followUp&&task.waitingFor.followUp<=today&&!task.waitingFor.notified);
     const decisions=tasks.filter(task=>!task.done&&waitingDecisionDue(task.waitingFor,today)&&!task.waitingFor.decisionNotified);
-    const reminders=tasks.filter(task=>!task.waitingFor&&task.reminderAt&&!task.reminderShown&&task.reminderAt<=now.getTime()&&taskStatus(task,now)!=='done');
-    if (!reminders.length&&!followUps.length&&!decisions.length) return false;
-    reminders.forEach(task=>{task.reminderShown=true;});
+    if (!followUps.length&&!decisions.length) return false;
     followUps.forEach(task=>{task.waitingFor.notified=true;});
     decisions.forEach(task=>{task.waitingFor.decisionNotified=true;});
     const messages=[];
-    if(reminders.length)messages.push(reminders.length===1?`Reminder: ${reminders[0].text}`:`${reminders.length} task reminders are due.`);
     if(followUps.length)messages.push(followUps.length===1?`Follow up with ${followUps[0].waitingFor.subject} · ${followUps[0].text}`:`${followUps.length} waiting tasks are due for follow-up.`);
     if(decisions.length){
       messages.push(decisions.length===1?`Decision due for ${decisions[0].text}. Review the fallback in Planner → Waiting for.`:`${decisions.length} decisions are due in Planner → Waiting for.`);

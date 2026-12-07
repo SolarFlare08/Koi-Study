@@ -502,7 +502,7 @@ export const helpTopics = [
       'If you try to close the task editor with unsaved edits, choose `Keep editing`, `Discard`, or `Save and close`. Pressing Escape in this prompt keeps your edits. If a field needs attention, Save and close leaves the editor open so you can fix it.',
       'If another window saves changes to the same task, the editor compares what you opened with what was saved elsewhere. Choose `Keep editing` to revise your draft, or `Save my edits` to apply it after reviewing the changes.',
       'Right-click a task or open its menu. Choose Copy task title to paste the name into a search, or use the menu to edit, prioritize, finish, reopen, or delete the task.'],
-    tip:'Task reminders are shown while the app is open. A task’s estimate is also useful for scheduling and estimate-accuracy reports.',
+    tip:'To add a future task without booking time, use Planner → Reminders. A task’s estimate is also useful for scheduling and estimate-accuracy reports.',
     action:'planner', actionLabel:'Open Planner', related:['repeat','quick-add','completion','waiting-for','duplicate-task']
   },
   {
@@ -725,6 +725,14 @@ export const helpTopics = [
       'Garden’s 5-hour calendar sits below your tasks. Collapse the Tasks list to make more room. Use the arrows to browse, Now to return, or Open calendar for the full view. Select a short block or colored marker to see its full details.'],
     tip:'Overlapping blocks are supported. Planner and Calendar share your tasks and bookings.',
     action:'calendar', actionLabel:'Open Calendar', related:['multiple-blocks','events','block-focus','focus-replay']
+  },
+  {
+    id:'task-reminders',group:'Calendar & planning',title:'Remind me about an unscheduled task',
+    summary:'Capture future work without adding a Calendar block.',
+    steps:['In Planner, choose `Reminders` in the sidebar or toolbar on a narrow screen. Enter a task name and when to be reminded, then select Add reminder. You can also open Task reminders from Garden’s Tools or Search.',
+      'The task stays in Inbox and enters the Garden focus queue when the reminder is due. Open a reminder from the same panel to edit the task or use Clear to remove its reminder.',
+      'You get an in-app alert while Yin and Yang is open. Choose Enable browser notifications for a system alert if your browser supports it. Missed reminders catch up when you reopen the app.'],
+    action:'planner',actionLabel:'Open Planner',related:['tasks']
   },
   {
     id:'focus-replay', group:'Calendar & planning', title:'See actual time and replay sessions',

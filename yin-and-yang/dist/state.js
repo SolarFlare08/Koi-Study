@@ -194,8 +194,9 @@ function loadTask(task) {
     prerequisiteIds:Array.isArray(task.prerequisiteIds)
       ? [...new Set(task.prerequisiteIds.filter(id=>typeof id==='string'&&id!==task.id))]
       : [],
-    reminderAt:Number.isFinite(task.reminderAt)?task.reminderAt:null,
+    reminderAt:Number.isFinite(task.reminderAt)&&Math.abs(task.reminderAt)<=8.64e15?task.reminderAt:null,
     reminderShown:task.reminderShown===true,
+    ...(task.reminderHold===true?{reminderHold:true}:{}),
     repeatEvery:Number.isInteger(task.repeatEvery)&&task.repeatEvery>=2&&task.repeatEvery<=365?task.repeatEvery:2,
     subtasks:Array.isArray(task.subtasks)?task.subtasks.filter(item=>item&&typeof item.id==='string'&&typeof item.text==='string'&&typeof item.done==='boolean'):[],
     comments:Array.isArray(task.comments)?task.comments.filter(item=>item&&typeof item.id==='string'&&typeof item.text==='string'&&Number.isFinite(item.at)):[],
