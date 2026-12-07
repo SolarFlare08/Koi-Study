@@ -1518,6 +1518,36 @@ button.project-context-item:hover { color: var(--planner-accent); }
   background: linear-gradient(to bottom,color-mix(in srgb,var(--planner-accent) 28%,transparent) 50%,transparent 50%);
 }
 #mini-calendar .calendar-block[data-agenda-density="marker"] > .calendar-focus-fill { display: block; }
+#app {
+  --focus-overrun-ink: #e2c6ff;
+  --focus-overrun-fill: #9f72d7;
+}
+#app[data-lighting="day"],
+#app[data-workspace="calendar"]:not([data-calendar-theme="dusk"],[data-calendar-theme="night"]) {
+  --focus-overrun-ink: #65318a;
+  --focus-overrun-fill: #a365ca;
+}
+#app[data-workspace="calendar"]:is([data-calendar-theme="dusk"],[data-calendar-theme="night"]) {
+  --focus-overrun-ink: #e2c6ff;
+  --focus-overrun-fill: #9f72d7;
+}
+#app :is(.calendar-block,.planner-event)[data-focus-overrun][data-block-status],
+#app #calendar-panel .calendar-block[data-focus-overrun][data-block-status],
+#app #mini-calendar .calendar-block[data-focus-overrun] {
+  --block-status: var(--focus-overrun-ink);
+  border-inline-start: 3px solid var(--focus-overrun-ink);
+}
+[data-focus-overrun] > .calendar-focus-fill,
+#app .planner-event[data-focus-overrun][data-block-status] {
+  background: color-mix(in srgb,var(--focus-overrun-fill) 34%,transparent);
+}
+#calendar-timeline-legend .calendar-overrun-symbol {
+  width: 12px;
+  height: 9px;
+  border: 1px solid var(--focus-overrun-ink);
+  border-radius: 2px;
+  background: color-mix(in srgb,var(--focus-overrun-fill) 34%,transparent);
+}
 #app[data-workspace="calendar"] #calendar-panel .calendar-block span { color: var(--planner-muted); }
 #app[data-workspace="calendar"] #calendar-panel .planner-month-event { color: var(--planner-ink); }
 #app[data-workspace="calendar"] #calendar-panel .planner-popover { background: var(--surface-paper); }

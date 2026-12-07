@@ -3,7 +3,7 @@ import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveni
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, blockProgressLabels, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusTotals, calendarPlanningBuffers, calendarTaskBlock, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusTotals, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
 import {addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {currentFocusPause,editFocusPause} from './focus-replay.js';
@@ -2947,14 +2947,12 @@ function toggleFocusTimer(task,now=Date.now()){
   replayTaskSwitch(state.timer,task,now);
   startPause(state,now,task?.id||null);
   if(!freshFocus||!task)return;
-  const date=new Date(now);
-  const matching=calendarBlocks([task],date).filter(block=>{
-    const schedule=calendarTaskBlock(task,block.blockId,block.occurrence);
-    return openFocusBlock(block)&&schedule?.start<=now&&schedule.end>now;
-  });
-  if(matching.length===1){
-    const {occurrence,blockId,taskDay}=matching[0];
-    state.timer.calendarBlock={occurrence,blockId:blockId||null,taskDay};
+  const latest=state.history.findLast(session=>session.mode==='focus'&&session.focusMs>0);
+  const previous=latest?.replay?.some(event=>event.action==='switch')?null:latest;
+  const booking=calendarFocusBooking(task,now,previous);
+  if(booking){
+    const {occurrence,blockId,taskDay}=booking;
+    state.timer.calendarBlock={occurrence,blockId,taskDay};
   }
 }
 timerButton.onclick=()=>action(()=>{
@@ -6454,7 +6452,7 @@ function refreshPanel(){
   if(focusId)(document.getElementById(focusId)||(focusId==='sandbox-next-unlock'?$('#sandbox-star'):null))?.focus({preventScroll:true});
   else if(activePanel==='focus-task')p.querySelector('button')?.focus({preventScroll:true});
 }
-function refreshTasks(){renderTasks();renderAgenda();if(inSchedule())renderCalendar();render();}
+function refreshTasks(){calendarHistory=undefined;renderTasks();renderAgenda();if(inSchedule())renderCalendar();render();}
 
 function agendaStart(now){return (now.getHours()-1)*60+agendaOffset;}
 
@@ -6493,13 +6491,14 @@ function renderAgenda(now=new Date()){
   agendaMinute=Math.floor(now.getTime()/60000);
 }
 
-let calendarHistory,calendarHistoryLength=-1,calendarActivity,calendarTotals=new Map(),earlyCalendarFinishes=new Map();
+let calendarHistory,calendarHistoryLength=-1,calendarActivity,focusBookingTasks,calendarTotals=new Map(),earlyCalendarFinishes=new Map();
 function focusTotals(){
-  if(calendarHistory!==state.history||calendarHistoryLength!==state.history.length||calendarActivity!==state.taskActivity){
+  if(calendarHistory!==state.history||calendarHistoryLength!==state.history.length||calendarActivity!==state.taskActivity||focusBookingTasks!==state.tasks){
     calendarHistory=state.history;
     calendarHistoryLength=calendarHistory.length;
     calendarActivity=state.taskActivity;
-    calendarTotals=calendarFocusTotals(calendarHistory);
+    focusBookingTasks=state.tasks;
+    calendarTotals=calendarFocusTotals(calendarHistory,focusBookingTasks);
     earlyCalendarFinishes=calendarEarlyFinishes(calendarHistory,calendarActivity);
   }
   return calendarTotals;
@@ -6510,9 +6509,6 @@ function calendarTaskProgress(task,block,occurrence,now){
 function progressForBlock(block,now=Date.now()){
   return calendarTaskProgress(block.task,block.blockId,block.occurrence,now);
 }
-function calendarProgressLabel(progress){
-  return progress.finishedEarly?'Finished early':blockProgressLabels[progress.status]||'';
-}
 function syncCalendarProgress(now){
   const tasks=new Map(state.tasks.map(task=>[task.id,task]));
   for(const button of app.querySelectorAll('.calendar-block[data-task],.planner-event[data-open-time]')){
@@ -6520,7 +6516,7 @@ function syncCalendarProgress(now){
     const item=tasks.get(task);
     if(!item)continue;
     const progress=calendarTaskProgress(item,block,occurrence,now);
-    const {status,focusMs,finishedEarly}=progress;
+    const {status,focusMs,finishedEarly,overrunMs}=progress;
     const labelText=calendarProgressLabel(progress);
     if(button.hasAttribute('data-focus-span')){
       const span=Number(button.dataset.focusSpan),offset=Number(button.dataset.focusOffset);
@@ -6528,12 +6524,19 @@ function syncCalendarProgress(now){
       button.style.setProperty('--focus-fill-minutes',fill);
       button.style.setProperty('--focus-fill',`${100*fill/span}%`);
     }
-    if(button.dataset.blockStatus===status&&button.hasAttribute('data-finished-early')===Boolean(finishedEarly))continue;
     button.dataset.blockStatus=status;
     button.toggleAttribute('data-finished-early',Boolean(finishedEarly));
+    button.toggleAttribute('data-focus-overrun',Boolean(overrunMs));
     const label=button.querySelector('.calendar-block-state');
-    if(label){label.hidden=!labelText;label.textContent=labelText;}
-    if(button.dataset.blockLabel)button.setAttribute('aria-label',[button.dataset.blockLabel,labelText].filter(Boolean).join(', '));
+    if(label&&label.textContent!==labelText){label.hidden=!labelText;label.textContent=labelText;}
+    const focusText=button.hasAttribute('data-focus-span')&&focusMs?`${durationWords(focusMs)} focus`:'';
+    const accessible=[button.dataset.blockLabel,labelText,focusText].filter(Boolean).join(', ');
+    if(button.getAttribute('aria-label')!==accessible)button.setAttribute('aria-label',accessible);
+    if(button.dataset.blockHover){
+      const hover=[button.dataset.blockHover,focusText,finishedEarly||overrunMs?labelText:''].filter(Boolean).join(' · ');
+      if(button.title!==hover)button.title=hover;
+      if(button.hasAttribute('data-timeline-label')&&button.dataset.timelineLabel!==hover)button.dataset.timelineLabel=hover;
+    }
   }
 }
 function shownCalendarEvents(){
@@ -6615,7 +6618,7 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const progressLabel=progress?calendarProgressLabel(progress):'';
   const focusText=progress?.focusMs?`${durationWords(progress.focusMs)} focus`:'';
   const links=taskLinks?.get(task?.id);
-  const displayTime=[time,focusText,progress?.finishedEarly?progressLabel:'',...(links||[])].filter(Boolean).join(' · ');
+  const displayTime=[time,focusText,progress?.finishedEarly||progress?.overrunMs?progressLabel:'',...(links||[])].filter(Boolean).join(' · ');
   const density=mini?` data-agenda-density="${length<14?'marker':length<28?'compact':'full'}"`:
     timeline?timelineBlockAttributes(length,slot?.pinned&&!block.event?`${name} · Pinned`:name,displayTime,block.overlapping):'';
   let handles='';
@@ -6634,7 +6637,9 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const offset=clipOffset+(continues&&slot?1440-slot.start.getHours()*60-slot.start.getMinutes():0);
   const fill=calendarFocusFillMinutes(progress.focusMs,offset,length);
   const shade=`--focus-fill-minutes:${fill};--focus-fill:${100*fill/length}%;`;
-  return `<button type="button" draggable="${!pinned}" class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(task.calendarColor,placement+shade)}${density} ${pinned?'data-study-pinned':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} aria-label="${[label,progressLabel,escape(focusText)].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape([name,displayTime].join(' · '))}${pinned}${overlap}">
+  const hover=[name,time,slot?.pinned?'Pinned':'',overlap?'Overlap':'',...(links||[])].filter(Boolean).join(' · ');
+  const hoverText=[hover,focusText,progress.finishedEarly||progress.overrunMs?progressLabel:''].filter(Boolean).join(' · ');
+  return `<button type="button" draggable="${!pinned}" class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(task.calendarColor,placement+shade)}${density} ${pinned?'data-study-pinned':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-block-hover="${escape(hover)}" data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText)].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
     <i class="calendar-focus-fill" aria-hidden="true"></i><strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span><span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
 }
 

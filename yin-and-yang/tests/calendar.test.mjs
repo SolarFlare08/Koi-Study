@@ -4,7 +4,7 @@ import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calen
 import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {ritualComplete} from '../dist/daily-rituals.js';
-import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
+import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarProgressLabel,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
 import {dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
@@ -36,6 +36,28 @@ test('focus fill is constrained to the visible slice of the original booking',()
   assert.equal(calendarFocusFillMinutes(18*60000,15,20),3);
   assert.equal(calendarFocusFillMinutes(18*60000,30,20),0);
   assert.equal(calendarFocusFillMinutes(120*60000,0,45),45);
+});
+
+test('focus continued after a booking counts across timer edits, even in older saved history',()=>{
+  const day='2026-12-07', minute=60000, start=+new Date(day+'T13:00');
+  const task={id:'practice',text:'Practice exam',date:day,time:'13:00',estimate:30,done:false,
+    blocks:[{id:'review',date:day,time:'16:00',minutes:30}]};
+  const session=(from,to,fields={})=>({taskId:task.id,mode:'focus',outcome:'completed',
+    finishedAt:start+to*minute,focusMs:(to-from)*minute,...fields});
+  const initial=session(0,20,{outcome:'skipped',calendarBlock:{occurrence:day,blockId:null}});
+  const second=session(20,50);
+  const third=session(50,65);
+  const separate=session(180,200);
+  const match=calendarFocusBooking(task,start+50*minute,{...second,calendarBlock:initial.calendarBlock});
+  assert.equal(match?.occurrence,day);
+  assert.equal(match?.blockId,null);
+  assert.equal(calendarFocusBooking(task,start+180*minute,initial)?.blockId,'review');
+  const totals=calendarFocusTotals([initial,second,third,separate,session(240,270,{taskId:'other'})],[task]);
+  const progress=calendarBlockProgress({...task,done:true},null,day,totals);
+  assert.deepEqual(progress,{status:'done',focusMs:65*minute,overrunMs:35*minute});
+  assert.equal(calendarProgressLabel(progress),'Done · 35 min over');
+  assert.equal(calendarBlockProgress(task,'review',day,totals).focusMs,20*minute);
+  assert.equal(calendarFocusFillMinutes(progress.focusMs,0,30),30);
 });
 
 test('natural completion asks after the final focus segment and the prompt survives reload',()=>{

@@ -1,5 +1,6 @@
 import {canExtendCalendarTimer,dayKey, normalizeSeriesSchedule, repeatSettings, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
 import {unavailableRanges} from './availability.js';
+import {replaySessions} from './focus-replay.js';
 
 const minutesPerDay = 24 * 60;
 export const defaultBlockMinutes = 60;
@@ -293,13 +294,55 @@ export function calendarFocusKey(taskId,occurrence,blockId){
 }
 export const blockProgressLabels={done:'Done',focused:'Focused',partial:'Partly done',missed:'Missed'};
 
-export function calendarFocusTotals(history){
+export function calendarProgressLabel({status,finishedEarly,overrunMs}){
+  if(overrunMs){
+    const extra=overrunMs<60000?'Under 1 min':`${Math.floor(overrunMs/60000)} min`;
+    return `${status==='done'?'Done · ':''}${extra} over`;
+  }
+  return finishedEarly?'Finished early':blockProgressLabels[status]||'';
+}
+
+export function calendarFocusBooking(task,at,previous,{includeCompleted=false,end=at}={}){
+  const date=new Date(at),day=dayKey(date);
+  const bookings=calendarBlocks([task],date).map(({occurrence,blockId})=>{
+    const slot=calendarTaskBlock(task,blockId,occurrence);
+    return {...slot,occurrence,blockId:blockId||null};
+  });
+  const eligible=booking=>includeCompleted||openFocusBlock({...booking,task});
+  const covering=bookings.filter(slot=>eligible(slot)&&+slot.start<=at&&+slot.end>at);
+  if(covering.length)return covering.length===1?covering[0]:null;
+  if(previous?.taskId===task.id&&previous.calendarBlock&&previous.finishedAt<=at&&dayKey(new Date(previous.finishedAt))===day){
+    const {occurrence,blockId}=previous.calendarBlock;
+    const slot=calendarTaskBlock(task,blockId,occurrence);
+    if(slot&&eligible({...slot,occurrence})&&+slot.end<=at&&
+        !bookings.some(other=>+other.start>+slot.start&&+other.start<=at)){
+      return {...slot,occurrence,blockId:blockId||null};
+    }
+  }
+  const overlapping=bookings.filter(slot=>eligible(slot)&&+slot.start<end&&+slot.end>at);
+  return overlapping.length===1?overlapping[0]:null;
+}
+
+export function calendarFocusTotals(history,tasks=[]){
   const totals=new Map();
-  for(const session of history){
-    if(session.mode!=='focus'||!session.calendarBlock||session.focusMs<=0)continue;
-    const {occurrence,blockId}=session.calendarBlock;
+  const byId=new Map(tasks.map(task=>[task.id,task]));
+  const sessions=history.filter(session=>session.mode==='focus'&&session.focusMs>0)
+    .sort((a,b)=>a.finishedAt-b.finishedAt);
+  let previous;
+  for(const session of sessions){
+    const task=byId.get(session.taskId);
+    const at=session.replay?.[0]?.at??session.finishedAt-session.focusMs;
+    const booking=session.calendarBlock||(task&&Number.isFinite(at)?
+      calendarFocusBooking(task,at,previous,{includeCompleted:true,end:session.finishedAt}):null);
+    const switched=session.replay?.some(event=>event.action==='switch');
+    previous=switched?null:{...session,calendarBlock:booking};
+    if(!booking)continue;
+    const focusMs=switched?replaySessions([session]).at(0).segments.reduce((sum,segment)=>
+      sum+(segment.taskId===session.taskId?segment.end-segment.at:0),0):session.focusMs;
+    if(!focusMs)continue;
+    const {occurrence,blockId}=booking;
     const key=calendarFocusKey(session.taskId,occurrence,blockId);
-    totals.set(key,(totals.get(key)||0)+session.focusMs);
+    totals.set(key,(totals.get(key)||0)+focusMs);
   }
   return totals;
 }
@@ -326,14 +369,16 @@ export function calendarBlockProgress(task,blockId,occurrence,totals,now=Date.no
   if(!scheduled)return {status:'',focusMs:0};
   const key=calendarFocusKey(task.id,occurrence,blockId);
   const focusMs=totals.get(key)||0;
+  const overrunMs=Math.max(0,focusMs-scheduled.minutes*60000);
+  const actual={focusMs,...(overrunMs?{overrunMs}:{})};
   if(!openFocusBlock({task,occurrence,taskDay:scheduled.taskDay})){
-    const finishedEarly=earlyFinishes?.get(key)<+scheduled.end;
-    return {status:'done',focusMs,...(finishedEarly?{finishedEarly}:{})};
+    const finishedEarly=!overrunMs&&earlyFinishes?.get(key)<+scheduled.end;
+    return {status:'done',...actual,...(finishedEarly?{finishedEarly}:{})};
   }
   const {minutes}=scheduled;
   const target=minutes<=60?minutes:Math.floor(minutes/60)*50+Math.min(50,minutes%60);
   const status=focusMs>=target*60000?'focused':focusMs>0?'partial':scheduled.end<=now?'missed':'';
-  return {status,focusMs};
+  return {status,...actual};
 }
 
 // Expand local dates before converting to timestamps so a series keeps its wall-clock time.

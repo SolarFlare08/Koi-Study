@@ -1,4 +1,4 @@
-import {blockProgressLabels,calendarAllDayTasks,calendarBlockIsVisible,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
+import {calendarProgressLabel,calendarAllDayTasks,calendarBlockIsVisible,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
 import {summarizeWeek,weeklyPlannedTime,weeklyProjectProgress,weeklyStudySummary,weeklyVisualTimeline} from './weekly-planning.js';
@@ -221,13 +221,14 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const blocks=calendarBlocks(tasks,parseDay(day)).filter(block=>calendarBlockIsVisible(block,view==='calendar'||completed.checked,item=>blockProgress(item).focusMs));
     if (!blocks.length) return '';
     const row=block=>{
-      const {status,finishedEarly}=blockProgress(block);
+      const actual=blockProgress(block);
+      const {status,finishedEarly,overrunMs}=actual;
       const time=calendarBlockTimeLabel(block);
       const done=!openFocusBlock(block);
-      const progress=finishedEarly?'Finished early':blockProgressLabels[status]||'';
+      const progress=calendarProgressLabel(actual);
       const links=taskLinks?.get(block.task.id);
       const label=`${escape(block.task.text)}${taskPriority(block.task)===1?', important':''}, ${time}${links?.size?', linked work':''}`;
-      return `<button type="button" class="planner-event${done?' calendar-done':''}" data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-block-label="${label}" ${finishedEarly?'data-finished-early':''} data-priority="${taskPriority(block.task)}" ${taskColorAttributes(block.task.calendarColor)} data-important="${taskPriority(block.task)===1}" aria-label="${[label,progress].filter(Boolean).join(', ')}" ${links?.size?`title="${escape([...links].join(' · '))}"`:''}><time>${time}</time><span>${links?.size?'<i class="calendar-linked-indicator" aria-hidden="true">↳</i>':''}${escape(block.task.text)}</span><small class="calendar-block-state" ${progress?'':'hidden'}>${progress}</small></button>`;
+      return `<button type="button" class="planner-event${done?' calendar-done':''}" data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-block-label="${label}" ${finishedEarly?'data-finished-early':''} ${overrunMs?'data-focus-overrun':''} data-priority="${taskPriority(block.task)}" ${taskColorAttributes(block.task.calendarColor)} data-important="${taskPriority(block.task)===1}" aria-label="${[label,progress].filter(Boolean).join(', ')}" ${links?.size?`title="${escape([...links].join(' · '))}"`:''}><time>${time}</time><span>${links?.size?'<i class="calendar-linked-indicator" aria-hidden="true">↳</i>':''}${escape(block.task.text)}</span><small class="calendar-block-state" ${progress?'':'hidden'}>${progress}</small></button>`;
     };
     const now=new Date(), minute=now.getHours()*60+now.getMinutes();
     const past=splitPast?blocks.filter(block=>block.end<=minute):[];

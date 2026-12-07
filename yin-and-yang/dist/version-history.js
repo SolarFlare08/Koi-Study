@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.4.1',date:'2026-12-07',title:'Accurate focus totals on Calendar',changes:[
+    'Count consecutive focus sessions against the same booking when you continue after its scheduled end.',
+    'Mark overruns in purple and show the time over plan while keeping the original booking visible.'
+  ]},
   {version:'6.4.0',date:'2026-12-07',title:'Linked work on Calendar',changes:[
     'Build my week can plan estimated tasks using the dates of their linked milestones. Approval saves those blocks to Calendar and offers a jump to the first block.',
     'Calendar labels scheduled milestone tasks and prerequisites and shows their links in timed block details.'
