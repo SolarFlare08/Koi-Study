@@ -758,12 +758,13 @@ export const helpTopics = [
   {
     id:'build-week', group:'Calendar & planning', title:'Build a week around deadlines',
     summary:'Draft seven days of focus blocks and see which deadlines need attention.',
-    steps:['Set deadlines and estimates on your tasks. In Planner, choose `Build my week` or find it with `Ctrl+K`.',
+    steps:['Set estimates and deadlines on your tasks, or link estimated tasks to a dated project milestone. In Planner, choose `Build my week` or find it with `Ctrl+K`. When a task has both dates, the draft uses the earlier one.',
       'Choose the first day, available hours, daily study minutes, and cooldown between blocks. The cooldown defaults to five minutes and also applies to Plan to deadline, Plan tomorrow, and Replan today suggestions.',
       'Choose `Draft week` and review deadlines at risk. Expand `Why this time?` to see the deadline, free time, calendar commitments, and event buffers behind a suggestion.',
       'Choose `Compare drafts` to preview Lighter week at two thirds of your daily limit and Earlier finish at the full limit. Compare deadlines covered, the last new block, and spare study capacity. Select one to load it into the editable draft.',
       'Use `Edit block` to change its day, start, or duration. Use `Skip block` to set it aside, or `Restore block` under Skipped blocks to bring it back. The draft shows pending blocks and planned time.',
-      'Choose `Approve day` to add that date’s blocks to Calendar. Review or edit any remaining days separately.'],
+      'Choose `Approve day` to add that date’s blocks to Calendar. Use `Show on Calendar` in the confirmation to jump to the first block. Review or edit any remaining days separately.',
+      'Scheduled milestone tasks and prerequisites carry a small link indicator in Calendar. Open a timed block to see its milestone and task dependencies.'],
     action:'build-week', actionLabel:'Open Build my week', related:['estimate-ranges','deadline-plan','availability','workload']
   },
   {id:'estimate-ranges',group:'Calendar & planning',title:'Plan with likely and cautious estimates',summary:'See which days would lose spare time if tasks ran long.',steps:[

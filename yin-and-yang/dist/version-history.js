@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'6.4.0',date:'2026-12-07',title:'Linked work on Calendar',changes:[
+    'Build my week can plan estimated tasks using the dates of their linked milestones. Approval saves those blocks to Calendar and offers a jump to the first block.',
+    'Calendar labels scheduled milestone tasks and prerequisites and shows their links in timed block details.'
+  ]},
   {version:'6.3.31',date:'2026-12-06',title:'See planned and actual time on a block',changes:[
     'Keep the original Calendar block visible and fill in the share of time recorded as focus. Label early task completions and show both durations in block details.'
   ]},

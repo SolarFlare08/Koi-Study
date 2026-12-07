@@ -1,12 +1,34 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyCalendarReplan,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime} from '../dist/calendar.js';
+import {addTaskBlock,applyCalendarReplan,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
 import {afternoonReflow,agendaConflicts,agendaGaps,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
+import {calendarTaskLinks} from '../dist/project-planning.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('weekly planning uses linked milestone dates and the saved blocks appear on Calendar',()=>{
+  const task={id:'report',text:'Review results',projectId:'lab',estimate:40,repeat:'none'};
+  const dependent={id:'submit',text:'Submit report',projectId:'lab',estimate:20,prerequisiteIds:[task.id]};
+  const unscheduled={id:'other',text:'Sort references',estimate:10};
+  const tasks=[task,dependent,unscheduled];
+  const projects=[{id:'lab',milestones:[{name:'Lab hand-in',date:'2026-11-12',taskIds:[task.id,dependent.id]}]}];
+  const input={tasks,projects,events:[],history:[],availability:[],tasksById:new Map(tasks.map(item=>[item.id,item]))};
+  const settings={date:'2026-11-12',start:540,end:660,capacity:120};
+  const now=date(12,8),draft=draftStudyWeek(input,settings,now);
+  const [slot]=draft.days[0].slots;
+  assert.equal(slot.taskId,task.id);
+  assert.equal(slot.minutes,40);
+  assert.deepEqual(draftStudyWeek(input,{...settings,proposed:[slot]},now).invalid,[]);
+  assert.equal(draft.days[0].slots.length,1);
+  addTaskBlock(task,slot.date,timeValue(slot.start),slot.minutes);
+  const [block]=calendarBlocks(tasks,now);
+  assert.equal(block.task,task);
+  assert.equal(task.deadline,undefined);
+  assert.deepEqual([...calendarTaskLinks(tasks,projects).get(task.id)],['Milestone · Lab hand-in','Prerequisite for Submit report']);
+});
 
 test('catch-up review credits future bookings and identifies the latest missed repeat and held work',()=>{
   const now=date(13,10);

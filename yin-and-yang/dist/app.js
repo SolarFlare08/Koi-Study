@@ -58,7 +58,7 @@ import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,c
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
-import {taskTemplate,projectResource,validCautiousEstimate} from './project-planning.js';
+import {calendarTaskLinks,taskTemplate,projectResource,validCautiousEstimate} from './project-planning.js';
 import {validTemplateDay,loadDayTemplates,captureCalendarDay,previewCalendarDay,copyCalendarDay} from './calendar-day-templates.js';
 import {deadlinePace,estimateSamples,estimateSummary,suggestTaskEstimate,taskSplitSuggestion} from './planner-report.js';
 import {blockSplitPreview,loadRoutinePhase,routinePhases} from './state.js';
@@ -5259,6 +5259,7 @@ function saveQuickTaskColor(button){
 
 function calendarBlockPreview(){
   const task=state.tasks.find(item=>item.id===lastAnchor.dataset.task);
+  const links=task?calendarTaskLinks(state.tasks,state.projects).get(task.id):null;
   const {block:blockId,occurrence}=lastAnchor.dataset;
   const slot=task&&calendarTaskBlock(task,blockId,occurrence);
   const hasReference=Boolean(task?.reference),resume=hasHandoff(task)||hasReference;
@@ -5268,6 +5269,7 @@ function calendarBlockPreview(){
     ${slot?.pinned?`<p class="study-block-pin-status">${icon('pin')} <strong>Pinned</strong> · Kept in place by planning tools</p>`:''}
     <p id="block-focus-time"></p>
     <p id="block-actual-focus"></p>
+    ${links?.size?`<ul class="calendar-task-links" aria-label="Linked work">${[...links].map(link=>`<li>${escape(link)}</li>`).join('')}</ul>`:''}
     <p class="task-waiting" id="block-prerequisites" hidden></p>
     ${resume?`<section class="calendar-resume-context calendar-handoff" aria-labelledby="block-handoff-title">
       <h3 id="block-handoff-title">${hasHandoff(task)?'Last handoff':'Pinned reference'}</h3>
@@ -6599,7 +6601,7 @@ function timelineBlockAttributes(length,title,time,overlapping=false){
   const density=length<10?'marker':length<24?'compact':'full';
   return ` data-timeline-density="${density}"${density==='full'?'':` data-timeline-label="${escape(title+' · '+time+(overlapping?' · Overlap':''))}"`}${overlapping?' data-overlap':''}`;
 }
-function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=block.end,mini=false,clipOffset=0){
+function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=block.end,mini=false,clipOffset=0,taskLinks){
   const {task,blockId,lane,lanes,continues,occurrence}=block;
   const length=visibleEnd-visibleStart;
   const timeline=!mini&&workspace==='calendar';
@@ -6612,7 +6614,8 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const progress=task?progressForBlock(block):null;
   const progressLabel=progress?calendarProgressLabel(progress):'';
   const focusText=progress?.focusMs?`${durationWords(progress.focusMs)} focus`:'';
-  const displayTime=[time,focusText,progress?.finishedEarly?progressLabel:''].filter(Boolean).join(' · ');
+  const links=taskLinks?.get(task?.id);
+  const displayTime=[time,focusText,progress?.finishedEarly?progressLabel:'',...(links||[])].filter(Boolean).join(' · ');
   const density=mini?` data-agenda-density="${length<14?'marker':length<28?'compact':'full'}"`:
     timeline?timelineBlockAttributes(length,slot?.pinned&&!block.event?`${name} · Pinned`:name,displayTime,block.overlapping):'';
   let handles='';
@@ -6627,12 +6630,12 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const done=!openFocusBlock(block);
   const important=taskPriority(task)===1;
   const pinned=slot?.pinned?', pinned':'';
-  const label=`Open ${escape(title)}${important?', important':''}${pinned}${overlap}`;
+  const label=`Open ${escape(title)}${important?', important':''}${pinned}${overlap}${links?.size?', linked work':''}`;
   const offset=clipOffset+(continues&&slot?1440-slot.start.getHours()*60-slot.start.getMinutes():0);
   const fill=calendarFocusFillMinutes(progress.focusMs,offset,length);
   const shade=`--focus-fill-minutes:${fill};--focus-fill:${100*fill/length}%;`;
   return `<button type="button" draggable="${!pinned}" class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(task.calendarColor,placement+shade)}${density} ${pinned?'data-study-pinned':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} aria-label="${[label,progressLabel,escape(focusText)].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape([name,displayTime].join(' · '))}${pinned}${overlap}">
-    <i class="calendar-focus-fill" aria-hidden="true"></i><strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span><span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
+    <i class="calendar-focus-fill" aria-hidden="true"></i><strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span><span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
 }
 
 function renderCalendar(){
@@ -6849,6 +6852,7 @@ function renderPlannerDays(now=new Date()){
   const today=dayKey(now),minute=now.getHours()*60+now.getMinutes();
   const tasks=planner.calendarTasks(),showCompleted=workspace==='calendar'||$('#planner-completed').checked,events=shownCalendarEvents();
   const actual=workspace==='calendar'&&actualCalendar;
+  const taskLinks=workspace==='calendar'&&!actual?calendarTaskLinks(state.tasks,state.projects):null;
   const eventRanges=actual?[]:events.map(event=>({event,
     start:event.day?+new Date(event.day+'T00:00:00'):event.start,
     end:event.day?+new Date(event.endDay+'T00:00:00'):event.end,
@@ -6869,10 +6873,13 @@ function renderPlannerDays(now=new Date()){
     const dayLabel=escape(date.toLocaleDateString([],{dateStyle:'full'}));
     const heading=workspace==='calendar'?`<button class="calendar-day-heading" type="button" data-calendar-day="${key}" aria-label="Open day view for ${dayLabel}">${stamp}</button>`:`<div class="calendar-day-heading">${stamp}</div>`;
     const header=`${heading}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create?subscriptionRenewalsMarkup(date):''}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
-      ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>`<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape(task.text)}">${escape(task.text)}</button>`).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
+      ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>{
+        const links=taskLinks?.get(task.id);
+        return `<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(task.calendarColor)} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,...(links||[])].join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</button>`;
+      }).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
     const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>calendarBlockIsVisible(block,showCompleted,item=>progressForBlock(item).focusMs));
     const layout=layoutBlocks(actual?replayBlocks(sessions,date,$('#calendar-project').value):[...planned,...timedCalendarRituals(date)]);
-    const blocks=layout.map(block=>actual?actualBlockMarkup(block):calendarBlockMarkup(block,date)).join('');
+    const blocks=layout.map(block=>actual?actualBlockMarkup(block):calendarBlockMarkup(block,date,undefined,undefined,false,0,taskLinks)).join('');
     const bufferedEvents=create?nearbyEvents.filter(event=>event.bufferBefore||event.bufferAfter):[];
     const bands=calendarBufferBands(bufferedEvents,date);
     const buffers=bands.map(({edge,start,end})=>
@@ -8367,7 +8374,7 @@ function openWeekBuilder(anchor){
 }
 
 function weekData(){
-  return {tasks:gardenTasks(),events:state.calendarEvents,history:state.history,availability:state.availability,tasksById:taskIndex()};
+  return {tasks:gardenTasks(),projects:state.projects,events:state.calendarEvents,history:state.history,availability:state.availability,tasksById:taskIndex()};
 }
 function currentWeekDraft(proposed){
   return draftStudyWeek(weekData(),{...weekSettings,proposed});
@@ -8533,6 +8540,7 @@ function approveWeekDay(date){
     return;
   }
   const tasks=taskIndex(), previous=new Map();
+  let destination;
   for(const slot of slots){
     const task=tasks.get(slot.taskId);
     if(!previous.has(task)){
@@ -8540,6 +8548,7 @@ function approveWeekDay(date){
       task.blocks=[...(task.blocks||[])];
     }
     const block=addTaskBlock(task,date,timeValue(slot.start),slot.minutes);
+    destination??={taskId:task.id,blockId:block.id,date};
     if(slot.occurrence)block.taskDay=slot.occurrence;
   }
   if(!persist()){
@@ -8562,7 +8571,7 @@ function approveWeekDay(date){
     weekDraft=currentWeekDraft(weekSlots);
     if(activePanel==='build-week')refreshPanel();
   };
-  confirmChange(`${slots.length} focus ${slots.length===1?'block':'blocks'} added for ${shortScheduleDate(date)}.`,undo);
+  confirmChange(`${slots.length} focus ${slots.length===1?'block':'blocks'} added for ${shortScheduleDate(date)}.`,undo,undefined,destination);
 }
 
 let catchUpSettings,catchUpPreview;

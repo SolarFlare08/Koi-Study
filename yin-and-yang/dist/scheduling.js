@@ -2,7 +2,7 @@ import {allDayEvents, calendarBlocks, calendarFocusKey, calendarTaskBlock, focus
 import {dayKey, taskOccursOn, taskPriority, taskStatus, unfinishedPrerequisites} from './state.js';
 import {unavailableRanges} from './availability.js';
 import {replaySessions} from './focus-replay.js';
-import {validCautiousEstimate} from './project-planning.js';
+import {taskPlanningDeadlines,validCautiousEstimate} from './project-planning.js';
 import {reviewDayCapacity} from './day-capacity.js';
 
 const dayMinutes = 24 * 60;
@@ -386,17 +386,7 @@ export function projectHealth(state,now=new Date()){
   const byId=new Map(tasks.map(task=>[task.id,task]));
   const ready=new Set(activeTasks.filter(task=>!task.waitingFor&&taskStatus(task,now)==='todo'&&!(task.snoozedUntil>today)&&
     !unfinishedPrerequisites(task,byId).length).map(task=>task.id));
-  const deadlineByTask=new Map(activeTasks.filter(task=>task.deadline).map(task=>[task.id,task.deadline]));
-  for(const project of activeProjects){
-    for(const milestone of project.milestones||[]){
-      for(const id of milestone.taskIds){
-        const task=byId.get(id);
-        if(task?.projectId!==project.id||task.repeat&&task.repeat!=='none'&&(task.completedOn||task.completions?.length))continue;
-        const existing=deadlineByTask.get(id);
-        if(!existing||milestone.date<existing)deadlineByTask.set(id,milestone.date);
-      }
-    }
-  }
+  const deadlineByTask=taskPlanningDeadlines(activeTasks,activeProjects);
   const timed=activeTasks.filter(task=>!task.done&&deadlineByTask.has(task.id))
     .map(task=>({...task,deadline:deadlineByTask.get(task.id)}))
     .sort((a,b)=>a.deadline.localeCompare(b.deadline)||taskPriority(a)-taskPriority(b));
@@ -741,7 +731,7 @@ function weeklyEstimateImpact(days,deadlines,workByTask,planned,today,tasksById,
   return {minutes,risks,days:impact};
 }
 
-export function draftStudyWeek({tasks, events, history, availability, tasksById}, {date, start, end, capacity,cooldown=0,proposed}, now = new Date()) {
+export function draftStudyWeek({tasks, projects=[], events, history, availability, tasksById}, {date, start, end, capacity,cooldown=0,proposed}, now = new Date()) {
   const first = new Date(`${date}T00:00:00`);
   const today = dayKey(now);
   if (!Number.isFinite(+first) || dayKey(first) !== date || date < today ||
@@ -757,7 +747,9 @@ export function draftStudyWeek({tasks, events, history, availability, tasksById}
 
   const last = days.at(-1).date;
   const risks = [];
-  const deadlines = tasks.filter(task => !task.done && task.deadline && task.deadline <= last)
+  const targets=taskPlanningDeadlines(tasks,projects);
+  const deadlines = tasks.filter(task => !task.done && targets.has(task.id) && targets.get(task.id) <= last)
+    .map(task=>task.deadline===targets.get(task.id)?task:{...task,deadline:targets.get(task.id)})
     .sort((a, b) => a.deadline.localeCompare(b.deadline) || taskPriority(a) - taskPriority(b));
   const workByTask=new Map(deadlines.filter(canPlanDeadline).flatMap(task=>{
     const deadline=new Date(`${task.deadline}T00:00:00`);

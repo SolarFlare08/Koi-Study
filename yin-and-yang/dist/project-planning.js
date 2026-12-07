@@ -56,6 +56,45 @@ export function milestoneProgress(milestone,tasksById){
   return {milestone,tasks,done,complete:tasks.length>0&&done===tasks.length};
 }
 
+export function taskPlanningDeadlines(tasks,projects){
+  const byId=new Map(tasks.map(task=>[task.id,task]));
+  const deadlines=new Map(tasks.filter(task=>task.deadline).map(task=>[task.id,task.deadline]));
+  for(const project of projects){
+    if(project.archived)continue;
+    for(const milestone of project.milestones||[]){
+      for(const id of milestone.taskIds){
+        const task=byId.get(id);
+        if(task?.projectId!==project.id||task.repeat&&task.repeat!=='none'&&(task.completedOn||task.completions?.length))continue;
+        const prior=deadlines.get(id);
+        if(!prior||milestone.date<prior)deadlines.set(id,milestone.date);
+      }
+    }
+  }
+  return deadlines;
+}
+
+export function calendarTaskLinks(tasks,projects){
+  const labels=new Map(),names=new Map(tasks.map(task=>[task.id,task.text]));
+  function add(id,label){
+    if(!labels.has(id))labels.set(id,new Set());
+    labels.get(id).add(label);
+  }
+  for(const project of projects){
+    if(project.archived)continue;
+    for(const {name,taskIds} of project.milestones||[]){
+      for(const id of taskIds)if(names.has(id))add(id,`Milestone · ${name}`);
+    }
+  }
+  for(const task of tasks){
+    for(const id of task.prerequisiteIds||[]){
+      if(!names.has(id))continue;
+      add(task.id,`Depends on ${names.get(id)}`);
+      add(id,`Prerequisite for ${task.text}`);
+    }
+  }
+  return labels;
+}
+
 export function projectFocusTime(history){
   const focus=new Map();
   for(const session of history){
