@@ -139,8 +139,21 @@ export const taskTypes={
   reading:{label:'Reading',color:'#548e8d'},
   study:{label:'Study',color:'jade'}
 };
-export const taskType=value=>Object.hasOwn(taskTypes,value)?value:'';
-export const taskDisplayColor=task=>task.calendarColor||taskTypes[taskType(task.type)]?.color||'';
+export const taskType=value=>typeof value==='string'&&(Object.hasOwn(taskTypes,value)||/^type:[a-f0-9-]{36}$/i.test(value))?value:'';
+const defaultTaskTypes=Object.entries(taskTypes).map(([id,type])=>({id,...type}));
+export const taskTypeOptions=catalog=>catalog?.length?catalog:defaultTaskTypes;
+export const taskTypeDefinition=(id,catalog)=>taskTypeOptions(catalog).find(type=>type.id===id);
+export const taskDisplayColor=(task,catalog)=>task.calendarColor||taskTypeDefinition(task.type,catalog)?.color||'';
+export function loadTaskTypeCatalog(value){
+  const types=new Map();
+  for(const item of Array.isArray(value)?value:[]){
+    const id=taskType(item?.id),label=typeof item?.label==='string'?item.label.trim().slice(0,40):'',color=taskCalendarColor(item?.color);
+    if(id&&label&&color)types.set(id,{id,label,color});
+  }
+  if(!types.size)return [];
+  for(const fallback of defaultTaskTypes)if(!types.has(fallback.id))types.set(fallback.id,fallback);
+  return [...types.values()];
+}
 export const taskCalendarColor=value=>Object.hasOwn(taskCalendarColors,value)?value:customCalendarColor(value);
 export function taskColorAttributes(value,style=''){
   const color=taskCalendarColor(value);
@@ -279,7 +292,7 @@ export function freshState() {
     replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], captureArchive:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
     taskBundles:[],activeBundle:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
-    actualActivities:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
+    taskTypeCatalog:[],actualActivities:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
 }
 export function routinePhases(value) {
   if(!Array.isArray(value)||value.length<2||value.length>12)return null;
@@ -437,6 +450,7 @@ export function loadState(storage) {
     if(Number.isInteger(raw.settings?.dailyFocusGoal)&&raw.settings.dailyFocusGoal>=5&&raw.settings.dailyFocusGoal<=720)base.settings.dailyFocusGoal=raw.settings.dailyFocusGoal;
     for (const mode of ['focus','break']) if (Number.isFinite(raw.settings?.[mode]) && raw.settings[mode]>=1/60 && raw.settings[mode]<=180) base.settings[mode]=raw.settings[mode];
     if (Array.isArray(raw.tasks)) base.tasks=raw.tasks.filter(t=>t && typeof t.id==='string' && typeof t.text==='string' && typeof t.done==='boolean').map(loadTask);
+    base.taskTypeCatalog=loadTaskTypeCatalog(raw.taskTypeCatalog);
     base.taskTemplates=Array.isArray(raw.taskTemplates)?raw.taskTemplates.map(taskTemplate).filter(Boolean):[];
     if (Array.isArray(raw.projects)) base.projects=raw.projects.filter(project=>project&&typeof project.id==='string'&&typeof project.name==='string').map(project=>({
       id:project.id,name:project.name,color:/^#[\da-f]{6}$/i.test(project.color)?project.color:'#d94b49',favorite:project.favorite===true,archived:project.archived===true,

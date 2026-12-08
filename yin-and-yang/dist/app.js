@@ -1,4 +1,4 @@
-import {STORAGE_KEY,freshState,loadState,remaining,startPause,startBlockFocus,skipPhase,reset,record,recoverTimer,consumeTimerWarning,dayCapacityModes,todayProgress,duration,formatDuration,formatTypedDuration,parseDuration,dayKey,taskOccursOn,taskStatus,taskCompletionId,recordTaskCompletion,taskEnergyLevels,taskFrequencies,taskCalendarColors,taskCalendarColor,taskColorAttributes,taskDisplayColor,taskType,taskTypes,repeatSettings,taskPriority,createsDependencyCycle,unfinishedPrerequisites,breakIdeaMinutes,breakIdeasThatFit,loadSoundtracks,startTaskTiming,resetTaskTiming,taskFinishBreak,overtimeElapsed,finishOvertime} from './state.js';
+import {STORAGE_KEY,freshState,loadState,remaining,startPause,startBlockFocus,skipPhase,reset,record,recoverTimer,consumeTimerWarning,dayCapacityModes,todayProgress,duration,formatDuration,formatTypedDuration,parseDuration,dayKey,taskOccursOn,taskStatus,taskCompletionId,recordTaskCompletion,taskEnergyLevels,taskFrequencies,taskCalendarColors,taskCalendarColor,taskColorAttributes,taskDisplayColor as resolveTaskColor,taskType,taskTypeOptions,taskTypeDefinition,loadTaskTypeCatalog,repeatSettings,taskPriority,createsDependencyCycle,unfinishedPrerequisites,breakIdeaMinutes,breakIdeasThatFit,loadSoundtracks,startTaskTiming,resetTaskTiming,taskFinishBreak,overtimeElapsed,finishOvertime} from './state.js';
 import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveningCamera,gardenFieldSketch,gardenGrowthMarkup,gardenLandmarkPositions,applySceneryAppearance,mountGardenPreview,applyGardenDesign,constellationLitPoints,mountainRidges,mountainCovers} from './scenery.js';
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
@@ -1319,6 +1319,7 @@ function pauseBundleForTask(taskId){
   const status=activeBundleStatus();
   if(status?.next&&!status.run.paused&&status.next.id!==taskId)state.activeBundle={...status.run,paused:true};
 }
+const taskDisplayColor=task=>resolveTaskColor(task,state.taskTypeCatalog);
 function taskIndex(){return new Map(state.tasks.map(task=>[task.id,task]));}
 function waitingOn(task){return task?.prerequisiteIds?.length?unfinishedPrerequisites(task,taskIndex()):[];}
 function focusedTask(date=new Date()){
@@ -4014,7 +4015,7 @@ function taskCard(task,status,date,currentId,prerequisites){
       <button type="button" class="task-more" aria-label="Actions for ${name}" aria-haspopup="menu" aria-expanded="false">⋯</button>
     </div>
     ${taskPriority(task)===1?'<span class="task-importance-badge">★ Important</span>':taskPriority(task)<4?'<span class="task-priority">Priority</span>':''}
-    ${taskTypeBadge(task)}
+    ${taskTypeBadge(task,state.taskTypeCatalog)}
     ${task.description?`<p class="task-description">${escape(task.description)}</p>`:''}
     ${details.length?`<p class="task-meta">${escape(details.join(' · '))}</p>`:''}
     ${prerequisites.length?`<p class="task-waiting">Waiting on ${escape(prerequisites.map(item=>item.text).join(', '))}</p>`:''}
@@ -5208,8 +5209,8 @@ function taskEditor(){
           <div class="task-calendar-options">
             <label class="task-important"><input type="checkbox" id="task-important" name="important" ${taskPriority(values)===1?'checked':''}> Important</label>
             <label class="task-calendar-color" for="task-type">Task type
-              <select id="task-type" name="taskType"><option value="">No type</option>${Object.entries(taskTypes).map(([key,type])=>
-                `<option value="${key}" ${values.type===key?'selected':''}>${type.label}</option>`).join('')}</select>
+              <select id="task-type" name="taskType"><option value="">No type</option>${taskTypeOptions(state.taskTypeCatalog).map(({id:key,label})=>
+                `<option value="${key}" ${values.type===key?'selected':''}>${escape(label)}</option>`).join('')}</select>
             </label>
             <label class="task-calendar-color" for="task-calendar-color">Task color
               <span class="task-color-swatch" ${taskColorAttributes(taskDisplayColor(values))} aria-hidden="true"></span>
@@ -5337,6 +5338,58 @@ function updateTaskCompletionButton(){
 function taskSectionOptions(projectId,current){
   const sections=state.projects.find(project=>project.id===projectId)?.sections||[];
   return '<option value="">No section</option>'+sections.map(section=>`<option value="${escape(section.id)}" ${section.id===current?'selected':''}>${escape(section.name)}</option>`).join('');
+}
+const taskTypeSwatches={jade:'#79ab92',lake:'#72a5cc',plum:'#a28bc2',rose:'#ca8baa',amber:'#d2af65',clay:'#d1927b'};
+let taskTypeEditorBaseline='';
+function taskTypeEditorRow(type,newType=false){
+  const color=taskTypeSwatches[type.color]||type.color;
+  const title=escape(type.label||'new type');
+  return `<div class="task-type-editor-row" data-type-id="${escape(type.id)}" data-original-color="${escape(type.color)}">
+    <label><span class="sr-only">Type name</span><input name="label" maxlength="40" placeholder="e.g. Problem set" value="${escape(type.label)}" required></label>
+    <label class="type-editor-color"><span class="sr-only">Color for ${title}</span><input type="color" name="color" value="${color}" title="Color for ${title}"></label>
+    <div class="type-editor-order">
+      <button type="button" data-task-type-step="-1" aria-label="Move ${title} up">↑</button>
+      <button type="button" data-task-type-step="1" aria-label="Move ${title} down">↓</button>
+      ${newType?'<button type="button" data-remove-new-type aria-label="Remove new type">×</button>':''}
+    </div></div>`;
+}
+function taskTypesMarkup(){
+  return `${header('PLANNER','Task types')}
+    <form id="task-types-form" class="workspace-editor-form">
+      <p class="panel-subtle">Set the names, colors, and order used when you sort by Task type.</p>
+      <div id="task-type-editor-list">${taskTypeOptions(state.taskTypeCatalog).map(type=>taskTypeEditorRow(type)).join('')}</div>
+      <p class="event-error" role="alert" hidden></p>
+      <div class="panel-actions"><button type="button" class="text-button" id="add-custom-task-type">+ Add type</button>
+        <button type="submit" class="panel-primary">Save task types</button></div>
+    </form>`;
+}
+function updateTaskTypeOrderControls(){
+  const list=$('#task-type-editor-list');
+  for(const row of list.children){
+    row.querySelector('[data-task-type-step="-1"]').disabled=row===list.firstElementChild;
+    row.querySelector('[data-task-type-step="1"]').disabled=row===list.lastElementChild;
+  }
+}
+function saveTaskTypeCatalog(form){
+  const rows=[...form.querySelectorAll('[data-type-id]')].map(row=>{
+    const color=row.querySelector('[name="color"]').value;
+    const original=row.dataset.originalColor;
+    return {id:row.dataset.typeId,label:row.querySelector('[name="label"]').value.trim(),
+      color:color===(taskTypeSwatches[original]||original)?original:color};
+  });
+  const fail=message=>{
+    const error=form.querySelector('[role="alert"]');error.hidden=false;error.textContent=message;
+  };
+  const names=rows.map(row=>row.label.toLocaleLowerCase());
+  if(names.includes(''))return fail('Enter a name for each task type.');
+  if(new Set(names).size!==names.length)return fail('Give each task type a different name.');
+  const previous=state.taskTypeCatalog;
+  if(JSON.stringify(previous)!==taskTypeEditorBaseline)return fail('Task types changed in another window. Reopen this editor to review the latest list.');
+  state.taskTypeCatalog=loadTaskTypeCatalog(rows);
+  if(!persist()){state.taskTypeCatalog=previous;return fail('Could not save task types.');}
+  closePanel(false);refreshTasks();
+  ([...calendarPanel.querySelectorAll('[data-manage-task-types]')].find(button=>button.getClientRects().length)||$('#planner-heading')).focus({preventScroll:true});
+  toast('Task types saved.');
 }
 function taskColorPicker(task){
   const color=taskCalendarColor(task.calendarColor);
@@ -6103,6 +6156,7 @@ function runAdminSandbox(action){
 function panelContent(id){
   if(id==='subscriptions')return subscriptionsMarkup();
   if(id==='task-reminders')return taskRemindersMarkup();
+  if(id==='task-types')return taskTypesMarkup();
   if(id==='actual-activity')return actualActivityMarkup();
   if(id==='event-attendance')return eventAttendanceMarkup();
   if(id==='duplicate-task')return duplicateTaskMarkup();
@@ -6494,7 +6548,7 @@ function taskEditValues(task,tasks){
     Date:task.date||'', Time:task.time||'', Repeat:task.repeat==='interval'?`Every ${task.repeatEvery} days`:taskFrequencies[task.repeat||'none'],
     'Likely estimate':task.estimate??'', 'Cautious estimate':task.cautiousEstimate??'', 'Minimum useful time':task.minimumUsefulMinutes??'', Energy:task.energy||'',
     Deadline:task.deadline||'', Snooze:task.snoozedUntil||'', Priority:`P${taskPriority(task)}`,
-    'Task type':taskTypes[taskType(task.type)]?.label||'', Color:task.calendarColor||'',
+    'Task type':taskTypeDefinition(task.type,state.taskTypeCatalog)?.label||'', Color:task.calendarColor||'',
     Labels:(task.labels||[]).join(', '), Reminder:task.reminderAt?new Date(task.reminderAt).toLocaleString():'',
     Prerequisites:(task.prerequisiteIds||[]).map(id=>tasks.find(item=>item.id===id)?.text||id).join(', '),
     'Waiting for':[waiting?.subject,waiting?.followUp,waiting?.decisionOn,waiting?.fallback].filter(Boolean).join('\n'),
@@ -6602,6 +6656,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='focus-task')focusPlanView='order';
   if(id==='appearance')seasonPreview=effectiveAppearance.season;
   if(id==='garden-studio')studio.open();
+  if(id==='task-types')taskTypeEditorBaseline=JSON.stringify(state.taskTypeCatalog);
   selectedLandmark=landmarkIndex;
   if(selectedLandmark!==null)$(`[data-garden-landmark="${selectedLandmark}"]`)?.classList.add('landmark-selected');
   activePanel=id;lastAnchor=anchor;anchor?.setAttribute('aria-expanded','true');
@@ -6615,6 +6670,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='actual-activity')panel.classList.add('task-editor','event-editor','actual-activity-panel');
   if(id==='actual-day-draft')panel.classList.add('task-editor','event-editor','actual-day-draft-panel');
   if(id==='event-attendance')panel.classList.add('task-editor','event-editor','attendance-panel');
+  if(id==='task-types'){panel.classList.add('task-editor','event-editor','task-types-panel');updateTaskTypeOrderControls();}
   if(id==='focus-task')panel.classList.add('focus-plan-panel');
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
@@ -10355,6 +10411,8 @@ calendarPanel.addEventListener('change',event=>{
   renderCalendar();
 });
 calendarPanel.addEventListener('click',event=>{
+  const manageTaskTypes=event.target.closest('[data-manage-task-types]');
+  if(manageTaskTypes){openPanel('task-types',manageTaskTypes);return;}
   const reminderButton=event.target.closest('[data-open-task-reminders]');
   if(reminderButton){openPanel('task-reminders',reminderButton);return;}
   const subscription=event.target.closest('[data-subscriptions],[data-open-subscription]');
@@ -10651,6 +10709,26 @@ function changeSound(key,value){
 }
 
 root.addEventListener('click',e=>{
+  if(activePanel==='task-types'){
+    const list=$('#task-type-editor-list');
+    const step=e.target.closest('[data-task-type-step]');
+    if(step){
+      const row=step.closest('[data-type-id]');
+      if(step.dataset.taskTypeStep==='-1'&&row.previousElementSibling)list.insertBefore(row,row.previousElementSibling);
+      if(step.dataset.taskTypeStep==='1'&&row.nextElementSibling)list.insertBefore(row.nextElementSibling,row);
+      updateTaskTypeOrderControls();
+      (step.disabled?row.querySelector('[data-task-type-step]:enabled'):step)?.focus();
+      return;
+    }
+    if(e.target.closest('#add-custom-task-type')){
+      list.insertAdjacentHTML('beforeend',taskTypeEditorRow({id:`type:${crypto.randomUUID()}`,label:'',color:'#548e8d'},true));
+      updateTaskTypeOrderControls();list.lastElementChild.querySelector('[name="label"]').focus();return;
+    }
+    const remove=e.target.closest('[data-remove-new-type]');
+    if(remove){
+      remove.closest('[data-type-id]').remove();updateTaskTypeOrderControls();$('#add-custom-task-type').focus();return;
+    }
+  }
   if(e.target.closest('#clear-event-attendance')){clearEventAttendance();return;}
   if(e.target.closest('#open-attendance-event-edit')){
     const event=state.calendarEvents.find(item=>item.id===attendanceTarget.eventId);
@@ -11440,6 +11518,7 @@ root.addEventListener('change',event=>{
 });
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='task-types-form')return saveTaskTypeCatalog(e.target);
   if(e.target.id==='event-attendance-form')return saveEventAttendance(e.target);
   if(e.target.id==='actual-activity-form')return saveActualActivity(e.target);
   if(e.target.id==='task-reminder-form')return saveTaskReminder(e.target);
@@ -12097,7 +12176,7 @@ window.addEventListener('storage',e=>{
     state=loadState(storage);savedSchedule=snapshotSchedule(state);syncSound();checkCompletion();refreshTasks();stickyBoard.render();renderCaptures();
     if(workspace==='reading')reading.refreshFromStorage();
     if(workspace==='journal')journal.refresh();
-    if(activePanel&&activePanel!=='daily-ritual'&&!visiblePanel()?.contains(document.activeElement))refreshPanel();
+    if(activePanel&&!['daily-ritual','task-types'].includes(activePanel)&&!visiblePanel()?.contains(document.activeElement))refreshPanel();
   }
   if(key===null||key?.startsWith(CAPTURE_PREFIX))renderCaptures();
 });

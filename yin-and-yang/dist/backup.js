@@ -164,6 +164,15 @@ export function planBackupRestore(storage,current,incoming,sections){
   }
   section('planner','Planner','Tasks, bundles, scheduled blocks, exam plans, and the mistake notebook.',apply=>{
     stateList(apply,'tasks','Tasks');stateList(apply,'projects','Projects');stateList(apply,'taskTemplates','Task templates');
+    if(incoming.state.taskTypeCatalog.length){
+      const restored=new Map(incoming.state.taskTypeCatalog.map(type=>[type.id,type]));
+      const catalog=[...restored.values(),...current.taskTypeCatalog.filter(type=>!restored.has(type.id))];
+      if(comparable(catalog)!==comparable(current.taskTypeCatalog)){
+        details.push({label:'Task types and order',added:current.taskTypeCatalog.length?0:1,replaced:current.taskTypeCatalog.length?1:0,unchanged:0,
+          changes:[backupConflict('Task types and order',current.taskTypeCatalog,catalog)]});
+        if(apply){state.taskTypeCatalog=catalog;stateChanged=true;}
+      }
+    }
     stateList(apply,'plannerFilters','Saved views');stateList(apply,'plannerLabels','Labels',item=>item);
     stateList(apply,'taskActivity','Task completions');stateList(apply,'scheduleMoves','Schedule moves');
     stateList(apply,'mistakes','Mistake notebook');
@@ -276,7 +285,7 @@ export function applyBackupRestore(storage,plan){writeBackupChanges(storage,plan
 
 const plainRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const rehearsalSections={
-  planner:{lists:['tasks','projects','taskTemplates','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles'],
+  planner:{lists:['tasks','projects','taskTemplates','taskTypeCatalog','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles'],
     fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone']},
   calendar:{lists:['calendars','hiddenCalendars','calendarEvents','actualActivities','eventAttendance','subscriptions','calendarDayTemplates','availability','calendarOpenings','calendarImports'],fields:['calendarTheme','ritualSchedules','actualTomorrowDraft']},
   notes:{lists:['stickyNotes','captureArchive','processedCaptures','notePins','noteAreas'],fields:['notes']},

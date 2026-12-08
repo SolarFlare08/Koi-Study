@@ -14,7 +14,8 @@ import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readi
 import {loadReadingPlan,readingDay,readingWeekPlan,updatePageBookmark} from '../dist/reading-progress.js';
 import {readingIndexKey,readingRoomLayout,updateReadingRoom} from '../dist/reading-rooms.js';
 import {youtubeContent,youtubeLinks} from '../dist/youtube-embed.js';
-import {dayKey,STORAGE_KEY,freshState,loadState,taskPriority} from '../dist/state.js';
+import {dayKey,STORAGE_KEY,freshState,loadState,loadTaskTypeCatalog,taskPriority} from '../dist/state.js';
+import {weeklyTaskTypeTime} from '../dist/weekly-planning.js';
 import {matchCommands} from '../dist/command-palette.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {parseCalendarImport} from '../dist/calendar-import.js';
@@ -27,6 +28,32 @@ import {gardenPropBounds,gardenScenery,gardenSceneryObject,snapGardenPoint,loadG
 import {activityRecord,actualActivityBlocks,actualActivityGap} from '../dist/actual-activities.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from '../dist/actual-day-draft.js';
 import {attendanceBlocks,attendanceRecord} from '../dist/event-attendance.js';
+
+test('weekly type report clips bookings and splits paired focus while preserving custom type order in backups',()=>{
+  const state=freshState(),id='type:10000000-0000-4000-8000-000000000001',min=60000;
+  const sunday='2026-12-06',monday='2026-12-07';
+  const start=+new Date(sunday+'T23:50'),first=+new Date(monday+'T00:00');
+  state.taskTypeCatalog=loadTaskTypeCatalog([{id,label:'Problem set',color:'#aa6677'}]);
+  state.tasks=[
+    {id:'problem',text:'Problem set',type:id,date:sunday,time:'23:50',estimate:20,done:false},
+    {id:'reading',text:'Read chapter',type:'reading',date:monday,time:'13:00',estimate:30,done:false}
+  ];
+  state.history=[{id:'focus',mode:'focus',outcome:'completed',taskId:'problem',focusMs:20*min,finishedAt:first+10*min,replay:[
+    {action:'start',at:start,taskId:'problem',title:'Problem set'},
+    {action:'pair',at:first+2*min,taskId:'problem',title:'Problem set',pairedTask:{id:'reading',title:'Read chapter'}},
+    {action:'finish',at:first+10*min,taskId:'problem',title:'Problem set'}
+  ]}];
+  const groups=weeklyTaskTypeTime(state,state.tasks,new Date(monday+'T12:00'),first+24*60*min);
+  assert.deepEqual(groups.map(group=>[group.type.id,group.planned/min,group.actual/min]),[[id,10,6],['reading',30,4]]);
+  assert.equal(groups[1].tasks[0].title,'Read chapter');
+  const entries=new Map();
+  const storage={getItem:key=>entries.get(key)??null,setItem:(key,value)=>entries.set(key,value)};
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['planner'])));
+  const restored=loadState(storage);
+  assert.equal(restored.taskTypeCatalog[0].id,id);
+  assert.equal(restored.tasks[0].type,id);
+});
 
 test('attendance is per occurrence, clips at midnight, and restores with Calendar',()=>{
   const day='2026-12-08',next='2026-12-09';

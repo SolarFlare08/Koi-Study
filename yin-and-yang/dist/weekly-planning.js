@@ -1,11 +1,49 @@
 import {calendarAllDayTasks,calendarBlocks,calendarTaskBlock,allDayEvents,layoutBlocks,planningEventRanges,shiftDay,timeMinutes,weekDays} from './calendar.js';
-import {dayKey,taskOccursOn,taskStatus} from './state.js';
+import {dayKey,taskOccursOn,taskStatus,taskTypeOptions} from './state.js';
 import {countReadingChapters} from './reading-shelf.js';
 import {reportEvents} from './planner-report.js';
 import {sessionHandoff} from './session-handoff.js';
 import {replayBlocks,replaySessions} from './focus-replay.js';
 import {unavailableRanges} from './availability.js';
 import {milestoneProgress} from './project-planning.js';
+
+export function weeklyTaskTypeTime(state,tasks,date,now=Date.now()){
+  const days=weekDays(date),start=+days[0],end=+shiftDay(days[6],1);
+  const taskIndex=new Map(state.tasks.map(task=>[task.id,task]));
+  const types=[...taskTypeOptions(state.taskTypeCatalog),{id:'',label:'No type'}];
+  const groups=new Map(types.map(type=>[type.id,{type,planned:0,actual:0,tasks:new Map()}]));
+  const clip=(from,to,limit)=>Math.max(0,Math.min(to,limit)-Math.max(from,start));
+  const add=(id,title,key,ms)=>{
+    if(!ms)return;
+    const task=taskIndex.get(id);
+    const group=groups.get(task?.type)||groups.get('');
+    const rowKey=id?`task:${id}`:`title:${title}`;
+    const row=group.tasks.get(rowKey)||{id,title:task?.text||title||'Unassigned focus',planned:0,actual:0,available:Boolean(task)};
+    row[key]+=ms;
+    group[key]+=ms;
+    group.tasks.set(rowKey,row);
+  };
+  const seen=new Set();
+  for(const day of days){
+    for(const {task,blockId,occurrence} of calendarBlocks(tasks,day)){
+      const key=JSON.stringify([task.id,blockId,occurrence]);
+      if(seen.has(key))continue;
+      seen.add(key);
+      const slot=calendarTaskBlock(task,blockId,occurrence);
+      if(slot)add(task.id,task.text,'planned',clip(+slot.start,+slot.end,end));
+    }
+  }
+  for(const session of replaySessions(state.history.filter(item=>item.finishedAt>=start),state.timer,+now)){
+    for(const segment of session.segments){
+      const ms=clip(segment.at,segment.end,Math.min(end,+now)),pair=segment.pairedTask;
+      add(segment.taskId,segment.title,'actual',pair?ms/2:ms);
+      if(pair)add(pair.id,pair.title,'actual',ms/2);
+    }
+  }
+  return [...groups.values()].filter(group=>group.planned||group.actual).map(group=>({
+    ...group,tasks:[...group.tasks.values()].sort((a,b)=>b.planned+b.actual-a.planned-a.actual||a.title.localeCompare(b.title))
+  }));
+}
 
 export function weeklyVisualTimeline(state,tasks,date,now=Date.now()){
   const dates=weekDays(date),first=dayKey(dates[0]),last=dayKey(dates[6]);

@@ -1,12 +1,13 @@
-import {dayKey,taskColorAttributes,taskOccursOn,taskPriority,taskStatus,taskType,taskTypes} from './state.js';
+import {dayKey,taskColorAttributes,taskOccursOn,taskPriority,taskStatus,taskType,taskTypeDefinition} from './state.js';
 import {openFocusBlock, scheduledTaskTime, shiftDay, timeValue, weekDays} from './calendar.js';
 import {taskReference} from './focus-reference.js';
 import {rubricPoints} from './rubric.js';
 import {handoffLink} from './session-handoff.js';
 
-export function taskTypeBadge(task){
-  const type=taskTypes[taskType(task.type)];
-  return type?`<span class="task-type-badge" ${taskColorAttributes(type.color)}>${type.label}</span>`:'';
+export function taskTypeBadge(task,catalog){
+  const type=taskTypeDefinition(task.type,catalog);
+  const label=type?.label.replace(/[&<>]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[char]));
+  return type?`<span class="task-type-badge" ${taskColorAttributes(type.color)}>${label}</span>`:'';
 }
 
 const weekdays = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];

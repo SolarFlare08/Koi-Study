@@ -1,4 +1,10 @@
 export const releases = [
+  {version:'6.4.14',date:'2026-12-08',title:'Weekly time by task type',changes:[
+    'Compare booked time and recorded focus by type in Weekly Review. Expand any type to inspect or open its tasks.'
+  ]},
+  {version:'6.4.13',date:'2026-12-08',title:'Custom task types',changes:[
+    'Create and rename task types, pick their colors, and reorder how they appear in Planner and Weekly Review.'
+  ]},
   {version:'6.4.12',date:'2026-12-08',title:'Confirm event attendance',changes:[
     'Mark timed events Attended, Missed, or Ended early for a specific date. Confirmed time appears in Actual time and Overlay at the start and duration you enter.'
   ]},

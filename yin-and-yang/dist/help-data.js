@@ -497,6 +497,7 @@ export const helpTopics = [
       'Enter the name. Add a description, next step, subtasks (one per line), and a comment if useful.',
       'The full task editor uses the same layout in Garden, Planner, and Calendar. Set project, schedule, estimate, deadline, labels, and other properties on the right. On a narrow screen, choose `Jump to schedule` to reach the date field.',
       'Choose a Task type in the editor, such as Assignment, Exam prep, or Reading. The type gives the task a badge and a default Calendar color. Choose a different Task color to override it. In Planner, select Sort by → Task type to group the list.',
+      'Open Task types in Planner to add a type, rename it, or pick its color. Use the up and down buttons to set the group order, then choose Save task types.',
       'Set `Snooze until` to keep the task out of the focus queue until that date. Its schedule and deadline stay visible in Planner. Clear the date to bring it back early.',
       'Expand `Task templates` and choose `Save as template` to reuse a task’s subtasks, labels, and estimate. In a new task, select a saved template and choose `Use template`. Review the draft and save it as a task.',
       'Choose `Save task` in the footer, which stays visible as you scroll. Click the task’s title to edit it again. Closing the editor returns you to the same scroll position in the task list or calendar.',
@@ -744,6 +745,13 @@ export const helpTopics = [
       'Select a timer block to see its start, pauses, resumptions, and end. Focus blocks also show task switches. Blank periods are untracked. Calendar bookings and imported events don’t create actual time records.',
       'Choose `Planned` to return to scheduling. Older focus sessions with only a duration and finish time are marked Estimated. Breaks saved before break timing was recorded have no slot on the timeline.'],
     action:'focus-replay', actionLabel:'Open Actual calendar', related:['calendar','block-focus','resume','reporting']
+  },
+  {
+    id:'weekly-task-type-time',group:'Calendar & planning',title:'Compare weekly time by task type',
+    summary:'See booked and recorded focus time for your own task types.',
+    steps:['Go to Planner → Weekly review and choose a week. In Time by task type, compare the booked and focused times, then expand a group to see the individual tasks.',
+      'Select a task name to open its editor. Booked time includes timed task blocks in that week. Pauses are excluded from focus time, and minutes shared by paired tasks are split evenly.'],
+    action:'planner',actionLabel:'Open Planner',related:['tasks','weekly-review']
   },
   {
     id:'event-attendance',group:'Calendar & planning',title:'Record event attendance',
