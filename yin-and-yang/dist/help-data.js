@@ -746,6 +746,14 @@ export const helpTopics = [
     action:'focus-replay', actionLabel:'Open Actual calendar', related:['calendar','block-focus','resume','reporting']
   },
   {
+    id:'event-attendance',group:'Calendar & planning',title:'Record event attendance',
+    summary:'Track the time you actually spent at a class, meeting, or other timed event.',
+    steps:['Once a timed event has started, open it in Calendar. Choose Attended, Missed, or Ended early. For attended time, set the actual start and enter the minutes you were there.',
+      'Choose Save attendance. Actual time and Overlay show the recorded interval and an attended total. Missed events carry a status on the planned block and contribute zero attended time.',
+      'Attendance applies to the date you opened, including repeating and imported events. Reopen an attendance block to correct it. From a planned block, use Edit scheduled event or Calendar details to manage the booking.'],
+    action:'calendar',actionLabel:'Open Calendar',related:['events','focus-replay','calendar-overlay']
+  },
+  {
     id:'draft-actual-tomorrow', group:'Calendar & planning',title:'Draft tomorrow from today’s Actual time',
     summary:'Reuse selected recorded blocks at the same hours tomorrow.',
     steps:['Open Calendar → Actual time and select Draft tomorrow. The preview starts with today’s saved focus, breaks, and manually logged activities.',
@@ -757,7 +765,7 @@ export const helpTopics = [
     id:'calendar-overlay', group:'Calendar & planning', title:'Overlay planned and actual time',
     summary:'See what you booked and what the timer recorded on the same timeline.',
     steps:['Open Calendar and select `Overlay` beside Planned and Actual time. Use Day, 3 days, or Week.',
-      'Planned blocks have a dashed edge behind the recording. Green shows focus, blue shows breaks, amber shows overtime, and purple shows manually logged activities. Each block opens its own details, and each day shows its recorded totals.',
+      'Planned blocks have a dashed edge behind the recording. The legend identifies focus, breaks, overtime, manually logged activities, and confirmed attendance. Each block opens its own details, and each day shows its recorded totals.',
       'On a planned task block with recorded focus, look for labels like Started 18 min late or Finished 12 min early. Open the block to compare the exact times. Open tasks show Last worked, and older starts that were reconstructed from duration are marked estimated. On short blocks, hover or open the block to read both labels.',
       'Switch between the views to compare the same dates and hour. From Month, Overlay opens a timed Day view.'],
     action:'calendar', actionLabel:'Open Calendar', related:['calendar','focus-replay','block-focus']

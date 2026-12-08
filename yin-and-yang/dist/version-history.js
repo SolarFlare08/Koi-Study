@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.12',date:'2026-12-08',title:'Confirm event attendance',changes:[
+    'Mark timed events Attended, Missed, or Ended early for a specific date. Confirmed time appears in Actual time and Overlay at the start and duration you enter.'
+  ]},
   {version:'6.4.11',date:'2026-12-08',title:'Draft tomorrow from Actual time',changes:[
     'Choose recorded focus, breaks, or logged activities to repeat at the same hours tomorrow. Review overlaps, then save the draft or schedule the selected blocks.'
   ]},

@@ -26,6 +26,27 @@ import {eveningCamera,renderLandscape,gardenGrowthMarkup,gardenLandmarkPositions
 import {gardenPropBounds,gardenScenery,gardenSceneryObject,snapGardenPoint,loadGardenArrangements,placeGardenArrangement} from '../dist/garden-layout.js';
 import {activityRecord,actualActivityBlocks,actualActivityGap} from '../dist/actual-activities.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from '../dist/actual-day-draft.js';
+import {attendanceBlocks,attendanceRecord} from '../dist/event-attendance.js';
+
+test('attendance is per occurrence, clips at midnight, and restores with Calendar',()=>{
+  const day='2026-12-08',next='2026-12-09';
+  const at=(date,time)=>+new Date(date+'T'+time);
+  const early=attendanceRecord({eventId:'class',day,title:'Lab',status:'early',
+    plannedStart:at(day,'23:30'),plannedEnd:at(next,'01:00'),start:at(day,'23:45'),end:at(next,'00:30')});
+  const missed=attendanceRecord({eventId:'class',day:next,title:'Lab',status:'missed',
+    plannedStart:at(next,'23:30'),plannedEnd:at('2026-12-10','01:00')});
+  assert.notEqual(early.id,missed.id);
+  assert.equal(attendanceRecord({...early,end:early.plannedEnd}),null);
+  const state=freshState(),entries=new Map();
+  const storage={getItem:key=>entries.get(key)??null,setItem:(key,value)=>entries.set(key,value)};
+  state.eventAttendance=[early,missed];
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['calendar'])));
+  const restored=loadState(storage);
+  assert.deepEqual(restored.eventAttendance,state.eventAttendance);
+  assert.deepEqual(attendanceBlocks(restored.eventAttendance,new Date(day+'T12:00')).map(({start,end})=>[start,end]),[[1425,1440]]);
+  assert.deepEqual(attendanceBlocks(restored.eventAttendance,new Date(next+'T12:00')).map(({start,end})=>[start,end]),[[0,30]]);
+});
 
 test('tomorrow draft uses actual timestamps and detects event buffers',()=>{
   const source='2026-12-08',target='2026-12-09',state=freshState();

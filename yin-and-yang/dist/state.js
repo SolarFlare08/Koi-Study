@@ -19,6 +19,7 @@ import {loadGardenGrowth} from './garden-growth.js';
 import {addReplayEvent,loadReplay} from './focus-replay.js';
 import {loadActualActivities} from './actual-activities.js';
 import {loadActualDayDraft} from './actual-day-draft.js';
+import {loadEventAttendance} from './event-attendance.js';
 import {loadExamPlans} from './exam-plans.js';
 import {loadDayTemplates} from './calendar-day-templates.js';
 import {calendarColor,customCalendarColor,customColorStyle,loadCalendarImports,loadCalendars,loadHiddenCalendars,calendarTheme} from './calendar-layers.js';
@@ -278,7 +279,7 @@ export function freshState() {
     replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], captureArchive:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
     taskBundles:[],activeBundle:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
-    actualActivities:[],actualTomorrowDraft:null,timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
+    actualActivities:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
 }
 export function routinePhases(value) {
   if(!Array.isArray(value)||value.length<2||value.length>12)return null;
@@ -354,6 +355,7 @@ export function loadState(storage) {
     base.calendarEvents=loadCalendarEvents(raw.calendarEvents);
     base.actualActivities=loadActualActivities(raw.actualActivities);
     base.actualTomorrowDraft=loadActualDayDraft(raw.actualTomorrowDraft);
+    base.eventAttendance=loadEventAttendance(raw.eventAttendance);
     base.subscriptions=loadSubscriptions(raw.subscriptions);
     base.calendarImports=loadCalendarImports(raw.calendarImports);
     if(Array.isArray(raw.calendarOpenings))base.calendarOpenings=raw.calendarOpenings.filter(item=>

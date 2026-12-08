@@ -8,6 +8,7 @@ import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCal
 import {actualScheduleSessions,actualScheduleTotals,addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
+import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
 import {currentFocusPause,editFocusPause,setPairedFocusTask} from './focus-replay.js';
 import {handoffLink,sessionHandoff,nextFocusSubtask} from './session-handoff.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
@@ -6103,6 +6104,7 @@ function panelContent(id){
   if(id==='subscriptions')return subscriptionsMarkup();
   if(id==='task-reminders')return taskRemindersMarkup();
   if(id==='actual-activity')return actualActivityMarkup();
+  if(id==='event-attendance')return eventAttendanceMarkup();
   if(id==='duplicate-task')return duplicateTaskMarkup();
   if(id==='course-sessions')return courseSessionsMarkup();
   if(id==='catch-up')return catchUpMarkup();
@@ -6612,6 +6614,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='task-reminders')panel.classList.add('task-editor','event-editor','task-reminders-panel');
   if(id==='actual-activity')panel.classList.add('task-editor','event-editor','actual-activity-panel');
   if(id==='actual-day-draft')panel.classList.add('task-editor','event-editor','actual-day-draft-panel');
+  if(id==='event-attendance')panel.classList.add('task-editor','event-editor','attendance-panel');
   if(id==='focus-task')panel.classList.add('focus-plan-panel');
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
@@ -6911,7 +6914,13 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
     handles=`${continues?'':'<span data-resize-edge="start" aria-hidden="true"></span>'}
       ${endsHere?'<span data-resize-edge="end" aria-hidden="true"></span>':''}`;
   }
-  if(block.event)return `<button type="button" class="calendar-block ${block.event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(block.event,placement)} data-calendar-event="${escape(block.event.id)}" data-event-day="${eventOccurrenceDay(block.event)}"${density} aria-haspopup="dialog" title="${escape(name)} · ${escape(time)}${overlap}" aria-label="${escape(name)}, ${escape(time)}, ${block.event.manual?'event':'imported event'}${overlap}"><strong>${escape(name)}</strong><span class="calendar-block-time">${escape(time)}</span>${handles}</button>`;
+  if(block.event){
+    const day=eventOccurrenceDay(block.event);
+    const status=state.eventAttendance.find(item=>item.id===attendanceId(block.event.id,day))?.status;
+    const detail=[time,status&&attendanceStatuses[status]].filter(Boolean).join(' · ');
+    const eventDensity=timeline?timelineBlockAttributes(length,name,detail,block.overlapping):density;
+    return `<button type="button" class="calendar-block ${block.event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(block.event,placement)} data-calendar-event="${escape(block.event.id)}" data-event-day="${day}"${eventDensity}${status?` data-attendance-status="${status}"`:''} aria-haspopup="dialog" title="${escape(name)} · ${escape(detail)}${overlap}" aria-label="${escape(name)}, ${escape(detail)}, ${block.event.manual?'event':'imported event'}${overlap}"><strong>${escape(name)}</strong><span class="calendar-block-time">${escape(detail)}</span>${handles}</button>`;
+  }
   const title=`${task.text}, ${date.toLocaleDateString([],{weekday:'long'})}, ${time}${continues?', continued from the previous day':''}`;
   const done=!openFocusBlock(block);
   const important=taskPriority(task)===1;
@@ -6990,7 +6999,7 @@ function calendarStartMinute(date,visibleDays){
     const blocks=layer==='actual'?[]:calendarBlocks(tasks,day,events);
     if(sessions){
       blocks.push(...replayBlocks(sessions,day,$('#calendar-project').value));
-      if($('#calendar-project').value==='all')blocks.push(...actualActivityBlocks(state.actualActivities,dayKey(day)));
+      if($('#calendar-project').value==='all')blocks.push(...actualActivityBlocks(state.actualActivities,dayKey(day)),...attendanceBlocks(visibleAttendance(),day));
     }
     for(const block of blocks){
       minute=Math.min(minute,Math.max(0,block.start-30));
@@ -7002,7 +7011,7 @@ function calendarStartMinute(date,visibleDays){
 function showPlannerCalendar(date,visibleDays,enteringTimeline){
   const focused=calendarGrid.contains(document.activeElement)&&document.activeElement.closest('button');
   const focusDate=focused&&focused.closest('[data-date]')?.dataset.date;
-  const focusKeys=['actualActivity','replaySession','replaySegment','task','block','occurrence','calendarEvent','eventDay','calendarDay','calendarAllDayCreate','ritualOpen','ritualCheck'];
+  const focusKeys=['eventAttendance','actualActivity','replaySession','replaySegment','task','block','occurrence','calendarEvent','eventDay','calendarDay','calendarAllDayCreate','ritualOpen','ritualCheck'];
   const switchingTimedView=workspace==='calendar'&&!enteringTimeline&&calendarLayoutDay&&
     Number(calendarPanel.dataset.visibleDays)!==visibleDays;
   // Use minutes so the same time stays under the sticky date header in the new view.
@@ -7085,13 +7094,15 @@ function focusReplayMarkup(){
     ${session.goal?`<p>Outcome · ${escape(session.goal)}</p>`:''}`;
 }
 function actualBlockMarkup(block){
-  if(block.activity){
-    const {activity,start,end,lane,lanes}=block;
-    const time=`${timeLabel(start)} – ${timeLabel(end)}`,kind=activityKinds[activity.kind];
-    const label=`${activity.title}, ${time}, ${kind}, logged activity`;
-    return `<button type="button" class="calendar-block replay-block actual-activity-block" data-actual-activity="${escape(activity.id)}"
-      ${timelineBlockAttributes(end-start,activity.title,`${time} · ${kind}`)} aria-haspopup="dialog" aria-label="${escape(label)}" title="${escape(label)}"
-      style="--start:${start};--length:${end-start};--lane:${lane};--lanes:${lanes}"><strong>${escape(activity.title)}</strong>
+  if(block.activity||block.attendance){
+    const {activity,attendance,start,end,lane,lanes}=block,entry=attendance||activity;
+    const time=`${timeLabel(start)} – ${timeLabel(end)}`,kind=attendance?attendanceStatuses[entry.status]:activityKinds[entry.kind];
+    const label=`${entry.title}, ${time}, ${kind}`;
+    const kindClass=attendance?'event-attendance-block':'actual-activity-block';
+    const idAttribute=attendance?'data-event-attendance':'data-actual-activity';
+    return `<button type="button" class="calendar-block replay-block ${kindClass}" ${idAttribute}="${escape(entry.id)}"
+      ${timelineBlockAttributes(end-start,entry.title,`${time} · ${kind}`)} aria-haspopup="dialog" aria-label="${escape(label)}" title="${escape(label)}"
+      style="--start:${start};--length:${end-start};--lane:${lane};--lanes:${lanes}"><strong>${escape(entry.title)}</strong>
       <span class="calendar-block-time">${time} · ${kind}</span></button>`;
   }
   const {session,segment,start,end,lane,lanes}=block;
@@ -7108,11 +7119,90 @@ function actualReplayKey(now){
   const t=state.timer;
   return JSON.stringify([state.history.length,state.history.at(-1)?.id,t.id,t.status,t.replay?.length,t.replay?.at(-1)?.at,['running','overtime'].includes(t.status)?Math.floor(+now/60000):null]);
 }
+let attendanceTarget=null;
+function eventAtOccurrence(event,day){
+  if(!event||!validTemplateDay(day))return null;
+  return calendarEventOccurrences([event],new Date(day+'T12:00:00')).find(item=>eventOccurrenceDay(item)===day)||null;
+}
+function visibleAttendance(){
+  return state.eventAttendance.filter(item=>!state.hiddenCalendars.includes(item.calendarId));
+}
+function openEventAttendance(anchor,eventId,day){
+  attendanceTarget={eventId,day,id:attendanceId(eventId,day)};
+  openPanel('event-attendance',anchor);
+  $('#event-attendance-form input:checked')?.focus({preventScroll:true});
+}
+function attendanceContext(){
+  const {id,eventId,day}=attendanceTarget;
+  const event=eventAtOccurrence(state.calendarEvents.find(item=>item.id===eventId),day);
+  const saved=state.eventAttendance.find(item=>item.id===id);
+  return {event,saved};
+}
+function eventAttendanceMarkup(){
+  const {event,saved}=attendanceContext();
+  if(!event&&!saved)return header('CALENDAR','Event unavailable');
+  const plannedStart=saved?.plannedStart??event.start,plannedEnd=saved?.plannedEnd??event.end;
+  const start=new Date(saved?.start??plannedStart);
+  const plannedFinish=dayKey(new Date(plannedEnd))===dayKey(new Date(plannedStart))?clockFormat.format(plannedEnd):taskReminderTime(plannedEnd);
+  const duration=Math.max(1,Math.min(10080,Math.floor(((saved?.end??Math.min(plannedEnd,Date.now()))-+start)/60000)));
+  const missed=saved?.status==='missed';
+  return `${header('EVENT ATTENDANCE',escape(event?.title||saved.title))}
+    <p class="attendance-planned">${escape(taskReminderTime(plannedStart))} – ${escape(plannedFinish)} planned</p>
+    <form id="event-attendance-form" class="workspace-editor-form">
+      <fieldset class="attendance-choices"><legend>What happened?</legend>
+        ${Object.entries(attendanceStatuses).map(([value,label])=>`<label>
+          <input type="radio" class="sr-only" name="status" value="${value}" ${saved?.status===value?'checked':''} required><span>${label}</span></label>`).join('')}
+      </fieldset>
+      <div class="attendance-time-fields" ${missed?'hidden':''}>
+        <div class="task-editor-grid"><label>Actual start date<input name="day" type="date" value="${dayKey(start)}" ${missed?'disabled':''} required></label>
+          <label>Actual start time<input name="time" type="time" value="${start.toTimeString().slice(0,5)}" ${missed?'disabled':''} required></label></div>
+        <label>Minutes attended<input name="minutes" type="number" min="1" max="10080" step="1" value="${duration}" ${missed?'disabled':''} required></label>
+      </div>
+      <p class="event-error" role="alert" hidden></p>
+      <div class="panel-actions">
+        ${event&&lastAnchor?.dataset.calendarEvent?`<button type="button" class="text-button" id="open-attendance-event-edit">${event.manual?'Edit scheduled event':'Calendar details'}</button>`:''}
+        ${saved?'<button type="button" class="text-button" id="clear-event-attendance">Clear attendance</button>':''}
+        <button type="submit" class="panel-primary">Save attendance</button>
+      </div>
+    </form>`;
+}
+function saveEventAttendance(form){
+  const fields=new FormData(form),status=fields.get('status'),{event,saved}=attendanceContext();
+  const previous=state.eventAttendance;
+  const fail=message=>{
+    const error=form.querySelector('[role="alert"]');
+    error.hidden=false;error.textContent=message;
+  };
+  if(!event&&!saved)return fail('This event is no longer available.');
+  const plannedStart=saved?.plannedStart??event.start,plannedEnd=saved?.plannedEnd??event.end;
+  const start=+new Date(`${fields.get('day')}T${fields.get('time')}`),end=start+Number(fields.get('minutes'))*60000;
+  if(status!=='missed'&&end>Date.now())return fail('Enter an end time that has already passed.');
+  if(status==='early'&&end>=plannedEnd)return fail('For Ended early, the recorded end must be before the scheduled end.');
+  const item=attendanceRecord({...attendanceTarget,title:event?.title||saved.title,status,plannedStart,plannedEnd,start,end,
+    calendarId:event?eventCalendarId(event,state.calendars):saved.calendarId});
+  if(!item)return fail('Choose a status and enter a valid start and duration.');
+  state.eventAttendance=[...previous.filter(record=>record.id!==item.id),item];
+  if(!persist()){state.eventAttendance=previous;return fail('Could not save attendance.');}
+  finishAttendanceEdit(status==='missed'?'Marked missed for this date.':'Attendance saved to Actual time.');
+}
+function finishAttendanceEdit(message){
+  closePanel(false);
+  if(inSchedule())renderCalendar();else renderAgenda();
+  (inSchedule()?$('#planner-heading'):currentTaskButton)?.focus({preventScroll:true});
+  toast(message);
+}
+function clearEventAttendance(){
+  const previous=state.eventAttendance;
+  state.eventAttendance=previous.filter(item=>item.id!==attendanceTarget.id);
+  if(!persist()){state.eventAttendance=previous;return;}
+  finishAttendanceEdit('Attendance cleared.');
+}
 let actualActivityDraft=null;
 function occupiedActualTime(day,except,now){
   const date=new Date(day+'T12:00:00');
   const sessions=actualScheduleSessions(state.history,state.timer,now);
   return [...replayBlocks(sessions,date).filter(block=>block.segment.end>block.segment.at),
+    ...attendanceBlocks(state.eventAttendance,date),
     ...actualActivityBlocks(state.actualActivities,day).filter(block=>block.activity.id!==except)];
 }
 function openActualActivity(anchor,draft){
@@ -7180,7 +7270,7 @@ function updateActualCalendar(now){
     calendarCreateDrag||calendarGrid.querySelector('.calendar-resizing,.task-dragging')||calendarGrid.classList.contains('brush-active'))return;
   const focused=document.activeElement.closest('button.calendar-block,button.calendar-day-heading');
   const date=focused&&calendarGrid.contains(focused)?focused.closest('[data-date]')?.dataset.date:null;
-  const keys=['actualActivity','replaySession','replaySegment','task','block','occurrence','calendarEvent','eventDay','calendarDay'];
+  const keys=['eventAttendance','actualActivity','replaySession','replaySegment','task','block','occurrence','calendarEvent','eventDay','calendarDay'];
   const minute=canvasScale?.minute(calendarScroll.scrollTop);
   renderPlannerDays(now);
   updatePlannerViewport();
@@ -7233,6 +7323,7 @@ function renderPlannerDays(now=new Date()){
     end:event.day?+new Date(event.endDay+'T00:00:00'):event.end,
     recurring:event.manual&&repeats(event)}));
   const sessions=actual||overlay?actualScheduleSessions(state.history,state.timer,+now):null;
+  const attendance=sessions&&$('#calendar-project').value==='all'?visibleAttendance():[];
   const timingRecords=overlay?overlayFocusRecords(+now,sessions):null;
   replayRenderKey=sessions?actualReplayKey(now):'';
   const canvas=isDayCanvas();
@@ -7252,9 +7343,11 @@ function renderPlannerDays(now=new Date()){
     const project=$('#calendar-project').value;
     const actualBlocks=sessions?replayBlocks(sessions,date,project):[];
     const activities=sessions&&project==='all'?actualActivityBlocks(state.actualActivities,key):[];
+    const attended=attendanceBlocks(attendance,date);
     const totals=sessions?actualScheduleTotals(actualBlocks,date):null;
     const activityMinutes=activities.reduce((sum,block)=>sum+block.end-block.start,0);
-    const dailyTotals=totals?`<div class="actual-day-totals">${totals.focus?`<span data-kind="focus">${durationWords(totals.focus)} focus</span>`:''}${totals.break?`<span data-kind="rest">${durationWords(totals.break)} rest</span>`:''}${activityMinutes?`<span data-kind="activity">${minutesLabel(activityMinutes)} logged</span>`:''}${!totals.focus&&!totals.break&&!activityMinutes?'<span>No time recorded</span>':''}</div>`:'';
+    const attendanceTime=attended.reduce((sum,block)=>sum+block.elapsed,0);
+    const dailyTotals=totals?`<div class="actual-day-totals">${totals.focus?`<span data-kind="focus">${durationWords(totals.focus)} focus</span>`:''}${totals.break?`<span data-kind="rest">${durationWords(totals.break)} rest</span>`:''}${activityMinutes?`<span data-kind="activity">${minutesLabel(activityMinutes)} logged</span>`:''}${attendanceTime?`<span data-kind="attendance">${durationWords(attendanceTime)} attended</span>`:''}${!totals.focus&&!totals.break&&!activityMinutes&&!attendanceTime?'<span>No time recorded</span>':''}</div>`:'';
     const header=`${heading}${dailyTotals}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create?subscriptionRenewalsMarkup(date):''}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
       ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>{
         const links=taskLinks?.get(task.id);
@@ -7262,7 +7355,7 @@ function renderPlannerDays(now=new Date()){
       }).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
     const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>calendarBlockIsVisible(block,showCompleted,item=>progressForBlock(item).focusMs));
     const plannedLayout=actual?[]:layoutBlocks([...planned,...timedCalendarRituals(date)]);
-    const actualLayout=layoutBlocks([...actualBlocks,...activities]);
+    const actualLayout=layoutBlocks([...actualBlocks,...activities,...attended]);
     const blocks=plannedLayout.map(block=>calendarBlockMarkup(block,date,undefined,undefined,false,0,taskLinks,timingRecords)).join('')+
       actualLayout.map(actualBlockMarkup).join('');
     const bufferedEvents=create?nearbyEvents.filter(event=>event.bufferBefore||event.bufferAfter):[];
@@ -8490,6 +8583,11 @@ for(const calendar of [calendarPanel,miniCalendar]){
 function openCalendarBlock(block){
   if(block.dataset.calendarEvent){
     const event=state.calendarEvents.find(item=>item.id===block.dataset.calendarEvent);
+    const day=block.dataset.eventDay||(event&&eventOccurrenceDay(event));
+    const occurrence=eventAtOccurrence(event,day);
+    if(occurrence&&!occurrence.day&&occurrence.start<=Date.now()){
+      openEventAttendance(block,event.id,day);return;
+    }
     if(event?.manual)openCalendarEvent(block);else openPanel('imported-event',block);
     return;
   }
@@ -10314,6 +10412,12 @@ calendarPanel.addEventListener('click',event=>{
     if(activity)openActualActivity(activityBlock,activity);
     return;
   }
+  const attendanceBlock=event.target.closest('[data-event-attendance]');
+  if(attendanceBlock){
+    const item=state.eventAttendance.find(record=>record.id===attendanceBlock.dataset.eventAttendance);
+    if(item)openEventAttendance(attendanceBlock,item.eventId,item.day);
+    return;
+  }
   const logActivity=event.target.closest('[data-log-actual-activity]');
   if(logActivity){
     const day=dayKey(leadingPlannerDay()),now=new Date();
@@ -10547,6 +10651,13 @@ function changeSound(key,value){
 }
 
 root.addEventListener('click',e=>{
+  if(e.target.closest('#clear-event-attendance')){clearEventAttendance();return;}
+  if(e.target.closest('#open-attendance-event-edit')){
+    const event=state.calendarEvents.find(item=>item.id===attendanceTarget.eventId);
+    if(event?.manual)openCalendarEvent(lastAnchor);
+    else if(event)openPanel('imported-event',lastAnchor);
+    return;
+  }
   if(e.target.closest('#delete-actual-activity')){deleteActualActivity();return;}
   if(activePanel==='task-reminders'){
     const edit=e.target.closest('[data-edit-reminded-task]');
@@ -11184,6 +11295,12 @@ root.addEventListener('pointerup',event=>endFocusQueueDrag(event,true));
 root.addEventListener('pointercancel',event=>endFocusQueueDrag(event,false));
 root.addEventListener('lostpointercapture',event=>endFocusQueueDrag(event,false));
 root.addEventListener('change',event=>{
+  if(event.target.form?.id==='event-attendance-form'&&event.target.name==='status'){
+    const fields=event.target.form.querySelector('.attendance-time-fields'),missed=event.target.value==='missed';
+    fields.hidden=missed;
+    for(const input of fields.querySelectorAll('input'))input.disabled=missed;
+    return;
+  }
   if(event.target.form?.id==='actual-day-draft-form'){
     if(event.target.name==='row')event.target.form.elements.allowOverlap.checked=false;
     updateActualDayChoice(event.target.form);return;
@@ -11323,6 +11440,7 @@ root.addEventListener('change',event=>{
 });
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='event-attendance-form')return saveEventAttendance(e.target);
   if(e.target.id==='actual-activity-form')return saveActualActivity(e.target);
   if(e.target.id==='task-reminder-form')return saveTaskReminder(e.target);
   if(e.target.id==='duplicate-task-form')return saveDuplicateTask(e.target);
