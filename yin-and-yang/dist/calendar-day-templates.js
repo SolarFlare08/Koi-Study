@@ -1,6 +1,6 @@
 import {allDayEvents,calendarBlocks,calendarTaskBlock,calendarEventFromFields,shiftDay,timeValue} from './calendar.js';
 import {personalCalendarId,calendarColor} from './calendar-layers.js';
-import {dayKey,taskOccursOn,taskPriority,taskCalendarColor} from './state.js';
+import {dayKey,taskOccursOn,taskPriority,taskCalendarColor,taskType} from './state.js';
 
 const dateFor=day=>new Date(day+'T12:00:00');
 export const validTemplateDay=day=>typeof day==='string'&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day)&&dayKey(dateFor(day))===day;
@@ -23,7 +23,7 @@ export function loadDayTemplates(value){
         ...(row.kind==='event'&&calendarColor(row.color)?{color:calendarColor(row.color)}:{}),
         ...(row.kind==='event'&&row.calendarId?{calendarId:clean(row.calendarId,80)}:{}),
         taskKey:clean(row.taskKey,200),projectId:clean(row.projectId,200),priorityLevel:[1,2,3,4].includes(row.priorityLevel)?row.priorityLevel:4,
-        calendarColor:taskCalendarColor(row.calendarColor)});
+        calendarColor:taskCalendarColor(row.calendarColor),...(taskType(row.type)?{type:row.type}:{})});
     }
     if(rows.length)templates.set(raw.id,{id:raw.id,name:clean(raw.name,80),rows});
   }
@@ -34,7 +34,7 @@ export function captureCalendarDay(tasks,events,day){
   if(!validTemplateDay(day))return [];
   const date=dateFor(day);
   const taskRow=(task,fields)=>({kind:'task',title:task.text,description:task.description,taskKey:task.id,
-    projectId:task.projectId,priorityLevel:taskPriority(task),calendarColor:task.calendarColor,...fields});
+    projectId:task.projectId,priorityLevel:taskPriority(task),calendarColor:task.calendarColor,...(taskType(task.type)?{type:task.type}:{}),...fields});
   const timed=calendarBlocks(tasks,date,events).filter(block=>!block.continues).map(block=>{
     if(block.task){
       const entry=calendarTaskBlock(block.task,block.blockId,block.occurrence);
@@ -90,7 +90,7 @@ export function copyCalendarDay(template,day,indices,{tasks,projects,calendarEve
     const key=row.taskKey||index;
     if(!copies.has(key))copies.set(key,{id:crypto.randomUUID(),text:row.title,description:row.description,done:false,repeat:'none',
       date:day,time:'',estimate:row.allDay?null:row.minutes,priorityLevel:row.priorityLevel,priority:row.priorityLevel<4,
-      calendarColor:row.calendarColor,projectId:projects.some(project=>project.id===row.projectId&&!project.archived)?row.projectId:'',
+      calendarColor:row.calendarColor,...(taskType(row.type)?{type:row.type}:{}),projectId:projects.some(project=>project.id===row.projectId&&!project.archived)?row.projectId:'',
       blocks:[],subtasks:[],comments:[],labels:[]});
     if(!row.allDay)copies.get(key).blocks.push({id:crypto.randomUUID(),date:day,time:timeValue(row.start),minutes:row.minutes});
   }

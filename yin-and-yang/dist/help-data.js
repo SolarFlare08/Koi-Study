@@ -746,6 +746,14 @@ export const helpTopics = [
     action:'focus-replay', actionLabel:'Open Actual calendar', related:['calendar','block-focus','resume','reporting']
   },
   {
+    id:'draft-actual-tomorrow', group:'Calendar & planning',title:'Draft tomorrow from today’s Actual time',
+    summary:'Reuse selected recorded blocks at the same hours tomorrow.',
+    steps:['Open Calendar → Actual time and select Draft tomorrow. The preview starts with today’s saved focus, breaks, and manually logged activities.',
+      'Choose which rows to reuse. The preview flags overlaps with tasks, calendar events, buffers, routines, and unavailable hours. To keep an intentional overlap, explicitly approve it below the list.',
+      'Choose Save draft to return to the selection later, or Schedule selected to open the new plan. Focus becomes fresh tasks and breaks and offline activities become events. The original recordings stay in Actual time.'],
+    action:'focus-replay',actionLabel:'Open Actual time',related:['focus-replay','plan-tomorrow','calendar-overlay']
+  },
+  {
     id:'calendar-overlay', group:'Calendar & planning', title:'Overlay planned and actual time',
     summary:'See what you booked and what the timer recorded on the same timeline.',
     steps:['Open Calendar and select `Overlay` beside Planned and Actual time. Use Day, 3 days, or Week.',

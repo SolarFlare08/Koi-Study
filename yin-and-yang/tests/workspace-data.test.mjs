@@ -25,6 +25,26 @@ import {gardenPieceOptions,gardenPropCategories,gardenPropTypes,gardenPropLimit,
 import {eveningCamera,renderLandscape,gardenGrowthMarkup,gardenLandmarkPositions} from '../dist/scenery.js';
 import {gardenPropBounds,gardenScenery,gardenSceneryObject,snapGardenPoint,loadGardenArrangements,placeGardenArrangement} from '../dist/garden-layout.js';
 import {activityRecord,actualActivityBlocks,actualActivityGap} from '../dist/actual-activities.js';
+import {captureActualDay,loadActualDayDraft,previewActualDay} from '../dist/actual-day-draft.js';
+
+test('tomorrow draft uses actual timestamps and detects event buffers',()=>{
+  const source='2026-12-08',target='2026-12-09',state=freshState();
+  const today=new Date(source+'T12:00'),start=+new Date(source+'T13:00'),end=+new Date(source+'T13:25');
+  state.tasks=[{id:'study',text:'Study',type:'study',date:source,time:'10:00',estimate:50,done:false}];
+  state.history=[{id:'session',mode:'focus',outcome:'completed',taskId:'study',taskTitle:'Study',finishedAt:end,focusMs:end-start,
+    replay:[{action:'start',at:start,taskId:'study',title:'Study'},{action:'finish',at:end,taskId:'study',title:'Study'}]}];
+  state.calendarEvents=[{id:'class',title:'Class',start:+new Date(target+'T13:30'),end:+new Date(target+'T14:00'),bufferBefore:10}];
+  const draft=loadActualDayDraft({source,target,rows:captureActualDay(state,today),selected:[0,0,9]});
+  assert.deepEqual(draft.selected,[0]);
+  assert.deepEqual(draft.rows.map(({start,minutes,type})=>[start,minutes,type]),[[780,25,'study']]);
+  assert.deepEqual(previewActualDay(draft,state)[0].conflicts,['Class buffer']);
+  const copy=copyCalendarDay(draft,target,draft.selected,state);
+  assert.equal(copy.tasks[0].time,'13:00');
+  assert.equal(copy.tasks[0].date,target);
+  assert.equal(state.tasks.length,1);
+  const loaded=loadState({getItem:()=>JSON.stringify({...state,actualTomorrowDraft:draft})});
+  assert.deepEqual(loaded.actualTomorrowDraft,draft);
+});
 
 test('logged activities bound gaps and restore through Calendar backups',()=>{
   const day='2026-12-08',state=freshState(),entries=new Map();

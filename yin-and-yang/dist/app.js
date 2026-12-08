@@ -7,6 +7,7 @@ import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calen
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
 import {actualScheduleSessions,actualScheduleTotals,addReplayEvent,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
+import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
 import {currentFocusPause,editFocusPause,setPairedFocusTask} from './focus-replay.js';
 import {handoffLink,sessionHandoff,nextFocusSubtask} from './session-handoff.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
@@ -5820,6 +5821,99 @@ function applyDayTemplate(form){
   toast(`Copied ${copy.count} ${copy.count===1?'block':'blocks'}.`);
 }
 
+let actualDayDraft=null,actualDayDraftPreview=[];
+function tomorrowActualPreview(draft){
+  const date=new Date(draft.target+'T12:00:00');
+  const rituals=scheduledRituals(state.ritualSchedules,date,'timed').map(kind=>{
+    const {time,minutes}=state.ritualSchedules[kind],start=timeMinutes(time);
+    return {title:rituals[kind].label,start,end:Math.min(1440,start+minutes)};
+  });
+  return previewActualDay(draft,state,rituals);
+}
+function openActualDayDraft(anchor){
+  const date=new Date(),source=dayKey(date),target=dayKey(shiftDay(date,1));
+  const saved=state.actualTomorrowDraft?.target>=source?state.actualTomorrowDraft:null;
+  actualDayDraft=saved?structuredClone(saved):
+    loadActualDayDraft({source,target,rows:captureActualDay(state,date),selected:[]});
+  if(actualDayDraft&&!saved){
+    for(const item of tomorrowActualPreview(actualDayDraft)){
+      if(!item.unavailable&&!item.conflicts.length&&!item.overlaps.some(index=>actualDayDraft.selected.includes(index))){
+        actualDayDraft.selected.push(item.index);
+      }
+    }
+  }
+  openPanel('actual-day-draft',anchor);
+}
+function actualDraftConflicts(preview,selected){
+  return preview.filter(item=>selected.includes(item.index)).map(({index,conflicts,overlaps,unavailable})=>
+    [index,conflicts,overlaps.filter(other=>selected.includes(other)),unavailable]).filter(([,conflicts,overlaps,unavailable])=>
+    conflicts.length||overlaps.length||unavailable);
+}
+function actualDayDraftMarkup(){
+  const heading=header('ACTUAL TIME','Draft tomorrow');
+  const draft=actualDayDraft;
+  if(!draft)return `${heading}<p>No completed recordings or logged activities today. Record time in Garden or log an activity in Actual time to get started.</p>`;
+  actualDayDraftPreview=tomorrowActualPreview(draft);
+  draft.selected=draft.selected.filter(index=>!actualDayDraftPreview[index].unavailable);
+  const needsApproval=actualDraftConflicts(actualDayDraftPreview,draft.selected).length>0;
+  return `${heading}<form id="actual-day-draft-form" class="template-form">
+    <p class="actual-draft-dates"><strong>${shortScheduleDate(draft.source)}</strong> → <strong>${shortScheduleDate(draft.target)}</strong></p>
+    <p class="panel-subtle">Choose what to reuse at the same times. Focus blocks become fresh tasks. Breaks and logged activities become events.</p>
+    <fieldset class="day-template-rows"><legend>Blocks to reuse</legend><div id="actual-draft-rows">
+      ${actualDayDraftPreview.map(({row,index,conflicts,overlaps,unavailable})=>`<label class="day-template-row">
+        <input type="checkbox" name="row" value="${index}" ${draft.selected.includes(index)&&!unavailable?'checked':''} ${unavailable?'disabled':''}>
+        <span><strong>${escape(row.title)}</strong><small>${timeLabel(row.start)} – ${timeLabel(row.start+row.minutes)} · ${row.kind==='task'?'Task':'Event'}</small>
+          ${unavailable?'<small class="template-conflict">This clock time is unavailable on the destination date.</small>':''}
+          ${conflicts.length?`<small class="template-conflict">Overlaps ${escape(conflicts.join(', '))}</small>`:''}
+          ${overlaps.length?'<small>Shares time with another row in this draft</small>':''}</span></label>`).join('')}
+    </div></fieldset>
+    <p id="actual-draft-count" role="status">${draft.selected.length} selected</p>
+    <label class="actual-draft-override" ${needsApproval?'':'hidden'}><input type="checkbox" name="allowOverlap"> Schedule selected blocks despite overlaps</label>
+    <p class="template-error" role="alert" hidden></p>
+    <div class="panel-actions"><button type="submit" name="action" value="draft">Save draft</button>
+      <button class="panel-primary" type="submit" name="action" value="schedule" ${!draft.selected.length||needsApproval?'disabled':''}>Schedule selected</button></div>
+  </form>`;
+}
+function updateActualDayChoice(form){
+  actualDayDraft.selected=new FormData(form).getAll('row').map(Number);
+  const count=actualDayDraft.selected.length;
+  const conflicts=actualDraftConflicts(actualDayDraftPreview,actualDayDraft.selected);
+  const checkbox=form.elements.allowOverlap;
+  checkbox.closest('label').hidden=!conflicts.length;
+  if(!conflicts.length)checkbox.checked=false;
+  $('#actual-draft-count').textContent=`${count} selected${conflicts.length?` · ${conflicts.length} with overlaps`:''}`;
+  form.querySelector('[value="schedule"]').disabled=!count||conflicts.length>0&&!checkbox.checked;
+}
+function saveActualDayDraft(form,submitter){
+  if(!actualDayDraft)return;
+  const draft=actualDayDraft;
+  if(draft.target<dayKey())return templateFormError(form,'This draft’s date has passed. Reopen Draft tomorrow to start a new one.');
+  if(submitter?.value!=='schedule'){
+    const previous=state.actualTomorrowDraft;
+    state.actualTomorrowDraft=structuredClone(draft);
+    if(!persist()){state.actualTomorrowDraft=previous;return templateFormError(form,'Could not save the draft.');}
+    closePanel();toast('Tomorrow’s draft saved.');return;
+  }
+  const preview=tomorrowActualPreview(draft);
+  const conflicts=actualDraftConflicts(preview,draft.selected);
+  if(JSON.stringify(conflicts)!==JSON.stringify(actualDraftConflicts(actualDayDraftPreview,draft.selected))){
+    refreshPanel();templateFormError($('#actual-day-draft-form'),'The destination schedule changed. Review the updated overlaps.');return;
+  }
+  if(conflicts.some(item=>item[3])||conflicts.length&&!form.elements.allowOverlap.checked){
+    return templateFormError(form,'Review the selected blocks before scheduling them.');
+  }
+  const copy=copyCalendarDay(draft,draft.target,draft.selected,state);
+  if(!copy.count)return templateFormError(form,'Select at least one available block.');
+  const {tasks,calendarEvents,actualTomorrowDraft}=state;
+  state.tasks=[...tasks,...copy.tasks];state.calendarEvents=[...calendarEvents,...copy.events];
+  if(actualTomorrowDraft?.target===draft.target)state.actualTomorrowDraft=null;
+  if(!persist()){Object.assign(state,{tasks,calendarEvents,actualTomorrowDraft});return templateFormError(form,'Could not schedule the blocks.');}
+  const minute=Math.min(...draft.selected.map(index=>draft.rows[index].start));
+  setCalendarActivity('planned');returnToCalendarMonth=false;
+  openSchedule('calendar',lastAnchor,new Date(draft.target+'T12:00:00'),Math.max(0,minute-20));
+  refreshTasks();toast(`Scheduled ${copy.count} ${copy.count===1?'block':'blocks'}.`);
+}
+
 const resourceKinds={link:'Web link',note:'Reference note',path:'File path'};
 function resourceContent(resource){
   if(resource.kind==='link')return `<a href="${escape(resource.value)}" target="_blank" rel="noopener noreferrer">Open link</a>`;
@@ -6025,6 +6119,7 @@ function panelContent(id){
       <div class="panel-actions"><button type="button" class="text-button close-panel">Cancel</button><button class="panel-primary">Save note</button></div></form>`;
   if(id==='office-retry')return officeRetryMarkup();
   if(id==='calendar-day-templates')return dayTemplatesMarkup();
+  if(id==='actual-day-draft')return actualDayDraftMarkup();
   if(id==='project-resources')return projectResourcesMarkup();
   if(id==='evening-lights')return eveningLightsMarkup();
   if(id==='focus-bundle')return focusBundleMarkup();
@@ -6516,6 +6611,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='subscriptions')panel.classList.add('task-editor','event-editor','subscriptions-panel');
   if(id==='task-reminders')panel.classList.add('task-editor','event-editor','task-reminders-panel');
   if(id==='actual-activity')panel.classList.add('task-editor','event-editor','actual-activity-panel');
+  if(id==='actual-day-draft')panel.classList.add('task-editor','event-editor','actual-day-draft-panel');
   if(id==='focus-task')panel.classList.add('focus-plan-panel');
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
@@ -10186,6 +10282,8 @@ calendarPanel.addEventListener('click',event=>{
   if(listEditor){openPanel('calendar-list-editor',listEditor);return;}
   const templates=event.target.closest('[data-calendar-day-templates]');
   if(templates){openDayTemplates(templates);return;}
+  const actualDraft=event.target.closest('[data-draft-actual-tomorrow]');
+  if(actualDraft){openActualDayDraft(actualDraft);return;}
   const tradeoffs=event.target.closest('[data-open-tradeoffs]');
   if(tradeoffs){tradeoffTaskId='';tradeoffPreview=[];openPanel('task-tradeoffs',tradeoffs);return;}
   const mistakes=event.target.closest('[data-open-mistakes]');
@@ -11086,6 +11184,10 @@ root.addEventListener('pointerup',event=>endFocusQueueDrag(event,true));
 root.addEventListener('pointercancel',event=>endFocusQueueDrag(event,false));
 root.addEventListener('lostpointercapture',event=>endFocusQueueDrag(event,false));
 root.addEventListener('change',event=>{
+  if(event.target.form?.id==='actual-day-draft-form'){
+    if(event.target.name==='row')event.target.form.elements.allowOverlap.checked=false;
+    updateActualDayChoice(event.target.form);return;
+  }
   if(event.target.form&&['projectId','entryType'].includes(event.target.name))updateTaskCaptureMatches(event.target.form);
   if(event.target.id==='opening-picker'){
     selectedOpening=event.target.value;
@@ -11288,6 +11390,7 @@ root.addEventListener('submit',e=>{
   }
   if(e.target.id==='save-day-template'){saveDayTemplate(e.target);return;}
   if(e.target.id==='apply-day-template'){applyDayTemplate(e.target);return;}
+  if(e.target.id==='actual-day-draft-form'){saveActualDayDraft(e.target,e.submitter);return;}
   if(e.target.id==='project-resource-form'){submitProjectResource(e.target);return;}
   if(e.target.id==='garden-postcard-form'){downloadGardenPostcard(e.target);return;}
   if(e.target.id==='garden-comparison-form'){submitGardenComparison(e.target,e.submitter);return;}

@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.11',date:'2026-12-08',title:'Draft tomorrow from Actual time',changes:[
+    'Choose recorded focus, breaks, or logged activities to repeat at the same hours tomorrow. Review overlaps, then save the draft or schedule the selected blocks.'
+  ]},
   {version:'6.4.10',date:'2026-12-08',title:'See when scheduled work actually started',changes:[
     'Overlay labels early and late starts and finishes on bookings with recorded focus. Open a block to compare its planned and recorded clock times.'
   ]},
