@@ -4,12 +4,31 @@ import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calen
 import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {ritualComplete} from '../dist/daily-rituals.js';
-import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarProgressLabel,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
+import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
 import {dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('Overlay compares the first and last recorded intervals for each booking',()=>{
+  const day='2026-12-08',start=+new Date(day+'T13:00'),at=offset=>start+offset*60000;
+  const task={id:'study',text:'Study',date:day,time:'13:00',estimate:60,done:true};
+  const session=(from,to)=>({taskId:task.id,mode:'focus',finishedAt:at(to),focusMs:(to-from)*60000,
+    calendarBlock:{occurrence:day,blockId:null},replay:[
+      {action:'start',taskId:task.id,at:at(from)},{action:'finish',taskId:task.id,at:at(to)}
+    ]});
+  const records=calendarFocusRecords([session(18,25),session(35,48)],[task]);
+  const recording=records.get(calendarFocusKey(task.id,day,null)),slot=calendarTaskBlock(task,null,day);
+  assert.equal(recording.focusMs,20*60000);
+  const comparison=calendarTimingComparison(slot,recording,true);
+  assert.equal(comparison.start.label,'Started 18 min late');
+  assert.equal(comparison.end.label,'Finished 12 min early');
+  assert.equal(comparison.end.actual,at(48));
+  assert.equal(calendarTimingComparison(slot,{...recording,live:true},false).end,null);
+  assert.equal(calendarTimingComparison(slot,{...recording,estimatedStart:true},false).start.label,'Est. start 18 min late');
+  assert.equal(calendarTimingComparison(slot,recording,false).end.label,'Last worked 12 min early');
+});
 
 test('manually finishing a moved recurring occurrence overrides partial focus on its block',()=>{
   const state=freshState(),day='2026-12-06',occurrence='2026-12-05';

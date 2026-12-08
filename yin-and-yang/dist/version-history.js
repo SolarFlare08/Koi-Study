@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.10',date:'2026-12-08',title:'See when scheduled work actually started',changes:[
+    'Overlay labels early and late starts and finishes on bookings with recorded focus. Open a block to compare its planned and recorded clock times.'
+  ]},
   {version:'6.4.9',date:'2026-12-08',title:'Log offline time in Calendar',changes:[
     'Drag over a free range in Actual time to log class, travel, studying, or another activity. Edit entries from the timeline and see them in Overlay and Calendar backups.'
   ]},

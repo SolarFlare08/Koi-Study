@@ -323,16 +323,28 @@ export function calendarFocusBooking(task,at,previous,{includeCompleted=false,en
   return overlapping.length===1?overlapping[0]:null;
 }
 
-export function calendarFocusTotals(history,tasks=[]){
-  const totals=new Map();
-  const add=(id,booking,elapsed)=>{
+export function calendarFocusRecords(history,tasks=[],liveSession){
+  const records=new Map();
+  const add=(id,booking,elapsed,segments,session)=>{
     if(!booking||!elapsed)return;
     const key=calendarFocusKey(id,booking.occurrence,booking.blockId);
-    totals.set(key,(totals.get(key)||0)+elapsed);
+    const record=records.get(key)||{focusMs:0};
+    if(!session.live)record.focusMs+=elapsed;
+    for(const {at,end} of segments){
+      if(!Number.isFinite(at)||!Number.isFinite(end)||end<=at)continue;
+      if(record.startAt===undefined||at<record.startAt){
+        record.startAt=at;
+        record.estimatedStart=session.estimated;
+      }
+      record.endAt=Math.max(record.endAt??end,end);
+    }
+    const foreground=session.events.at(-1);
+    if(session.live&&(foreground?.taskId===id||foreground?.pairedTask?.id===id))record.live=true;
+    records.set(key,record);
   };
   const byId=new Map(tasks.map(task=>[task.id,task]));
-  const sessions=history.filter(session=>session.mode==='focus'&&session.focusMs>0)
-    .sort((a,b)=>a.finishedAt-b.finishedAt);
+  const sessions=replaySessions(history).filter(session=>session.focusMs>0).sort((a,b)=>a.finishedAt-b.finishedAt);
+  if(liveSession?.focusMs>0)sessions.push(liveSession);
   let previous;
   for(const session of sessions){
     const task=byId.get(session.taskId);
@@ -341,14 +353,32 @@ export function calendarFocusTotals(history,tasks=[]){
       calendarFocusBooking(task,at,previous,{includeCompleted:true,end:session.finishedAt}):null);
     const switched=session.replay?.some(event=>event.action==='switch');
     previous=switched?null:{...session,calendarBlock:booking};
-    const segments=switched||session.replay?.some(event=>event.action==='pair')?replaySessions([session])[0].segments:null;
-    if(!segments){add(session.taskId,booking,session.focusMs);continue;}
-    for(const {taskId,at,end,pairedTask} of segments){
-      if(taskId===session.taskId)add(taskId,booking,end-at);
-      if(pairedTask?.occurrence)add(pairedTask.id,pairedTask,end-at);
+    if(!switched&&!session.replay?.some(event=>event.action==='pair')){
+      add(session.taskId,booking,session.focusMs,session.segments,session);
+      continue;
+    }
+    for(const segment of session.segments){
+      const {taskId,at,end,pairedTask}=segment;
+      if(taskId===session.taskId)add(taskId,booking,end-at,[segment],session);
+      if(pairedTask?.occurrence)add(pairedTask.id,pairedTask,end-at,[segment],session);
     }
   }
-  return totals;
+  return records;
+}
+
+export function calendarFocusTotals(history,tasks=[]){
+  return new Map([...calendarFocusRecords(history,tasks)].map(([key,record])=>[key,record.focusMs]));
+}
+
+export function calendarTimingComparison(slot,record,done){
+  if(!slot||!Number.isFinite(record?.startAt))return null;
+  function compare(actual,planned,verb){
+    const delta=actual-planned,minutes=Math.sign(delta)*Math.round(Math.abs(delta)/60000);
+    return {label:minutes?`${verb} ${Math.abs(minutes)} min ${minutes<0?'early':'late'}`:`${verb} on time`,
+      direction:minutes<0?'early':minutes>0?'late':'on-time',actual,planned:+planned};
+  }
+  return {start:compare(record.startAt,slot.start,record.estimatedStart?'Est. start':'Started'),
+    end:record.live?null:compare(record.endAt,slot.end,done?'Finished':'Last worked')};
 }
 
 export function calendarEarlyFinishes(history,completions){

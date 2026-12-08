@@ -65,6 +65,7 @@ export function replaySessions(history,timer,now,mode='focus'){
   const timeField=mode==='break'?'breakMs':'focusMs';
   if(timer?.mode===mode&&timer.id&&!sessions.some(item=>item.id===timer.id)){
     sessions.push({id:timer.id,mode,replay:timer.replay,taskId:timer.taskSnapshot?.id,taskTitle:timer.taskSnapshot?.text,
+      calendarBlock:timer.block||timer.calendarBlock,
       projectId:timer.taskSnapshot?.projectId,[timeField]:Math.max(0,timer.total-(timer.status==='running'?Math.max(0,timer.endAt-now):timer.remaining))+
         (timer.status==='overtime'?Math.max(0,now-timer.endAt):0),
       finishedAt:timer.status==='running'?Math.min(now,timer.endAt):now,live:timer.status,

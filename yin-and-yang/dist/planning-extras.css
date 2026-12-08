@@ -1649,6 +1649,37 @@ button.project-context-item:hover { color: var(--planner-accent); }
   color: var(--planner-ink);
 }
 [data-schedule-overlay] :is(.calendar-focus-fill,.calendar-block-state) { display: none; }
+[data-schedule-overlay] .calendar-block[data-block-timing] > .calendar-block-time { display: none; }
+.calendar-block-timing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px 7px;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 10px;
+  line-height: 12px;
+  white-space: nowrap;
+}
+#calendar-panel .calendar-block-timing > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--planner-ink);
+}
+.calendar-block-timing > span + span { border-inline-start: 1px solid var(--planner-line); padding-inline-start: 7px; }
+[data-schedule-overlay] .calendar-block:is([data-timeline-density="marker"],[data-timeline-density="compact"]) > .calendar-block-timing { display: none; }
+#calendar-timing-detail {
+  display: grid;
+  gap: 6px;
+  margin-block: 8px 12px;
+  padding: 8px 10px;
+  border-inline-start: 2px solid var(--surface-accent);
+  background: var(--surface-field);
+  border-radius: 5px;
+  font-size: 12px;
+}
+#calendar-timing-detail > div { display: flex; flex-wrap: wrap; gap: 3px 10px; }
+#calendar-timing-detail span { color: var(--surface-muted); }
 #app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .replay-block {
   --overlay-recording: var(--overlay-focus);
   left: calc(var(--overlay-room) - var(--overlay-recording-width) + var(--lane) * var(--overlay-recording-width) / var(--lanes) + 1px);

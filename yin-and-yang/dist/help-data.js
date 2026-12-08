@@ -750,6 +750,7 @@ export const helpTopics = [
     summary:'See what you booked and what the timer recorded on the same timeline.',
     steps:['Open Calendar and select `Overlay` beside Planned and Actual time. Use Day, 3 days, or Week.',
       'Planned blocks have a dashed edge behind the recording. Green shows focus, blue shows breaks, amber shows overtime, and purple shows manually logged activities. Each block opens its own details, and each day shows its recorded totals.',
+      'On a planned task block with recorded focus, look for labels like Started 18 min late or Finished 12 min early. Open the block to compare the exact times. Open tasks show Last worked, and older starts that were reconstructed from duration are marked estimated. On short blocks, hover or open the block to read both labels.',
       'Switch between the views to compare the same dates and hour. From Month, Overlay opens a timed Day view.'],
     action:'calendar', actionLabel:'Open Calendar', related:['calendar','focus-replay','block-focus']
   },
