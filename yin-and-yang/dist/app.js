@@ -57,7 +57,7 @@ import {installCommandPrompt} from './command-prompt.js';
 import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
@@ -2806,19 +2806,115 @@ function renderGardenTaskReminder(now=new Date()){
   const label=due.length>1?`+${due.length-1} more`:'';
   if(count.textContent!==label)count.textContent=label;
 }
+function currentGardenReminder(now=new Date()){
+  const popup=$('#garden-task-reminder');
+  if(popup.hidden)return null;
+  return reminderTasks(now).find(item=>item.id===popup.dataset.taskId&&reminderDue(item,now)&&item.reminderPopupAt!==item.reminderAt);
+}
+function focusReminderControls(){
+  ($('#garden-task-reminder').hidden?timerButton:$('#dismiss-garden-task-reminder')).focus({preventScroll:true});
+}
 function acknowledgeGardenTaskReminder(open){
-  const popup=$('#garden-task-reminder'),now=new Date();
-  const task=reminderTasks(now).find(item=>item.id===popup.dataset.taskId&&reminderDue(item,now)&&item.reminderPopupAt!==item.reminderAt);
-  if(!task||popup.hidden)return;
+  const task=currentGardenReminder();
+  if(!task)return;
   const previous=task.reminderPopupAt;
   task.reminderPopupAt=task.reminderAt;
   if(!persist()){task.reminderPopupAt=previous;return;}
   if(open)openTaskEditor(task.id,timerButton);
-  renderGardenTaskReminder(now);
-  if(!open)(popup.hidden?timerButton:$('#dismiss-garden-task-reminder')).focus({preventScroll:true});
+  renderGardenTaskReminder();
+  if(!open)focusReminderControls();
 }
 $('#open-garden-task-reminder').onclick=()=>acknowledgeGardenTaskReminder(true);
 $('#dismiss-garden-task-reminder').onclick=()=>acknowledgeGardenTaskReminder(false);
+function focusTimerUsesTask(id){
+  const timer=state.timer,last=timer.replay?.at(-1);
+  return timer.mode==='focus'&&timer.id&&[timer.block?.taskId||last?.taskId||timer.taskSnapshot?.id,last?.pairedTask?.id].includes(id);
+}
+function snoozeGardenTaskReminder(tomorrow=false){
+  const now=new Date(),task=currentGardenReminder(now);
+  if(!task)return;
+  const next=tomorrow?shiftDay(now,1):new Date(+now+15*60000);
+  if(tomorrow){
+    const prior=new Date(task.reminderAt);
+    next.setHours(prior.getHours(),prior.getMinutes(),0,0);
+  }
+  const finishUndo=captureTaskChange(task,['reminderAt','reminderShown','reminderPopupAt','reminderHold']);
+  Object.assign(task,{reminderAt:+next,reminderShown:false,reminderPopupAt:null,reminderHold:task.reminderHold&&!focusTimerUsesTask(task.id)});
+  const undo=finishUndo();
+  if(!persist()){undo?.(state);return;}
+  refreshTasks();focusReminderControls();
+  confirmChange(tomorrow?`Reminder set for tomorrow at ${clockFormat.format(next)}.`:'Reminder snoozed for 15 minutes.',undo,`Snoozed reminder for ${task.text}`);
+}
+$('#snooze-garden-task-reminder').onclick=()=>snoozeGardenTaskReminder();
+$('#tomorrow-garden-task-reminder').onclick=()=>snoozeGardenTaskReminder(true);
+let reminderSlotRequest=null;
+function reminderSlotTask(){
+  const now=new Date();
+  return reminderTasks(now).find(task=>task.id===reminderSlotRequest?.id&&
+    task.reminderAt===reminderSlotRequest.at&&reminderDue(task,now)&&task.reminderPopupAt!==task.reminderAt);
+}
+$('#find-garden-reminder-slot').onclick=()=>{
+  const task=currentGardenReminder();
+  if(!task)return;
+  reminderSlotRequest={id:task.id,at:task.reminderAt};
+  openPanel('reminder-slot',timerButton);
+};
+function reminderSlotChoices(task,minutes,now=new Date()){
+  if(!task||!Number.isInteger(minutes)||minutes<1||minutes>1440)return '<p>Enter a duration between 1 and 1440 minutes.</p>';
+  const choices=[],tasks=gardenTasks();
+  for(let offset=0;offset<7&&choices.length<4;offset++){
+    const date=shiftDay(now,offset),day=dayKey(date);
+    const ranges=reminderBookingWindows(state,tasks,task,date,now);
+    for(const range of ranges.filter(range=>range.end-range.start>=minutes).slice(0,2)){
+      if(choices.length===4)break;
+      const rounded=Math.ceil(range.start/5)*5;
+      const start=rounded+minutes<=range.end?rounded:range.start;
+      choices.push(`<li><button type="submit" value="${day}|${start}" aria-label="Book ${escape(shortScheduleDate(day))} at ${timeLabel(start)}">
+        <span><strong>${escape(shortScheduleDate(day))}</strong><small>${timeLabel(start)} – ${timeLabel(start+minutes)}</small></span><span>Book</span></button></li>`);
+    }
+  }
+  return choices.length?`<ul class="reminder-slot-choices">${choices.join('')}</ul>`:'<p>No openings fit this duration in the next seven days.</p>';
+}
+function reminderSlotMarkup(){
+  const task=reminderSlotTask();
+  if(!task)return header('TASK REMINDER','Reminder unavailable');
+  const minutes=task.estimate||25;
+  return `${header('FIND A SLOT',escape(task.text))}
+    <form id="reminder-slot-form" class="workspace-editor-form">
+      <label class="field-label">Block length (min)<input name="minutes" type="number" min="1" max="1440" step="1" value="${minutes}" required></label>
+      <div id="reminder-slot-results" aria-live="polite">${reminderSlotChoices(task,minutes)}</div>
+      <p class="event-error" role="alert" hidden></p>
+    </form>`;
+}
+function saveReminderSlot(form,button){
+  const task=reminderSlotTask(),parts=button?.value.split('|'),minutes=form.elements.minutes.valueAsNumber;
+  if(!parts)return;
+  const [day,minute]=parts,start=Number(minute),now=new Date();
+  const fail=message=>{
+    const error=form.querySelector('[role="alert"]');error.hidden=false;error.textContent=message;
+    $('#reminder-slot-results').innerHTML=reminderSlotChoices(task,minutes,now);
+  };
+  if(!task)return fail('This reminder changed. Close and reopen it to review the task.');
+  if(!validTemplateDay(day)||day<dayKey(now)||day>dayKey(shiftDay(now,6))||!Number.isInteger(start)||!Number.isInteger(minutes)||minutes<1||
+      !reminderBookingWindows(state,gardenTasks(),task,new Date(day+'T12:00:00'),now).some(range=>range.start<=start&&start+minutes<=range.end)){
+    return fail('That slot is no longer free. Choose another opening.');
+  }
+  const finishUndo=captureTaskChange(task,['date','time','occurrenceMinutes','blocks','reminderAt','reminderShown','reminderPopupAt','reminderHold']);
+  let blockId=null;
+  if(!repeats(task)&&!task.date&&!task.time&&!task.blocks?.length&&!focusTimerUsesTask(task.id)){
+    scheduleTask(task,day,start);
+    task.occurrenceMinutes={...task.occurrenceMinutes,[day]:minutes};
+  }else{
+    const block=addTaskBlock(task,day,timeValue(start),minutes);
+    if(repeats(task))block.taskDay=day;
+    blockId=block.id;
+  }
+  Object.assign(task,{reminderAt:null,reminderShown:false,reminderPopupAt:null,reminderHold:false});
+  const undo=finishUndo();
+  if(!persist()){undo?.(state);return fail('The block could not be saved.');}
+  closePanel(false);refreshTasks();focusReminderControls();
+  confirmChange(`Booked ${shortScheduleDate(day)} at ${timeLabel(start)}.`,undo,`Booked ${task.text}`,{taskId:task.id,blockId,date:day});
+}
 function taskReminderList(now){
   const reminders=reminderTasks(now);
   const group=(heading,tasks)=>tasks.length?`<section><h3>${heading}</h3><ul>${tasks.map(task=>
@@ -6183,6 +6279,7 @@ function runAdminSandbox(action){
 function panelContent(id){
   if(id==='subscriptions')return subscriptionsMarkup();
   if(id==='task-reminders')return taskRemindersMarkup();
+  if(id==='reminder-slot')return reminderSlotMarkup();
   if(id==='task-types')return taskTypesMarkup();
   if(id==='actual-activity')return actualActivityMarkup();
   if(id==='event-attendance')return eventAttendanceMarkup();
@@ -6694,6 +6791,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(['task-editor','block-editor','event-editor'].includes(id))panel.classList.add('workspace-editor');
   if(id==='subscriptions')panel.classList.add('task-editor','event-editor','subscriptions-panel');
   if(id==='task-reminders')panel.classList.add('task-editor','event-editor','task-reminders-panel');
+  if(id==='reminder-slot')panel.classList.add('task-editor','event-editor','reminder-slot-panel');
   if(id==='actual-activity')panel.classList.add('task-editor','event-editor','actual-activity-panel');
   if(id==='actual-day-draft')panel.classList.add('task-editor','event-editor','actual-day-draft-panel');
   if(id==='event-attendance')panel.classList.add('task-editor','event-editor','attendance-panel');
@@ -11308,6 +11406,11 @@ root.addEventListener('keydown',event=>{
   visiblePanel()?.querySelector('[data-home-tool]:not([hidden])')?.click();
 });
 root.addEventListener('input',e=>{
+  if(e.target.form?.id==='reminder-slot-form'){
+    e.target.form.querySelector('[role="alert"]').hidden=true;
+    $('#reminder-slot-results').innerHTML=reminderSlotChoices(reminderSlotTask(),e.target.valueAsNumber);
+    return;
+  }
   if(e.target.form?.id==='catch-up-form'&&e.target.type==='checkbox'){
     const row=e.target.closest('[data-catch-up-task]');
     row.querySelector('input[type=number]').disabled=!e.target.checked;
@@ -11555,6 +11658,7 @@ root.addEventListener('invalid',event=>{
 },true);
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='reminder-slot-form')return saveReminderSlot(e.target,e.submitter);
   if(e.target.id==='task-types-form')return saveTaskTypeCatalog(e.target);
   if(e.target.id==='event-attendance-form')return saveEventAttendance(e.target);
   if(e.target.id==='actual-activity-form')return saveActualActivity(e.target);

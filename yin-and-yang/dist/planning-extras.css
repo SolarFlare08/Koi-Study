@@ -715,6 +715,25 @@ button.project-context-item:hover { color: var(--planner-accent); }
 #focus-pair span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #remove-focus-pair { color: var(--surface-accent); text-decoration: underline; }
 .task-reminders-panel { max-width: min(480px, calc(100vw - 24px)); }
+.reminder-slot-panel { max-width: min(430px,calc(100vw - 24px)); }
+#reminder-slot-form { display: grid; gap: 9px; }
+#reminder-slot-form input { width: 110px; }
+.reminder-slot-choices { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.reminder-slot-choices button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--surface-line);
+  border-radius: 7px;
+  color: var(--surface-ink);
+  text-align: left;
+}
+.reminder-slot-choices button:hover { background: var(--surface-raised); }
+.reminder-slot-choices small { display: block; color: var(--surface-muted); }
+.reminder-slot-choices button > span:last-child { color: var(--surface-accent); }
 #task-reminder-form { display: grid; gap: 10px; }
 #task-reminder-form > .panel-primary { justify-self: end; }
 #task-reminder-list section { margin-top: 16px; }

@@ -735,6 +735,7 @@ export const helpTopics = [
     steps:['In Planner, choose `Reminders` in the sidebar or toolbar on a narrow screen. Enter a task name and when to be reminded, then select Add reminder. You can also open Task reminders from Garden’s Tools or Search.',
       'The task stays in Inbox and enters the Garden focus queue when the reminder is due. Open a reminder from the same panel to edit the task or use Clear to remove its reminder.',
       'Due reminders pop up in Garden one at a time. Choose Open task to see its details or Dismiss to close the popup and keep the task. A reminder that came due elsewhere is waiting when you return to Garden.',
+      'Choose Snooze 15 min for a short delay or Remind me tomorrow to get it at the same local time tomorrow. Choose Find a slot to see openings around your commitments and current timer. Change the duration if needed, then choose Book to schedule it from Garden.',
       'Choose Enable browser notifications for a system alert if your browser supports it. Missed reminders catch up when you reopen the app.'],
     action:'planner',actionLabel:'Open Planner',related:['tasks']
   },

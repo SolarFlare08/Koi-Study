@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.16',date:'2026-12-08',title:'Act on reminders in Garden',changes:[
+    'Snooze a reminder for 15 minutes or until the same time tomorrow. Find and book an open Calendar slot without leaving Garden.'
+  ]},
   {version:'6.4.15',date:'2026-12-08',title:'Task type defaults',changes:[
     'Set a starting estimate and checklist for each type. Reading starts at 25 minutes, and Exam prep starts at 50 minutes with practice steps. Both are editable.'
   ]},

@@ -1,13 +1,26 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {addTaskBlock,applyCalendarReplan,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
+import {loadRitualSchedules} from '../dist/daily-rituals.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
 import {calendarTaskLinks} from '../dist/project-planning.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('reminder slots respect a running timer, event buffers, and timed rituals',()=>{
+  const state=freshState(),task={id:'reminded',text:'Review',repeat:'none'};
+  state.timer={...state.timer,status:'running',remaining:40*60000,endAt:+date(12,14,40)};
+  state.replanCutoff='17:00';
+  state.planningCooldown=0;
+  state.calendarEvents=[{...event('Lab',date(12,14,45),date(12,15,20)),bufferAfter:10}];
+  state.ritualSchedules=loadRitualSchedules({journal:{placement:'timed',time:'15:50',minutes:30}});
+  assert.deepEqual(reminderBookingWindows(state,[task],task,date(12),date(12,14,15)),[
+    {start:880,end:885},{start:930,end:950},{start:980,end:1020}
+  ]);
+});
 
 test('weekly planning uses linked milestone dates and the saved blocks appear on Calendar',()=>{
   const task={id:'report',text:'Review results',projectId:'lab',estimate:40,repeat:'none'};

@@ -434,6 +434,16 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
+.garden-reminder-quick-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.garden-reminder-quick-actions button {
+  min-height: 30px;
+  padding: 4px 7px;
+  border: 1px solid var(--surface-line);
+  border-radius: var(--ui-control-radius);
+  color: var(--surface-accent);
+  font-size: 11px;
+}
+.garden-reminder-quick-actions button:hover { background: var(--surface-raised); }
 #garden-notice-stack > #timer-finish-notice { border-inline-start: 4px solid var(--ui-accent); }
 #timer-finish-message { margin: 0; color: var(--surface-muted); overflow-wrap: anywhere; }
 .focus-completion-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }

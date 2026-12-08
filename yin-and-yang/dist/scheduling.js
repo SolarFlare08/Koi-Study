@@ -1,5 +1,6 @@
 import {allDayEvents, calendarBlocks, calendarFocusKey, calendarTaskBlock, focusTaskHolds, focusTaskQueue, openFocusBlock, planningEventRanges, shiftDay, taskTimeFit, timeMinutes, timeValue, withCooldown} from './calendar.js';
-import {dayKey, taskOccursOn, taskPriority, taskStatus, unfinishedPrerequisites} from './state.js';
+import {dayKey,remaining,taskOccursOn,taskPriority,taskStatus,unfinishedPrerequisites} from './state.js';
+import {scheduledRituals} from './daily-rituals.js';
 import {unavailableRanges} from './availability.js';
 import {replaySessions} from './focus-replay.js';
 import {taskPlanningDeadlines,validCautiousEstimate} from './project-planning.js';
@@ -165,6 +166,20 @@ export function agendaGaps(tasks,events,availability,date,cutoff,cooldown,from=w
   }
   busy.sort((a,b)=>a.start-b.start);
   return freeRanges(busy,from,cutoff);
+}
+
+export function reminderBookingWindows(state,tasks,task,date,now=new Date()){
+  const timer=state.timer,live=timer.status==='running'||timer.status==='paused';
+  const readyAt=new Date(+now+(live?remaining(state,+now):0)),day=dayKey(date);
+  if(day<dayKey(readyAt)||task.repeat&&task.repeat!=='none'&&(!taskOccursOn(task,date)||taskStatus(task,date)==='done'))return [];
+  const from=day===dayKey(readyAt)?Math.max(workdayStart,Math.ceil(minuteOfDay(readyAt))):workdayStart;
+  const cutoff=timeMinutes(state.replanCutoff)||dayMinutes;
+  if(from>=cutoff)return [];
+  const rituals=scheduledRituals(state.ritualSchedules,date,'timed').map(kind=>{
+    const {time,minutes}=state.ritualSchedules[kind],start=+new Date(day+'T'+time);
+    return {id:`ritual:${kind}`,title:kind,start,end:start+minutes*minuteMs};
+  });
+  return agendaGaps(tasks,[...state.calendarEvents,...rituals],state.availability,date,cutoff,state.planningCooldown,from);
 }
 
 export function nextGapForBlock(tasks,events,availability,source,minutes,now,cutoff,cooldown){
