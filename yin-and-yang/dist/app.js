@@ -166,6 +166,7 @@ let extensionPreview=null;
 let renderedBundle='';
 let savedSchedule=snapshotSchedule(state), captureInboxTab='inbox', returnToCaptureInbox=false, captureInboxIndex=0;
 const gardenAudio=createGardenAudio();
+let ringingTimerId=null;
 let mediaPlayback='idle';
 function updateMediaPlayback(playback){mediaPlayback=playback;syncSound();}
 const spotifyEmbed=createSpotifyEmbed(updateMediaPlayback);
@@ -2651,6 +2652,7 @@ function checkCompletion(){
     state.timerFinishNotice={id:state.timer.id,title:'Focus time is up',message:'Your planned focus time ended. Open the session to see the time recorded.'};
     persist();render();wake();
     notifyBrowser('Focus overtime',text,state.timer.id+'-overtime',true);
+    playTimerFinish(state.timer.id,'focus',delayed);
     return;
   }
   const wrapping=!completed&&state.timer.status==='running'&&focusWrapUp(state,now);
@@ -2692,7 +2694,7 @@ function checkCompletion(){
   state.timerFinishNotice={id:completed.id,title,message};
   persist();render();planner.refreshReporting();
   notifyBrowser(title,message,`${completed.id}-complete`,true);
-  if(!missed)gardenAudio.cue(completed.mode);
+  playTimerFinish(completed.id,completed.mode,missed);
   if(activePanel==='progress'||activePanel==='focus-task')refreshPanel();
   if(focused&&workspace==='planner'&&!activePanel)planner.render();
   wake();
@@ -2724,18 +2726,39 @@ function answerFocusCompletion(done,button){
 }
 $('#focus-completion-done').onclick=event=>answerFocusCompletion(true,event.currentTarget);
 $('#focus-completion-open').onclick=event=>answerFocusCompletion(false,event.currentTarget);
+function playTimerFinish(id,mode,missed){
+  ringingTimerId=id;
+  gardenAudio.finish(mode,missed);
+}
+function stopTimerFinish(){
+  ringingTimerId=null;
+  gardenAudio.stopFinish();
+}
 function renderTimerFinishNotice(){
   const notice=state.timerFinishNotice,panel=$('#timer-finish-notice');
+  if(ringingTimerId&&(notice?.id!==ringingTimerId||notice.acknowledged))stopTimerFinish();
   panel.hidden=!notice;
   if(!notice)return;
   const title=$('#timer-finish-title'),message=$('#timer-finish-message');
   if(title.textContent!==notice.title)title.textContent=notice.title;
   if(message.textContent!==notice.message)message.textContent=notice.message;
   $('#open-timer-finish-session').dataset.replaySession=notice.id;
+  const dismiss=$('#dismiss-timer-finish-notice');
+  const label=state.sounds.finishAlert==='repeat'&&!notice.acknowledged?'Acknowledge':'Dismiss';
+  if(dismiss.textContent!==label)dismiss.textContent=label;
 }
-$('#open-timer-finish-session').onclick=event=>openPanel('focus-replay',event.currentTarget);
+$('#open-timer-finish-session').onclick=event=>{
+  openPanel('focus-replay',event.currentTarget);
+  const notice=state.timerFinishNotice;
+  if(activePanel==='focus-replay'&&notice&&!notice.acknowledged){
+    notice.acknowledged=true;
+    stopTimerFinish();
+    persist();renderTimerFinishNotice();
+  }
+};
 $('#dismiss-timer-finish-notice').onclick=()=>{
   const notice=state.timerFinishNotice;
+  stopTimerFinish();
   state.timerFinishNotice=null;
   if(!persist()){state.timerFinishNotice=notice;return;}
   renderTimerFinishNotice();
@@ -5887,14 +5910,24 @@ function gardenWeatherOptions(){
     .map(([value,label])=>`<option value="${value}" ${value===weather?'selected':''}>${label}</option>`).join('');
 }
 function soundControls(){
-  if(!gardenAudio.supported)return '<p class="panel-subtle">This browser does not support ambient audio. Text warnings remain available.</p>';
+  if(!gardenAudio.supported)return '<p class="panel-subtle">Audio is unavailable in this browser. Text warnings remain available.</p>';
   const slider=key=>`<label class="garden-sound-row" for="sound-${key}"><span>${soundChannels[key]}</span><input type="range" id="sound-${key}" data-sound-level="${key}" min="0" max="100" value="${state.sounds[key]}"><output for="sound-${key}">${state.sounds[key]}%</output></label>`;
   return `<section class="garden-sound-controls" aria-labelledby="garden-sound-heading"><h3 id="garden-sound-heading">Garden sounds</h3>
     <div class="garden-sound-switches"><label><input type="checkbox" id="mute-garden" ${state.sounds.muted?'checked':''}> Mute all app sounds</label>
     <label><input type="checkbox" id="outside-music" ${state.sounds.musicMode?'checked':''}> Music playing elsewhere</label></div>
     <div class="garden-sound-mix"><h4>Ambience mix</h4><button type="button" class="text-button" id="silence-ambience">Silence</button></div>
     ${['rain','water','wind'].map(slider).join('')}
-    <h4>Timer sounds</h4>${['focus','break'].map(slider).join('')}
+    <div class="garden-timer-sounds">
+      <h4>Timer sounds</h4>
+      <label class="garden-finish-alert" for="timer-finish-alert"><span>When the timer ends</span>
+        <select id="timer-finish-alert">
+          <option value="chime" ${state.sounds.finishAlert==='chime'?'selected':''}>Short chime</option>
+          <option value="repeat" ${state.sounds.finishAlert==='repeat'?'selected':''}>Repeat until acknowledged</option>
+        </select>
+      </label>
+      ${['focus','break'].map(key=>`<div class="garden-sound-test-row">${slider(key)}
+        <button class="sound-test-button" type="button" data-test-timer-ring="${key}" aria-label="Test ring for ${key==='focus'?'focus':'breaks'}">Test ring</button></div>`).join('')}
+    </div>
     <p id="garden-sound-status" class="panel-subtle"></p>
   </section>`;
 }
@@ -11306,6 +11339,12 @@ root.addEventListener('click',e=>{
   if(btn.id==='timer-notifications')toggleNotifications();
   if(btn.id==='pin-tomorrow-task'){pinTomorrowTask(btn.form);return;}
   if(btn.id==='timer-open-sounds')openPanel('music',gardenToolAnchor('music'));
+  if(btn.dataset.testTimerRing){
+    const mode=btn.dataset.testTimerRing;
+    if(!state.sounds[mode])toast('Raise the volume to test this ring.');
+    else gardenAudio.testRing(mode).then(played=>{if(!played)toast('Timer audio is paused or unavailable. Check the sound settings.');});
+    return;
+  }
   if(btn.dataset.removeGardenPreset){
     state.gardenSchedule.presets=state.gardenSchedule.presets.filter(item=>item.time!==btn.dataset.removeGardenPreset);
     persist();render();refreshPanel();$('#garden-preset-time')?.focus();
@@ -11627,6 +11666,12 @@ root.addEventListener('change',event=>{
     render();return;
   }
   if(event.target.dataset.soundLevel)persist();
+  if(event.target.id==='timer-finish-alert'){
+    const previous=state.sounds.finishAlert;
+    changeSound('finishAlert',event.target.value);
+    if(!persist()){changeSound('finishAlert',previous);event.target.value=previous;}
+    renderTimerFinishNotice();
+  }
   if(event.target.id==='mute-garden'||event.target.id==='outside-music'){
     changeSound(event.target.id==='mute-garden'?'muted':'musicMode',event.target.checked);
     persist();

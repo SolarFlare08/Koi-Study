@@ -417,14 +417,16 @@ export const helpTopics = [
     action:'focus', actionLabel:'Open Garden', related:['appearance','timer']
   },
   {
-    id:'notifications', group:'Focus & rest', title:'Timer warnings and optional chimes',
-    summary:'Get a five-minute focus warning and a 2:30 break warning.',
+    id:'notifications', group:'Focus & rest', title:'Timer warnings and finish rings',
+    summary:'Get advance warnings and choose a short chime or a repeating ring when the timer ends.',
     steps:['Open Garden → `Settings` → `Timer` → `Timer warnings`.',
       'Choose `Enable browser notifications` and allow notifications when your browser asks.',
       'Focus sessions warn at `5:00` remaining; breaks warn at `2:30`. A phase shorter than its warning threshold does not produce that warning.',
-      'Choose `Adjust chimes and ambience` to control the separate focus and break sound volumes.'],
+      'Choose `Adjust chimes and ambience`. Under `Timer sounds`, set `When the timer ends` to `Short chime` or `Repeat until acknowledged`.',
+      'Set the focus and break volumes separately. Press `Test ring` beside either slider to hear a brief preview.',
+      'When the timer finishes, click `Acknowledge` or `Session details` on the alert to stop a repeating ring.'],
     tip:'In-app warnings remain available. If notification permission was denied, change it in the browser’s settings for this site. The app must remain open to deliver its timer warnings.',
-    action:'settings', actionLabel:'Open timer settings', related:['music','timer']
+    action:'settings', actionLabel:'Open timer settings', related:['music','timer'], keywords:'alarm test ring acknowledge short chime volume overtime'
   },
   {
     id:'progress', group:'Focus & rest', title:'See today’s progress and blossoms',
@@ -1348,7 +1350,7 @@ export const helpTopics = [
       'To keep several links, paste a link, expand `Save a soundtrack`, and enter a name. Use `Saved soundtracks` to switch links or `Remove saved` to remove one.',
       'On YouTube, choose `Pop out video` for a mini player inside Yin and Yang. Use `Expand` to return to the full player or hide the video to continue listening.',
       'Use `Open in Spotify` or `Open on YouTube` to play the saved link on the service’s own site.',
-      'Optional rain, water, and wind have independent volume sliders. Focus and break chimes have separate sliders too. Zero disables a channel; `Silence` clears the ambience mix.',
+      'Optional rain, water, and wind have independent volume sliders. Focus and break chimes have their own sliders and `Test ring` buttons. Set a slider to zero to silence it. Use `Silence` to clear the ambience mix.',
       'Use `Mute all app sounds` for silence. If music is playing outside the embedded player, turn on `Music playing elsewhere` to pause app sounds.'],
     tip:'The embedded players pause app sounds while they are playing. Outside music needs the switch because this browser app cannot inspect or control all music playing on your computer.',
     action:'music', actionLabel:'Open Music', related:['notifications','focus-mode'], keywords:'audio mute volume ambient soundtrack'

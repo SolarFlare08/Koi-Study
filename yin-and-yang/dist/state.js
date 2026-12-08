@@ -358,7 +358,7 @@ export function loadState(storage) {
     if (!raw || typeof raw !== 'object') return base;
     const notice=raw.timerFinishNotice;
     if(typeof notice?.id==='string'&&typeof notice.title==='string'&&typeof notice.message==='string'){
-      base.timerFinishNotice={id:notice.id,title:notice.title.slice(0,80),message:notice.message.slice(0,300)};
+      base.timerFinishNotice={id:notice.id,title:notice.title.slice(0,80),message:notice.message.slice(0,300),acknowledged:notice.acknowledged===true};
     }
     base.appearance=loadAppearance(raw.appearance);
     base.gardenLooks=loadGardenLooks(raw.gardenLooks);

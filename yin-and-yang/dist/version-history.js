@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.17',date:'2026-12-08',title:'Timer finish rings',changes:[
+    'Choose a short chime or a repeating ring for timer completion. Test the focus and break volumes separately and stop the ring by acknowledging the alert or opening session details.'
+  ]},
   {version:'6.4.16',date:'2026-12-08',title:'Act on reminders in Garden',changes:[
     'Snooze a reminder for 15 minutes or until the same time tomorrow. Find and book an open Calendar slot without leaving Garden.'
   ]},
