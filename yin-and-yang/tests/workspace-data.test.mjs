@@ -24,6 +24,23 @@ import {pavilionFoundation} from '../dist/garden-ornaments.js';
 import {gardenPieceOptions,gardenPropCategories,gardenPropTypes,gardenPropLimit,gardenPropsInOrder,moveGardenPropLayer,dropGardenPropLayer,gardenPropMoveBounds,duplicateGardenProps,loadGardenProps,defaultGardenDesign,gardenLandmarkKey,gardenViewport,loadGardenDesign,gardenActivityLayout,loadGardenActivityLayouts} from '../dist/garden-layout.js';
 import {eveningCamera,renderLandscape,gardenGrowthMarkup,gardenLandmarkPositions} from '../dist/scenery.js';
 import {gardenPropBounds,gardenScenery,gardenSceneryObject,snapGardenPoint,loadGardenArrangements,placeGardenArrangement} from '../dist/garden-layout.js';
+import {activityRecord,actualActivityBlocks,actualActivityGap} from '../dist/actual-activities.js';
+
+test('logged activities bound gaps and restore through Calendar backups',()=>{
+  const day='2026-12-08',state=freshState(),entries=new Map();
+  const storage={getItem:key=>entries.get(key)??null,setItem:(key,value)=>entries.set(key,value)};
+  const activity=activityRecord({id:'walk',title:'Walk to class',day,start:510,end:540,kind:'commute'});
+  assert.equal(activityRecord({...activity,end:510}),null);
+  assert.equal(activityRecord({...activity,day:'2026-02-30'}),null);
+  state.actualActivities=[activity];
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['calendar'])));
+  const restored=loadState(storage);
+  assert.deepEqual(restored.actualActivities,[activity]);
+  const blocks=[...actualActivityBlocks(restored.actualActivities,day),{start:570,end:590}];
+  assert.deepEqual(actualActivityGap(blocks,550),{start:540,end:570});
+  assert.equal(actualActivityGap(blocks,570),null);
+});
 
 test('renewal dates clamp to short months, alerts deduplicate, and canceled subscriptions do not renew',()=>{
   const [item]=loadSubscriptions([{id:'sub',name:' Example ',renewal:'2026-01-31',cycle:'monthly',alertDays:7,alertTime:'09:00'}]);

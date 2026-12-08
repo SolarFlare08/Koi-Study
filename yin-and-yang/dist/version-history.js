@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.9',date:'2026-12-08',title:'Log offline time in Calendar',changes:[
+    'Drag over a free range in Actual time to log class, travel, studying, or another activity. Edit entries from the timeline and see them in Overlay and Calendar backups.'
+  ]},
   {version:'6.4.8',date:'2026-12-07',title:'Task types and timer finish popups',changes:[
     'Choose a color-coded task type and group Planner lists by type. Calendar uses the type color automatically unless you choose a task color.',
     'Focus and break finish alerts stay on screen until dismissed, with a shortcut to the recorded session.'

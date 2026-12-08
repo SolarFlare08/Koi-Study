@@ -196,7 +196,7 @@ export function planBackupRestore(storage,current,incoming,sections){
       if(apply)state.ritualSchedules=incoming.state.ritualSchedules;
     }
     stateList(apply,'calendars','Calendars');stateList(apply,'hiddenCalendars','Hidden calendars',id=>id);
-    stateList(apply,'calendarEvents','Events');stateList(apply,'calendarDayTemplates','Day templates');stateList(apply,'availability','Availability rules');
+    stateList(apply,'calendarEvents','Events');stateList(apply,'actualActivities','Logged activities');stateList(apply,'calendarDayTemplates','Day templates');stateList(apply,'availability','Availability rules');
     stateList(apply,'subscriptions','Subscriptions');
     stateList(apply,'calendarOpenings','Calendar openings');
     stateList(apply,'calendarImports','Calendar import dates');
@@ -273,7 +273,7 @@ const plainRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(v
 const rehearsalSections={
   planner:{lists:['tasks','projects','taskTemplates','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles'],
     fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone']},
-  calendar:{lists:['calendars','hiddenCalendars','calendarEvents','subscriptions','calendarDayTemplates','availability','calendarOpenings','calendarImports'],fields:['calendarTheme','ritualSchedules']},
+  calendar:{lists:['calendars','hiddenCalendars','calendarEvents','actualActivities','subscriptions','calendarDayTemplates','availability','calendarOpenings','calendarImports'],fields:['calendarTheme','ritualSchedules']},
   notes:{lists:['stickyNotes','captureArchive','processedCaptures','notePins','noteAreas'],fields:['notes']},
   reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections'],fields:['readingShelfRows'],ritual:'annotate'},
   journal:{lists:['journalTemplates','weeklyReflections'],ritual:'journal'},
@@ -334,7 +334,7 @@ function loadedRehearsalCounts(parsed){
   const entries=Object.values(state.dailyRituals);
   return {
     planner:{Tasks:state.tasks.length,Projects:state.projects.length},
-    calendar:{Events:state.calendarEvents.length,Calendars:state.calendars.length,Subscriptions:state.subscriptions.length},
+    calendar:{Events:state.calendarEvents.length,'Logged activities':state.actualActivities.length,Calendars:state.calendars.length,Subscriptions:state.subscriptions.length},
     notes:{'Sticky notes':state.stickyNotes.length,'Captured thoughts':captures.size,'Archived thoughts':state.captureArchive.length},
     reading:{'Library books':state.libraryBooks.length,'Finished books':state.finishedBooks.length,'Annotation logs':entries.filter(day=>day.annotate).length,'Chapter notes':state.readingNotes.length},
     journal:{Entries:journal.length},

@@ -739,8 +739,9 @@ export const helpTopics = [
   {
     id:'focus-replay', group:'Calendar & planning', title:'See actual time and replay sessions',
     summary:'See where you spent time on focus and breaks in a separate calendar view.',
-    steps:['Open Calendar and choose `Actual time`. Use Day, 3 days, or Week. Each day’s header adds up the focus and break time you recorded. Choose All projects to include breaks.',
-      'Select a block to see its start, pauses, resumptions, and end. Focus blocks also show task switches. Blank periods are untracked. Calendar bookings and imported events don’t create actual time records.',
+    steps:['Open Calendar and choose `Actual time`. Use Day, 3 days, or Week. Each day’s header adds up recorded focus, breaks, and manually logged time. Choose All projects to include breaks and logged activities.',
+      'Drag an empty time range to log a class, commute, or other activity. You can also click an empty slot or use Log activity to enter its times directly. Open a purple activity to edit or delete it. It appears in Actual time and Overlay.',
+      'Select a timer block to see its start, pauses, resumptions, and end. Focus blocks also show task switches. Blank periods are untracked. Calendar bookings and imported events don’t create actual time records.',
       'Choose `Planned` to return to scheduling. Older focus sessions with only a duration and finish time are marked Estimated. Breaks saved before break timing was recorded have no slot on the timeline.'],
     action:'focus-replay', actionLabel:'Open Actual calendar', related:['calendar','block-focus','resume','reporting']
   },
@@ -748,7 +749,7 @@ export const helpTopics = [
     id:'calendar-overlay', group:'Calendar & planning', title:'Overlay planned and actual time',
     summary:'See what you booked and what the timer recorded on the same timeline.',
     steps:['Open Calendar and select `Overlay` beside Planned and Actual time. Use Day, 3 days, or Week.',
-      'Planned blocks have a dashed edge behind the recording. Green shows focus, blue shows breaks, and amber shows overtime. Each block opens its own details, and each day shows its recorded totals.',
+      'Planned blocks have a dashed edge behind the recording. Green shows focus, blue shows breaks, amber shows overtime, and purple shows manually logged activities. Each block opens its own details, and each day shows its recorded totals.',
       'Switch between the views to compare the same dates and hour. From Month, Overlay opens a timed Day view.'],
     action:'calendar', actionLabel:'Open Calendar', related:['calendar','focus-replay','block-focus']
   },
