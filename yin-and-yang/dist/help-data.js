@@ -498,6 +498,7 @@ export const helpTopics = [
       'The full task editor uses the same layout in Garden, Planner, and Calendar. Set project, schedule, estimate, deadline, labels, and other properties on the right. On a narrow screen, choose `Jump to schedule` to reach the date field.',
       'Choose a Task type in the editor, such as Assignment, Exam prep, or Reading. The type gives the task a badge and a default Calendar color. Choose a different Task color to override it. In Planner, select Sort by → Task type to group the list.',
       'Open Task types in Planner to add a type, rename it, or pick its color. Use the up and down buttons to set the group order, then choose Save task types.',
+      'Expand New-task defaults for a type to set its estimate and checklist. When you pick a type in a new task’s full editor, it fills blank fields and replaces any untouched defaults from the previous type. The resulting estimate and subtasks belong to that task.',
       'Set `Snooze until` to keep the task out of the focus queue until that date. Its schedule and deadline stay visible in Planner. Clear the date to bring it back early.',
       'Expand `Task templates` and choose `Save as template` to reuse a task’s subtasks, labels, and estimate. In a new task, select a saved template and choose `Use template`. Review the draft and save it as a task.',
       'Choose `Save task` in the footer, which stays visible as you scroll. Click the task’s title to edit it again. Closing the editor returns you to the same scroll position in the task list or calendar.',

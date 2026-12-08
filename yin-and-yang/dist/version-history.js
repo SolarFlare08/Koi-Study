@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.15',date:'2026-12-08',title:'Task type defaults',changes:[
+    'Set a starting estimate and checklist for each type. Reading starts at 25 minutes, and Exam prep starts at 50 minutes with practice steps. Both are editable.'
+  ]},
   {version:'6.4.14',date:'2026-12-08',title:'Weekly time by task type',changes:[
     'Compare booked time and recorded focus by type in Weekly Review. Expand any type to inspect or open its tasks.'
   ]},

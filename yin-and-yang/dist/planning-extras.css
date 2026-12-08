@@ -985,6 +985,12 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .task-type-editor-row { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 7px; }
 .task-type-editor-row input[name="label"] { width: 100%; }
 .task-type-editor-row .type-editor-color input { width: 34px; height: 34px; padding: 3px; cursor: pointer; }
+.task-type-default-fields { grid-column: 1 / -1; padding: 4px 6px 8px; border-bottom: 1px solid var(--surface-line); }
+.task-type-default-fields summary { cursor: pointer; color: var(--surface-muted); font-size: 12px; }
+.task-type-default-fields label { margin-top: 7px; }
+.task-type-default-fields input[name="estimate"] { width: 105px; }
+.task-type-default-status { color: var(--surface-accent); font-size: 12px; margin: 4px 0 8px; }
+.task-type-default-status:empty { display: none; }
 .type-editor-order { display: flex; gap: 3px; }
 .type-editor-order button { width: 28px; min-height: 32px; border: 1px solid var(--surface-line); border-radius: 6px; }
 .weekly-type-group {

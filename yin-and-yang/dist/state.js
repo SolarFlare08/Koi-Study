@@ -133,14 +133,14 @@ export const taskCalendarColors={jade:'Jade',lake:'Lake blue',plum:'Plum',rose:'
 export const taskTypes={
   admin:{label:'Admin',color:'clay'},
   assignment:{label:'Assignment',color:'lake'},
-  exam:{label:'Exam prep',color:'rose'},
+  exam:{label:'Exam prep',color:'rose',estimate:50,subtasks:['Choose topics to practice','Work through practice questions','Review mistakes and note what to revisit']},
   personal:{label:'Personal',color:'amber'},
   project:{label:'Project work',color:'plum'},
-  reading:{label:'Reading',color:'#548e8d'},
+  reading:{label:'Reading',color:'#548e8d',estimate:25},
   study:{label:'Study',color:'jade'}
 };
 export const taskType=value=>typeof value==='string'&&(Object.hasOwn(taskTypes,value)||/^type:[a-f0-9-]{36}$/i.test(value))?value:'';
-const defaultTaskTypes=Object.entries(taskTypes).map(([id,type])=>({id,...type}));
+const defaultTaskTypes=Object.entries(taskTypes).map(([id,type])=>({id,estimate:null,subtasks:[],...type}));
 export const taskTypeOptions=catalog=>catalog?.length?catalog:defaultTaskTypes;
 export const taskTypeDefinition=(id,catalog)=>taskTypeOptions(catalog).find(type=>type.id===id);
 export const taskDisplayColor=(task,catalog)=>task.calendarColor||taskTypeDefinition(task.type,catalog)?.color||'';
@@ -148,7 +148,12 @@ export function loadTaskTypeCatalog(value){
   const types=new Map();
   for(const item of Array.isArray(value)?value:[]){
     const id=taskType(item?.id),label=typeof item?.label==='string'?item.label.trim().slice(0,40):'',color=taskCalendarColor(item?.color);
-    if(id&&label&&color)types.set(id,{id,label,color});
+    if(!id||!label||!color)continue;
+    const estimate=Object.hasOwn(item,'estimate')?item.estimate:taskTypes[id]?.estimate;
+    const steps=Object.hasOwn(item,'subtasks')?item.subtasks:taskTypes[id]?.subtasks;
+    const subtasks=Array.isArray(steps)?[...new Set(steps.filter(line=>typeof line==='string').map(line=>line.trim().slice(0,160)).filter(Boolean))].slice(0,20):[];
+    types.set(id,{id,label,color,
+      estimate:Number.isInteger(estimate)&&estimate>=1&&estimate<=1440?estimate:null,subtasks});
   }
   if(!types.size)return [];
   for(const fallback of defaultTaskTypes)if(!types.has(fallback.id))types.set(fallback.id,fallback);

@@ -5088,6 +5088,23 @@ function taskTemplateFields(isNew){
 function taskLabels(text){
   return [...new Set(text.split(',').map(label=>label.trim().replace(/^[@%]/,'').slice(0,40)).filter(Boolean))];
 }
+const appliedTypeDefaults=new WeakMap();
+function applyTaskTypeDefaults(form){
+  if(form?.id!=='task-editor-form'||editingTaskId)return;
+  const fields=form.elements,type=taskTypeDefinition(fields.taskType.value,state.taskTypeCatalog);
+  const previous=appliedTypeDefaults.get(form)||{};
+  const values={estimate:type?.estimate?String(type.estimate):'',subtasks:type?.subtasks?.join('\n')||''};
+  const applied=[];
+  for(const [name,value] of Object.entries(values)){
+    const field=fields[name];
+    if(field.value!==(previous[name]??''))continue;
+    if(name==='subtasks'&&field.maxLength<value.length)field.maxLength=value.length;
+    field.value=previous[name]=value;
+    if(value)applied.push(name==='estimate'?`${value} min estimate`:`${type.subtasks.length} ${type.subtasks.length===1?'subtask':'subtasks'}`);
+  }
+  appliedTypeDefaults.set(form,previous);
+  form.querySelector('[data-task-type-default-status]').textContent=applied.length?`${applied.join(' · ')} from this task type.`:'';
+}
 function editTaskTemplate(button){
   const form=button.form, fields=form.elements;
   const picker=$('#task-template'), status=$('#task-template-status'), error=$('#task-template-error');
@@ -5218,6 +5235,7 @@ function taskEditor(){
                 `<option value="${key}" ${values.calendarColor===key?'selected':''}>${label}</option>`).join('')}<option value="custom" ${customCalendarColor(values.calendarColor)?'selected':''}>Custom</option></select>
             </label></div>
           ${customColorFields(values.calendarColor,!customCalendarColor(values.calendarColor))}
+          ${task?'':'<p class="task-type-default-status" data-task-type-default-status role="status"></p>'}
           ${taskTemplateFields(!task)}
           <label class="field-label" for="task-description">Description</label>
           <textarea id="task-description" name="description" rows="3" maxlength="2000" placeholder="Add a description…">${escape(values.description)}</textarea>
@@ -5351,12 +5369,16 @@ function taskTypeEditorRow(type,newType=false){
       <button type="button" data-task-type-step="-1" aria-label="Move ${title} up">↑</button>
       <button type="button" data-task-type-step="1" aria-label="Move ${title} down">↓</button>
       ${newType?'<button type="button" data-remove-new-type aria-label="Remove new type">×</button>':''}
-    </div></div>`;
+    </div>
+    <details class="task-type-default-fields"><summary>New-task defaults</summary>
+      <label>Estimate (min)<input name="estimate" type="number" min="1" max="1440" step="1" value="${type.estimate??''}" placeholder="None"></label>
+      <label>Default subtasks<textarea name="subtasks" rows="3" maxlength="2000" placeholder="One subtask per line">${escape(type.subtasks?.join('\n'))}</textarea></label>
+    </details></div>`;
 }
 function taskTypesMarkup(){
   return `${header('PLANNER','Task types')}
     <form id="task-types-form" class="workspace-editor-form">
-      <p class="panel-subtle">Set the names, colors, and order used when you sort by Task type.</p>
+      <p class="panel-subtle">Set the group order, colors, and starting details for each task type.</p>
       <div id="task-type-editor-list">${taskTypeOptions(state.taskTypeCatalog).map(type=>taskTypeEditorRow(type)).join('')}</div>
       <p class="event-error" role="alert" hidden></p>
       <div class="panel-actions"><button type="button" class="text-button" id="add-custom-task-type">+ Add type</button>
@@ -5374,8 +5396,11 @@ function saveTaskTypeCatalog(form){
   const rows=[...form.querySelectorAll('[data-type-id]')].map(row=>{
     const color=row.querySelector('[name="color"]').value;
     const original=row.dataset.originalColor;
+    const estimate=row.querySelector('[name="estimate"]').valueAsNumber;
     return {id:row.dataset.typeId,label:row.querySelector('[name="label"]').value.trim(),
-      color:color===(taskTypeSwatches[original]||original)?original:color};
+      color:color===(taskTypeSwatches[original]||original)?original:color,
+      estimate:Number.isFinite(estimate)?estimate:null,
+      subtasks:row.querySelector('[name="subtasks"]').value.split('\n').map(line=>line.trim()).filter(Boolean)};
   });
   const fail=message=>{
     const error=form.querySelector('[role="alert"]');error.hidden=false;error.textContent=message;
@@ -5383,6 +5408,8 @@ function saveTaskTypeCatalog(form){
   const names=rows.map(row=>row.label.toLocaleLowerCase());
   if(names.includes(''))return fail('Enter a name for each task type.');
   if(new Set(names).size!==names.length)return fail('Give each task type a different name.');
+  const long=rows.find(row=>row.subtasks.length>20||row.subtasks.some(line=>line.length>160));
+  if(long)return fail(`${long.label} can have up to 20 default subtasks, each up to 160 characters.`);
   const previous=state.taskTypeCatalog;
   if(JSON.stringify(previous)!==taskTypeEditorBaseline)return fail('Task types changed in another window. Reopen this editor to review the latest list.');
   state.taskTypeCatalog=loadTaskTypeCatalog(rows);
@@ -6687,6 +6714,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='garden-studio')studio.mount(panel.querySelector('#garden-studio-form'));
   if(id==='capture')captureDraft=bindCaptureDraft(panel.querySelector('#capture-text'),storage);
   const scheduleForm=panel.querySelector('#task-editor-form,#block-editor-form');
+  applyTaskTypeDefaults(scheduleForm);
   if(scheduleForm)updateScheduleEditor(scheduleForm);
   updateTaskCaptureMatches(panel.querySelector('#task-editor-form,#calendar-event-form'));
   const followingForm=panel.querySelector('#following-task-form');
@@ -6759,6 +6787,7 @@ function refreshPanel(){
   if(sandboxDataOpen)p.querySelector('.sandbox-data').open=true;
   if(activePanel==='routine-editor')updatePhaseButtons();
   const scheduleForm=p.querySelector('#task-editor-form,#block-editor-form');
+  applyTaskTypeDefaults(scheduleForm);
   if(scheduleForm)updateScheduleEditor(scheduleForm);
   if(activePanel==='task-editor')rememberTaskEditor(scheduleForm);
   if(activePanel==='event-editor')eventEditorBaseline=taskEditorFields(p.querySelector('#calendar-event-form'));
@@ -11426,6 +11455,10 @@ root.addEventListener('change',event=>{
   }
   if(event.target.id==='task-priority')$('#task-important').checked=event.target.value==='1';
   if(['task-calendar-color','task-type'].includes(event.target.id))updateTaskColorFields(event.target.form);
+  if(event.target.id==='task-type'){
+    applyTaskTypeDefaults(event.target.form);
+    updateScheduleEditor(event.target.form);
+  }
   if(event.target.id==='tradeoff-task'){
     tradeoffTaskId='';tradeoffPreview=[];
     $('.tradeoff-options')?.remove();
@@ -11516,6 +11549,10 @@ root.addEventListener('change',event=>{
     $('#task-repeat-hint').hidden=event.target.value==='none';
   }
 });
+root.addEventListener('invalid',event=>{
+  const details=event.target.form?.id==='task-types-form'&&event.target.closest('.task-type-default-fields');
+  if(details)details.open=true;
+},true);
 root.addEventListener('submit',e=>{
   e.preventDefault();
   if(e.target.id==='task-types-form')return saveTaskTypeCatalog(e.target);

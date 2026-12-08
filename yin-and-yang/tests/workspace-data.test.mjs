@@ -14,7 +14,7 @@ import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readi
 import {loadReadingPlan,readingDay,readingWeekPlan,updatePageBookmark} from '../dist/reading-progress.js';
 import {readingIndexKey,readingRoomLayout,updateReadingRoom} from '../dist/reading-rooms.js';
 import {youtubeContent,youtubeLinks} from '../dist/youtube-embed.js';
-import {dayKey,STORAGE_KEY,freshState,loadState,loadTaskTypeCatalog,taskPriority} from '../dist/state.js';
+import {dayKey,STORAGE_KEY,freshState,loadState,loadTaskTypeCatalog,taskPriority,taskTypeDefinition} from '../dist/state.js';
 import {weeklyTaskTypeTime} from '../dist/weekly-planning.js';
 import {matchCommands} from '../dist/command-palette.js';
 import {exportCalendar} from '../dist/calendar-export.js';
@@ -28,6 +28,18 @@ import {gardenPropBounds,gardenScenery,gardenSceneryObject,snapGardenPoint,loadG
 import {activityRecord,actualActivityBlocks,actualActivityGap} from '../dist/actual-activities.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from '../dist/actual-day-draft.js';
 import {attendanceBlocks,attendanceRecord} from '../dist/event-attendance.js';
+
+test('task type defaults upgrade older catalogs and preserve explicit clearing',()=>{
+  const old=[{id:'reading',label:'Read',color:'#548e8d'},{id:'exam',label:'Exam prep',color:'rose'}];
+  const upgraded=loadTaskTypeCatalog(old);
+  assert.equal(taskTypeDefinition('reading',upgraded).estimate,25);
+  assert.equal(taskTypeDefinition('exam',upgraded).subtasks.length,3);
+  const cleared=loadTaskTypeCatalog([{...old[0],estimate:null,subtasks:[]},{...old[1],estimate:75,subtasks:[' Practice ', 'Practice', 'Review']}]);
+  const state=loadState({getItem:()=>JSON.stringify({...freshState(),taskTypeCatalog:cleared})});
+  assert.equal(taskTypeDefinition('reading',state.taskTypeCatalog).estimate,null);
+  assert.equal(taskTypeDefinition('exam',state.taskTypeCatalog).estimate,75);
+  assert.deepEqual(taskTypeDefinition('exam',state.taskTypeCatalog).subtasks,['Practice','Review']);
+});
 
 test('weekly type report clips bookings and splits paired focus while preserving custom type order in backups',()=>{
   const state=freshState(),id='type:10000000-0000-4000-8000-000000000001',min=60000;
