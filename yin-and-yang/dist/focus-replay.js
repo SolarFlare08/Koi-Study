@@ -1,3 +1,5 @@
+import {sessionTaskHandoffs} from './session-handoff.js';
+
 const actions=new Set(['start','pause','park','resume','switch','pair','unpair','pair-finish','overtime','finish','early','skip']);
 const stops=new Set(['pause','park','finish','early','skip']);
 const taskChanges=new Set(['switch','pair','unpair','pair-finish']);
@@ -98,6 +100,7 @@ export function replaySessions(history,timer,now,mode='focus'){
   if(timer?.mode===mode&&timer.id&&!sessions.some(item=>item.id===timer.id)){
     sessions.push({id:timer.id,mode,replay:timer.replay,taskId:timer.taskSnapshot?.id,taskTitle:timer.taskSnapshot?.text,
       calendarBlock:timer.block||timer.calendarBlock,
+      taskHandoffs:timer.taskHandoffs,
       projectId:timer.taskSnapshot?.projectId,[timeField]:Math.max(0,timer.total-(timer.status==='running'?Math.max(0,timer.endAt-now):timer.remaining))+
         (timer.status==='overtime'?Math.max(0,now-timer.endAt):0),
       finishedAt:timer.status==='running'?Math.min(now,timer.endAt):now,live:timer.status,
@@ -170,6 +173,7 @@ export function projectSessionTimeline(history,projectId,tasks){
   const recorded=replaySessions(history,null,0).filter(session=>Math.abs(session.finishedAt)<=8.64e15);
   for(const session of recorded.sort((a,b)=>b.finishedAt-a.finishedAt)){
     const durations=new Map();
+    const handoffs=new Map(sessionTaskHandoffs(session).map(item=>[item.taskId,item.handoff]));
     const spans=session.segments.length?session.segments:[{taskId:session.taskId,end:0,at:0,projectId:session.projectId}];
     for(const span of spans){
       const taskId=span.taskId||'';
@@ -184,7 +188,7 @@ export function projectSessionTimeline(history,projectId,tasks){
       group.entries.push({id:session.id,at:session.finishedAt,ms,completed:session.outcome==='completed',
         goal:original?session.goal:undefined,review:original?session.review:undefined,
         startHandoff:original?session.startHandoff:undefined,
-        nextHandoff:(session.handoffTaskId||session.taskId||'')===taskId?session.nextHandoff:undefined,
+        nextHandoff:handoffs.get(taskId),
         retry:session.mistakeId?session.mistakeResult===true?'Solved':session.mistakeResult===false?'Still stuck':session.outcome==='completed'?'Awaiting review':'Skipped':undefined});
       groups.set(taskId,group);
     }

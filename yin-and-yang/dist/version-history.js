@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.19',date:'2026-12-09',title:'Separate handoffs for paired tasks',changes:[
+    'Save a stopping point and next step for each task while the shared timer runs. Calendar session details keep both handoffs.'
+  ]},
   {version:'6.4.18',date:'2026-12-09',title:'Finish either task in paired focus',changes:[
     'Finish either paired task from Garden while the same countdown continues for the other. Actual time records when shared focus became solo work.'
   ]},

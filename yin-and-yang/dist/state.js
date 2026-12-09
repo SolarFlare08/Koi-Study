@@ -23,7 +23,7 @@ import {loadEventAttendance} from './event-attendance.js';
 import {loadExamPlans} from './exam-plans.js';
 import {loadDayTemplates} from './calendar-day-templates.js';
 import {calendarColor,customCalendarColor,customColorStyle,loadCalendarImports,loadCalendars,loadHiddenCalendars,calendarTheme} from './calendar-layers.js';
-import {handoffLink,sessionHandoff} from './session-handoff.js';
+import {handoffLink,loadTaskHandoffs,sessionHandoff} from './session-handoff.js';
 import {loadMistakes} from './mistake-notebook.js';
 import {loadTaskBundles} from './task-bundles.js';
 import {blockFlexibility,waitingForRecord} from './task-readiness.js';
@@ -486,7 +486,9 @@ export function loadState(storage) {
       base.tomorrowPlan={day:plan.day,taskId:plan.taskId,blockId:plan.blockId,ownsBlock:plan.ownsBlock===true&&Boolean(plan.blockId)};
     }
     if (Array.isArray(raw.history)) base.history=raw.history.filter(h=>h && typeof h.id==='string' && ['completed','skipped'].includes(h.outcome) && ['focus','break'].includes(h.mode) && Number.isFinite(h.finishedAt) && Number.isFinite(h.focusMs))
-      .map(h=>Array.isArray(h.replay)?{...h,replay:loadReplay(h.replay)}:h);
+      .map(h=>({...h,
+        ...(Array.isArray(h.replay)?{replay:loadReplay(h.replay)}:{}),
+        ...(h.taskHandoffs?{taskHandoffs:loadTaskHandoffs(h.taskHandoffs)}:{})}));
     base.focusMode=raw.focusMode===true;
     const timer=loadTimerSnapshot(raw.timer,base);
     if(timer){
@@ -521,6 +523,7 @@ function loadTimerSnapshot(t,state,parked=false){
   if(t.mode!=='focus'||!state.mistakes.some(item=>item.id===t.mistakeId))delete timer.mistakeId;
   if(t.mode==='focus'&&t.id&&context)timer.courseContext=context;else delete timer.courseContext;
   timer.startHandoff=sessionHandoff(t.startHandoff);
+  if(t.taskHandoffs)timer.taskHandoffs=loadTaskHandoffs(t.taskHandoffs);
   if(replay)timer.replay=replay;
   else delete timer.replay;
   const sequence=t.sequence,phases=routinePhases(sequence?.phases);
@@ -761,6 +764,7 @@ export function record(state, outcome, now=Date.now(), {early=false}={}) {
     if(t.startHandoff)h.startHandoff=t.startHandoff;
     const nextHandoff=sessionHandoff(t.nextHandoff);
     if(nextHandoff){h.nextHandoff=nextHandoff;h.handoffTaskId=t.handoffTaskId||h.taskId;}
+    if(t.taskHandoffs?.length)h.taskHandoffs=loadTaskHandoffs(t.taskHandoffs);
   }
   const block=t.block||t.calendarBlock;
   if(t.mode==='focus'&&isDay(block?.occurrence)&&Object.hasOwn(block,'blockId')){

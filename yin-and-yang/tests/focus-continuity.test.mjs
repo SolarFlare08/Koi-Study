@@ -5,7 +5,7 @@ import {actualScheduleSessions,actualScheduleTotals,replaySessions,replayTaskSwi
 import {calendarFocusKey,calendarFocusTotals} from '../dist/calendar.js';
 import {createBackup,readBackup} from '../dist/backup.js';
 import {examPlan} from '../dist/exam-plans.js';
-import {handoffLink} from '../dist/session-handoff.js';
+import {handoffLink,saveSessionHandoff,sessionTaskHandoffs} from '../dist/session-handoff.js';
 
 test('paired tasks credit both bookings without counting elapsed time twice',()=>{
   let state=freshState();
@@ -77,6 +77,27 @@ test('Actual time records breaks across midnight while leaving paused minutes un
   assert.deepEqual(actualScheduleTotals(replayBlocks(sessions,next),next),{focus:0,break:4*minute});
   assert.deepEqual(replayBlocks(sessions,next,'inbox'),[]);
   assert.deepEqual(replaySessions(state.history,state.timer,at(7)),[]);
+});
+
+test('paired handoffs preserve a prior solo handoff and survive recording and backup independently',()=>{
+  let state=freshState();
+  const start=+new Date(2026,11,9,13),at=minutes=>start+minutes*60000;
+  const first={id:'first',text:'Lecture',done:false},second={id:'second',text:'Notes',done:false};
+  state.tasks=[first,second];
+  startPause(state,start,first.id);
+  Object.assign(state.timer,saveSessionHandoff(state.timer,first,{resumeLocation:'Lecture paused at 31:20'}));
+  assert.ok(setPairedFocusTask(state.timer,{id:second.id,title:second.text,occurrence:'2026-12-09'},at(3)));
+  Object.assign(state.timer,saveSessionHandoff(state.timer,second,{resumeNote:'Finish the diagram'}));
+  state=loadState({getItem:()=>JSON.stringify(state)});
+  assert.ok(finishPairedFocusTask(state.timer,first,at(5)));
+  const session=record(state,'completed',at(8),{early:true});
+  const backup=readBackup(JSON.stringify(createBackup(state,{getItem:()=>null},[])));
+  const saved=backup.state.history.find(item=>item.id===session.id);
+  assert.deepEqual(sessionTaskHandoffs(saved).map(({taskId,handoff})=>[taskId,handoff.resumeLocation,handoff.resumeNote]),[
+    [first.id,'Lecture paused at 31:20',''],[second.id,'','Finish the diagram']
+  ]);
+  const cleared={...saved,...saveSessionHandoff(saved,first,null)};
+  assert.deepEqual(sessionTaskHandoffs(cleared).map(item=>item.taskId),[second.id]);
 });
 
 test('replay preserves pauses and task switches after reload and ends at the actual early stop',()=>{

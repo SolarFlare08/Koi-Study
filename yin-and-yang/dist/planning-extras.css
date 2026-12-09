@@ -714,8 +714,10 @@ button.project-context-item:hover { color: var(--planner-accent); }
 }
 #focus-pair span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #focus-pair button { flex: none; }
-#finish-focus-pair { padding: 3px 7px; border: 1px solid var(--surface-line); border-radius: 5px; background: var(--surface-field); color: var(--surface-ink); }
-#finish-focus-pair:hover { border-color: var(--surface-accent); }
+#finish-focus-pair, .paired-handoff-button { flex: none; padding: 3px 7px; border: 1px solid var(--surface-line); border-radius: 5px; background: var(--surface-field); color: var(--surface-ink); font-size: 11px; }
+#finish-focus-pair:hover, .paired-handoff-button:hover { border-color: var(--surface-accent); }
+.replay-handoffs { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--surface-line); }
+.replay-handoffs h4 { margin: 10px 0 4px; }
 #remove-focus-pair { color: var(--surface-accent); text-decoration: underline; }
 .task-reminders-panel { max-width: min(480px, calc(100vw - 24px)); }
 .reminder-slot-panel { max-width: min(430px,calc(100vw - 24px)); }

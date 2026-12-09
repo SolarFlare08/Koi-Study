@@ -10,7 +10,7 @@ import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} fro
 import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
 import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
 import {currentFocusPause,editFocusPause,setPairedFocusTask} from './focus-replay.js';
-import {handoffLink,sessionHandoff,nextFocusSubtask} from './session-handoff.js';
+import {handoffLink,sessionHandoff,nextFocusSubtask,saveSessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
 import {countdownFinishTime,focusCompletionTaskId,pendingTaskCompletion} from './state.js';
 import {installExamPlans} from './exam-plans.js';
@@ -112,6 +112,7 @@ const currentTaskButton=$('#current-task');
 const currentTaskName=$('#current-task-name');
 const finishTaskButton=$('#finish-current-task');
 const finishPairButton=$('#finish-focus-pair');
+const currentPairHandoff=$('#handoff-current-pair'),secondPairHandoff=$('#handoff-focus-pair');
 const root=$('#panel-root');
 const taskSidebar=$('#task-sidebar'),taskBoard=$('#task-board'),taskBoardToggle=$('#task-board-toggle');
 const calendarPanel=$('#calendar-panel');
@@ -2569,6 +2570,13 @@ function render(){
   currentTaskButton.title=task?task.text:'Choose a task';
   const paired=t.replay?.at(-1)?.pairedTask,pairRow=$('#focus-pair');
   pairRow.hidden=!paired;
+  currentPairHandoff.hidden=!paired||!task;
+  if(paired){
+    currentPairHandoff.dataset.resumeId=t.replay.at(-1).taskId;
+    currentPairHandoff.setAttribute('aria-label',`Handoff for ${taskName}`);
+    secondPairHandoff.dataset.resumeId=paired.id;
+    secondPairHandoff.setAttribute('aria-label',`Handoff for ${paired.title}`);
+  }
   if(paired&&pairRow.querySelector('strong').textContent!==paired.title)pairRow.querySelector('strong').textContent=paired.title;
   if(paired)finishPairButton.setAttribute('aria-label',`Finish ${paired.title} and keep focusing on ${taskName}`);
   const finishLabel=paired?`Finish ${taskName} and keep focusing on ${paired.title}`:'Finish current task early';
@@ -3238,6 +3246,9 @@ finishTaskButton.onclick=()=>{
   else openPanel('finish-task',finishTaskButton);
 };
 finishPairButton.onclick=()=>finishOnePairedTask(state.timer.replay?.at(-1)?.pairedTask?.id,finishPairButton);
+for(const button of [currentPairHandoff,secondPairHandoff]){
+  button.onclick=()=>openPanel('resume',button);
+}
 $('#focus-goal').onclick=()=>openPanel('focus-goal',$('#focus-goal'));
 $('#quick-task-capture').onclick=event=>openPanel('quick-task',event.currentTarget);
 $('#open-focus-setups').onclick=event=>openPanel('focus-setups',event.currentTarget);
@@ -3503,21 +3514,25 @@ function currentHandoffSession(taskId){
   const timer=state.timer;
   return timer.mode==='focus'&&timer.id&&focusedTask()?.id===taskId?timer.id:'';
 }
+function handoffEditorSession(taskId){
+  const timer=state.timer;
+  return currentHandoffSession(taskId)||(timer.mode==='focus'&&timer.replay?.at(-1)?.pairedTask?.id===taskId?timer.id:'');
+}
 function stageTaskHandoff(task,handoff,sessionId){
   const previous=Object.fromEntries(Object.keys(handoff).map(key=>[key,task[key]]));
   const {timer,history}=state;
   Object.assign(task,handoff);
   const nextHandoff=sessionHandoff(task);
-  const snapshot={nextHandoff:nextHandoff||undefined,handoffTaskId:nextHandoff?task.id:undefined};
-  if(sessionId&&sessionId===currentHandoffSession(task.id)){
+  if(sessionId&&timer.mode==='focus'&&sessionId===timer.id&&(handoffEditorSession(task.id)||
+    timer.replay?.some(event=>event.taskId===task.id||event.pairedTask?.id===task.id))){
     const context=timer.courseContext;
-    const sessionPoint=context?.taskId===task.id?sessionHandoff({...context.handoff,...handoff}):null;
-    state.timer={...timer,...snapshot,...(context?.taskId===task.id?{
-      courseContext:{...context,handoff:sessionPoint},nextHandoff:sessionPoint||undefined
-    }:{})};
+    const usesContext=context?.taskId===task.id;
+    const sessionPoint=usesContext?sessionHandoff({...context.handoff,...handoff}):nextHandoff;
+    state.timer={...timer,...saveSessionHandoff(timer,task,sessionPoint)};
+    if(usesContext)state.timer.courseContext={...context,handoff:sessionPoint};
   }
   else if(sessionId&&history.some(item=>item.id===sessionId&&item.mode==='focus')){
-    state.history=history.map(item=>item.id===sessionId?{...item,...snapshot}:item);
+    state.history=history.map(item=>item.id===sessionId?{...item,...saveSessionHandoff(item,task,nextHandoff)}:item);
   }
   return ()=>{Object.assign(task,previous);Object.assign(state,{timer,history});};
 }
@@ -4803,7 +4818,7 @@ function incompleteFocusMarkup(){
   const ready=new Set(gardenFocusQueue().map(task=>task.id));
   return `${header('FOCUS','Incomplete sessions')}
     ${entries.length?`<div class="incomplete-session-list">${entries.map(({session,task})=>{
-      const handoff=session.nextHandoff||sessionHandoff(task)||session.startHandoff;
+      const handoff=sessionTaskHandoffs(session).find(item=>item.taskId===task.id)?.handoff||sessionHandoff(task)||session.startHandoff;
       return `<section class="calendar-resume-context">
         <h3>${escape(task.text)}</h3><p>${escape(extensionTime(session.finishedAt))} · ${formatDuration(session.focusMs)} focused</p>
         ${handoff?handoffDetails(handoff):'<p>No stopping point was saved.</p>'}
@@ -4832,7 +4847,7 @@ function actOnIncomplete(id,action,anchor){
   if(action==='resume'){
     if(state.timer.id||!gardenFocusQueue().some(item=>item.id===task.id))return;
     if(state.timer.sequence)reset(state,'focus');
-    const savedHandoff=sessionHandoff(session.nextHandoff||session.startHandoff);
+    const savedHandoff=sessionTaskHandoffs(session).find(item=>item.taskId===task.id)?.handoff||sessionHandoff(session.startHandoff);
     const resume=!sessionHandoff(task)&&savedHandoff?{...task,...savedHandoff}:task;
     if(resume!==task)state.tasks=tasks.map(item=>item===task?resume:item);
     selectTaskForTimer(resume,minutes);
@@ -6507,13 +6522,13 @@ function panelContent(id){
   }
   if(id==='resume'){
     const task=courseTaskContext(state.tasks.find(item=>item.id===lastAnchor?.dataset.resumeId),state.timer);
-    const sessionId=task&&currentHandoffSession(task.id);
+    const sessionId=task&&handoffEditorSession(task.id);
     return task?`${header('SESSION HANDOFF',escape(task.text))}<form id="resume-form" data-task-id="${escape(task.id)}" data-session-id="${escape(sessionId)}">
       ${handoffFields(task)}
       <label class="field-label" for="resume-text">Next step</label><textarea id="resume-text" name="resumeNote" maxlength="500" rows="3" placeholder="What should you do first next time?">${escape(task.resumeNote)}</textarea>
       <p class="panel-subtle" data-handoff-ended role="status" hidden>Focus ended. You can finish writing and save this handoff.</p>
       <div class="panel-actions"><button class="panel-primary" aria-keyshortcuts="Control+Enter Meta+Enter" title="Save handoff (Ctrl+Enter)">Save handoff</button>
-      <button class="text-button" type="submit" value="end" ${sessionId?'':'hidden'}>Save and end focus</button></div></form>`:header('SESSION HANDOFF','Task unavailable');
+      <button class="text-button" type="submit" value="end" ${currentHandoffSession(task.id)?'':'hidden'}>Save and end focus</button></div></form>`:header('SESSION HANDOFF','Task unavailable');
   }
   if(id==='project-context'){
     const task=focusedTask();
@@ -7324,6 +7339,8 @@ function focusReplayMarkup(){
     ${session.estimated?`<p>Estimated ${replayClock(session.finishedAt-durationMs)}–${replayClock(session.finishedAt)}. This session only saved its duration and finish time.</p>`:
       `<ol class="replay-events">${session.events.map(item=>`<li><time datetime="${new Date(item.at).toISOString()}">${escape(replayClock(item.at))}</time>
         <span>${replayLabels[item.action]}${item.action==='pair-finish'?` · ${escape(item.title)} (finished ${escape(item.finishedTask||'one task')})`:item.action==='pair'&&item.pairedTask?` · ${escape(item.pairedTask.title)}`:!rest&&(item.action==='switch'||item.action==='start'&&item.title)?` · ${escape(item.title||'Unassigned focus')}`:''}${item.note?`<small class="replay-pause-note">${escape(item.note)}</small>`:''}</span></li>`).join('')}</ol>`}
+    ${session.taskHandoffs?.length?`<section class="replay-handoffs"><h3>Task handoffs</h3>${sessionTaskHandoffs(session).map(({title,handoff})=>
+      `<div><h4>${escape(title||'Focus task')}</h4>${handoffDetails(handoff,true)}</div>`).join('')}</section>`:''}
     ${session.goal?`<p>Outcome · ${escape(session.goal)}</p>`:''}`;
 }
 function actualBlockMarkup(block){

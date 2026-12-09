@@ -2,7 +2,7 @@ import {calendarAllDayTasks,calendarBlocks,calendarTaskBlock,allDayEvents,layout
 import {dayKey,taskOccursOn,taskStatus,taskTypeOptions} from './state.js';
 import {countReadingChapters} from './reading-shelf.js';
 import {reportEvents} from './planner-report.js';
-import {sessionHandoff} from './session-handoff.js';
+import {sessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
 import {replayBlocks,replaySessions} from './focus-replay.js';
 import {unavailableRanges} from './availability.js';
 import {milestoneProgress} from './project-planning.js';
@@ -193,10 +193,12 @@ export function weeklyStudySummary(state,week,{includeHandoffs=true,hideZeroFocu
   }
   for(const session of sessions){
     if(session.mode!=='focus'||!within(session.day))continue;
-    const handoff=sessionHandoff(session.nextHandoff);
-    const handoffTaskId=session.handoffTaskId||session.taskId,reviewNext=session.review?.next||'';
-    if(handoffTaskId!==session.taskId)saveNextStep(session,session.taskId,reviewNext);
-    saveNextStep(session,handoffTaskId,(handoffTaskId===session.taskId&&reviewNext)||handoff?.resumeNote||'',handoff?.resumeLocation);
+    const handoffs=sessionTaskHandoffs(session);
+    const reviewNext=session.review?.next||'';
+    for(const {taskId,handoff} of handoffs){
+      saveNextStep(session,taskId,(taskId===session.taskId&&reviewNext)||handoff.resumeNote,handoff.resumeLocation);
+    }
+    if(!handoffs.some(item=>item.taskId===session.taskId))saveNextStep(session,session.taskId,reviewNext);
   }
   if(includeHandoffs&&openTaskIds){
     for(const task of [...week.carried,...week.unfinished.map(({task})=>task)]){
