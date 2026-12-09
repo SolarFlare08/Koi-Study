@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.21',date:'2026-12-09',title:'Quick reading logs from the shelf',changes:[
+    'Use the plus button on any book spine to save a page, chapter, or short note without opening the book.'
+  ]},
   {version:'6.4.20',date:'2026-12-09',title:'Recover unsaved Reading updates',changes:[
     'Reopen chapter notes, annotation logs, and final reviews with unsaved changes and the text cursor restored after a refresh.'
   ]},

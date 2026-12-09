@@ -537,6 +537,31 @@ test('journal commitments keep their source links and follow-up dates in a backu
   assert.deepEqual(restored.journal[0].futureQuestions,[followUp]);
 });
 
+test('quick shelf logs save page and chapter independently and keep the note with the right book',()=>{
+  const state=freshState();
+  const first=saveLibraryBook(state,null,{title:'Lake',totalPages:180});
+  Object.assign(state,first.changes);
+  const second=saveLibraryBook(state,null,{title:'Hill'});
+  Object.assign(state,second.changes);
+  const {bookId}=first;
+  const original=JSON.stringify(state);
+  assert.ok(manageShelfBook(state,bookId,'quick-log',{page:181,note:'This should not be saved'}).error);
+  assert.equal(JSON.stringify(state),original);
+  Object.assign(state,manageShelfBook(state,bookId,'quick-log',{page:72,chapter:'8',note:'Check the map'}).changes);
+  Object.assign(state,manageShelfBook(state,second.bookId,'quick-log',{page:null,chapter:'Prologue'}).changes);
+  const storage=memoryStorage(),backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['reading'])));
+  const loaded=loadState(storage),[lake,hill]=loaded.libraryBooks;
+  assert.equal(lake.bookmark.position.page,72);
+  assert.equal(lake.bookmark.chapter,'Chapter 8');
+  assert.equal(hill.bookmark.chapter,'Prologue');
+  assert.equal(hill.bookmark.position,undefined);
+  assert.deepEqual(loaded.readingNotes.map(({bookTitle,chapter,text})=>[bookTitle,chapter,text]),[['Lake','Chapter 8','Check the map']]);
+  let bookmark=updatePageBookmark(lake.bookmark,'start',72,180,Date.now());
+  bookmark=updatePageBookmark(bookmark,'finish',90,180,Date.now());
+  assert.equal(bookmark.chapter,'Chapter 8');
+});
+
 test('reading plans and bookmark pace survive a Reading-only backup and avoid counting the same log twice',()=>{
   const state=freshState(),title='The Lake',storage=memoryStorage();
   Object.assign(state,saveLibraryBook(state,null,{title,totalPages:180}).changes);

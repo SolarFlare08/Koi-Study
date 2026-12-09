@@ -132,6 +132,7 @@ export function pageBookmark(value){
   if(page(position?.page)&&Number.isSafeInteger(position.savedAt)&&position.savedAt>0&&position.savedAt<=8.64e15){
     bookmark.position={page:position.page,savedAt:position.savedAt};
   }
+  if(typeof value?.chapter==='string'&&value.chapter.trim())bookmark.chapter=value.chapter.trim().slice(0,120);
   return bookmark;
 }
 
@@ -154,7 +155,7 @@ export function updatePageBookmark(value,action,page,maximum,now=Date.now()){
     const last={from:bookmark.active.page,to:page,duration:Math.max(0,now-bookmark.active.startedAt),finishedAt:now};
     const prior=bookmark.sessions||[bookmark.last].filter(item=>item?.finishedAt&&item.to>item.from);
     const sessions=(page>last.from?[...prior,last]:prior).slice(-5);
-    return {last,...(sessions.length?{sessions}:{})};
+    return {last,...(sessions.length?{sessions}:{}),...(bookmark.chapter?{chapter:bookmark.chapter}:{})};
   }
   return null;
 }

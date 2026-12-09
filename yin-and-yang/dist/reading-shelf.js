@@ -340,6 +340,28 @@ export function manageShelfBook(state,id,action,targetId){
     update(book,{bookmark});
     return {bookId:id,changes:{libraryBooks}};
   }
+  if(action==='quick-log'){
+    const {page,chapter:chapterText,note:noteText}=targetId;
+    const cleaned=cleanText(chapterText,120);
+    const chapter=/^\d+(?:\s*[-–—]\s*\d+)?$/.test(cleaned)?`Chapter ${cleaned}`.slice(0,120):cleaned;
+    const text=cleanText(noteText,500);
+    if(page==null&&!chapter&&!text)return {error:'Enter a page, chapter, or note.'};
+    const saved=page==null?pageBookmark(book.library?.bookmark):
+      updatePageBookmark(book.library?.bookmark,'position',page,bookPageCount(book));
+    if(!saved)return {error:'Enter a page within this book’s page count.'};
+    if(chapter)saved.chapter=chapter;
+    const changes={};
+    if(page!=null||chapter){
+      update(book,{bookmark:saved});
+      changes.libraryBooks=libraryBooks;
+    }
+    if(text){
+      const reference=chapter||(page!=null?`Page ${page}`:saved.chapter)||'General note';
+      changes.readingNotes=[...state.readingNotes,{id:crypto.randomUUID(),bookTitle:book.title,bookAuthor:book.author,
+        chapter:reference,text,kind:'insight',queued:false}];
+    }
+    return {bookId:id,changes};
+  }
   if(action==='reading-plan'){
     if(book.finished)return {error:'This book is already finished.'};
     let readingPlan;
@@ -556,7 +578,7 @@ function pageLookupMarkup(){
   </div>`;
 }
 
-export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,getLibrary,saveLibrary,manageBook,getShelfRows,getBookends,openCalendar,linkedNotes=()=>'',getFinished,bookReward,finishBook,saveBook,mergeBooks,getCollections,saveCollections}){
+export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,getLibrary,saveLibrary,manageBook,getShelfRows,getBookends,openCalendar,linkedNotes=()=>'',getFinished,bookReward,finishBook,saveBook,mergeBooks,getCollections,saveCollections,notify}){
   let noteDraft,reviewDraft;
   root.innerHTML=`<div class="reading-wrap">
     <header class="reading-heading"><div><h2 id="reading-heading">My library</h2><p id="reading-count"></p></div>
@@ -593,11 +615,13 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
     </section></div>
     <dialog id="reading-history" aria-labelledby="reading-detail-title"><button type="button" class="reading-dialog-close" data-reading-close aria-label="Close book">×</button><div id="reading-detail"></div></dialog>
     <dialog id="reading-library-editor" aria-labelledby="reading-library-title"></dialog>
+    <dialog id="reading-quick-log" class="workspace-dialog" aria-labelledby="reading-quick-log-title"></dialog>
     <dialog id="reading-bookend-editor" class="workspace-dialog" aria-labelledby="reading-bookend-title"></dialog>`;
   const search=root.querySelector('#reading-search');
   const list=root.querySelector('#reading-books');
   const details=root.querySelector('#reading-history'),history=details.querySelector('#reading-detail');
   const libraryEditor=root.querySelector('#reading-library-editor');
+  const quickLog=root.querySelector('#reading-quick-log');
   const addBook=root.querySelector('#reading-add-book'),addShelf=root.querySelector('#reading-add-shelf');
   const addBookend=root.querySelector('#reading-add-bookend'),bookendEditor=root.querySelector('#reading-bookend-editor');
   let selected='',review=false,editingNote='',editingBook=false,filter='all',editingLibraryId='',detailAnchor=null;
@@ -737,8 +761,9 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
     const plan=book.library?.readingPlan;
     const target=!book.finished&&plan?readingWeekPlan(plan,{...progress,pace:recentReadingPace(book).pace},now)?.rows[0]:null;
     const explicit=!book.finished&&goal&&(goalType!=='page'||Number(goal)>(progress.current||0));
+    const place=[progress.current?`page ${progress.current}`:'',book.library?.bookmark?.chapter].filter(Boolean).join(' · ');
     return {
-      bookmark:progress.current?`Resume at page ${progress.current}`:last?`Left off at ${last}`:'',
+      bookmark:place?`Resume at ${place}`:last?`Left off at ${last}`:'',
       goal:explicit?`${goalType==='page'?'Page':'Chapter'} ${goal}`:target?`Page ${target.to} · ${target.date===day?'Today':formatDay(target.date)}`:''
     };
   }
@@ -818,7 +843,9 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
   function noteEditor(book,notes){
     const note=notes.find(item=>item.id===editingNote);
     const suggestedChapters=book.chapters.filter(chapter=>withinCutoff(chapter,book.library?.cutoff));
-    const chapter=note?.chapter||book.entries.flatMap(entry=>entry.chapters.filter(c=>withinCutoff(c,book.library?.cutoff)).slice(-1))[0]||'';
+    const marked=book.library?.bookmark?.chapter;
+    const chapter=note?.chapter||(marked&&withinCutoff(marked,book.library?.cutoff)?marked:'')||
+      book.entries.flatMap(entry=>entry.chapters.filter(c=>withinCutoff(c,book.library?.cutoff)).slice(-1))[0]||'';
     return `<section class="reading-notes"><div class="reading-chapter-heading"><h4>Chapter notes</h4>
       <button type="button" data-reading-discussion aria-haspopup="dialog">Discussion sheet</button></div>
       <details data-chapter-note-editor ${note?'open':''}><summary>${note?'Edit chapter note':hasReadingDraft(storage,'new-note',book.id)?'Resume chapter note draft':'Add chapter note'}</summary>
@@ -878,11 +905,13 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
       const due=status?`${status==='overdue'?'Overdue since':'Due'} ${formatDay(day)}${status==='week'?' · This week':''}`:'';
       const rating=book.finished?.rating?`${book.finished.rating}/5 · ${tierBadges[ratingTier(book.finished.rating)].label}`:'';
       const label=[book.title,book.author,rating,due].filter(Boolean).join(' · ');
-      return `<button type="button" class="reading-spine-button" ${bookAttributes(book)} style="--book-width:${spineWidth(book)}px" data-reading-book="${escape(book.id)}"
+      return `<div class="reading-spine-item" style="--book-width:${spineWidth(book)}px"><button type="button" class="reading-spine-button" ${bookAttributes(book)} data-reading-book="${escape(book.id)}"
         ${status?`data-loan-due="${status}"`:''} draggable="${arranged}" aria-label="${escape(label)}" aria-haspopup="dialog">
         <span class="reading-spine"><span>${escape(book.title)}</span>${tierBadge(ratingTier(book.finished?.rating))}
           ${status?`<time class="reading-return-date" datetime="${escape(day)}" title="${escape(due)}">${escape(shelfDateFormat.format(new Date(day+'T12:00:00')))}</time>`:''}</span>
-        <span class="reading-spine-preview" aria-hidden="true"></span></button>`;
+        <span class="reading-spine-preview" aria-hidden="true"></span></button>
+        <button type="button" class="reading-spine-log" data-quick-reading-log="${escape(book.id)}"
+          aria-haspopup="dialog" aria-label="Log reading for ${escape(book.title)}" title="Log reading"><span aria-hidden="true">+</span></button></div>`;
     };
     list.innerHTML=arranged?Array.from({length:rows},(_,row)=>`<div class="reading-shelf-row" role="group" aria-label="Shelf ${row+1}">
       ${Array.from({length:booksPerShelf},(_,index)=>{
@@ -1161,9 +1190,50 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
   list.addEventListener('click',event=>{
     const end=event.target.closest('[data-edit-bookend]');
     if(end){openBookendEditor(Number(end.dataset.editBookend));return;}
+    const log=event.target.closest('[data-quick-reading-log]');
+    if(log){openQuickLog(log.dataset.quickReadingLog);return;}
     const book=event.target.closest('[data-reading-book]');
     if(!book)return;
     showDetail(book.dataset.readingBook,book);
+  });
+  function openQuickLog(id){
+    const book=visibleBooks.find(item=>item.id===id);
+    if(!book)return;
+    const {bookmark}=previewContext(book);
+    quickLog.dataset.bookId=id;
+    quickLog.innerHTML=`<button type="button" class="reading-dialog-close" data-quick-log-close aria-label="Close quick log">×</button>
+      <header><h3 id="reading-quick-log-title">Log reading</h3><p>${escape(book.title)}</p>
+        ${bookmark?`<small>${escape(bookmark)}</small>`:''}</header>
+      <form>
+        <div class="reading-quick-position">
+          <label>Page<input name="page" type="number" inputmode="numeric" min="1" max="${bookPageCount(book)||100000}" autofocus></label>
+          <label>Chapter<input name="chapter" maxlength="120" placeholder="e.g. Chapter 8"></label>
+        </div>
+        <label>Quick note<textarea name="note" maxlength="500" rows="3"></textarea></label>
+        <p data-quick-log-error role="alert" hidden></p>
+        <button type="submit" class="planner-primary">Save log</button>
+      </form>`;
+    quickLog.showModal();
+  }
+  quickLog.addEventListener('click',event=>{
+    if(event.target.closest('[data-quick-log-close]'))quickLog.close();
+  });
+  quickLog.addEventListener('submit',event=>{
+    event.preventDefault();
+    const form=event.target,{page,chapter,note}=form.elements;
+    const result=manageBook(quickLog.dataset.bookId,'quick-log',{page:page.value?page.valueAsNumber:null,chapter:chapter.value,note:note.value});
+    if(result.error){
+      const error=form.querySelector('[data-quick-log-error]');
+      error.textContent=result.error;error.hidden=false;return;
+    }
+    quickLog.close();
+    render();
+    notify('Reading log saved.');
+  });
+  quickLog.addEventListener('close',()=>{
+    if(root.hidden)return;
+    const id=CSS.escape(quickLog.dataset.bookId);
+    (list.querySelector(`[data-quick-reading-log="${id}"]`)||search).focus({preventScroll:true});
   });
   history.addEventListener('submit',event=>{
     if(event.target.id==='reading-plan-form'){

@@ -675,7 +675,7 @@ const focusNotes=installFocusNotes({
   saveNotes:saveStickyNotes,onEdit:()=>stickyBoard.render()
 });
 let annotationDraft;
-const reading=installReadingShelf({root:$('#reading-workspace'),storage,getRituals:()=>state.dailyRituals,getNotes:()=>state.readingNotes,
+const reading=installReadingShelf({root:$('#reading-workspace'),storage,notify:confirmChange,getRituals:()=>state.dailyRituals,getNotes:()=>state.readingNotes,
   saveNotes:notes=>{
     const previous=state.readingNotes;
     state.readingNotes=notes;

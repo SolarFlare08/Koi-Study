@@ -421,8 +421,19 @@
 }
 .reading-shelf-slot { display: flex; align-items: end; justify-content: center; min-width: 0; border-radius: 4px; }
 .reading-shelf-slot:empty { width: var(--empty-slot-width); }
-.reading-shelf-slot > .reading-spine-button { margin-bottom: 0; }
-#reading-books > .reading-spine-button { display: flex; align-items: end; height: calc(var(--shelf-row) - 11px); }
+.reading-spine-item { position: relative; flex: none; }
+.reading-spine-item:is(:hover,:focus-within) { z-index: 3; }
+.reading-shelf-slot .reading-spine-button { margin-bottom: 0; }
+#reading-books > .reading-spine-item { display: flex; align-items: end; height: calc(var(--shelf-row) - 11px); }
+.reading-spine-log {
+  position: absolute; z-index: 3; inset-block-start: -9px; inset-inline-start: 50%; translate: -50% 0;
+  display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 1px solid #d8c39a; border-radius: 7px; background: #ebdabe; color: #3b352a;
+  box-shadow: 0 2px 5px #141d1c70; font-size: 16px; line-height: 1;
+}
+#reading-books > .reading-spine-item > .reading-spine-log { inset-block-start: 3px; }
+.reading-spine-log:is(:hover,:focus-visible) { background: #fff1d8; }
+.reading-reordering .reading-spine-log { visibility: hidden; }
 .reading-reordering .reading-shelf-slot:hover { outline: 1px dashed #fff0cb; background: #fff0cb32; }
 #reading-books.reading-shelf-empty { display: flex; align-items: center; justify-content: center; padding: 14px; text-align: center; }
 #reading-books > p { color: #eeede1; }
@@ -561,17 +572,30 @@
 }
 #app[data-lighting="day"] #reading-history .reading-rating[data-tier="crystal"] { --rating-star: #087568; }
 #app[data-lighting="day"] #reading-history .reading-rating[data-tier="aurora"] { --rating-star: #995418; }
-#reading-history,#reading-library-editor {
+#reading-history,#reading-library-editor,#reading-quick-log {
   box-sizing: border-box; max-height: calc(100dvh - 32px); width: min(750px,calc(100% - 22px)); max-width: none;
   margin: auto; color: var(--surface-ink); background: var(--surface-paper);
   border: 1px solid var(--surface-line); border-radius: 13px; padding: clamp(15px,4vw,29px); overflow: auto;
   box-shadow: 0 23px 74px #111d20b0;
 }
 #reading-library-editor { width: min(475px,calc(100% - 22px)); }
+#reading-quick-log { width: min(380px,calc(100% - 22px)); }
+#reading-quick-log h3 { margin: 0 0 4px; font: 27px/1.1 Georgia,serif; }
+#reading-quick-log header p { margin: 0; overflow-wrap: anywhere; }
+#reading-quick-log header small { display: block; margin-top: 3px; color: var(--surface-muted); overflow-wrap: anywhere; }
+#reading-quick-log form { display: grid; gap: 12px; margin-top: 15px; }
+.reading-quick-position { display: grid; grid-template-columns: minmax(68px,.45fr) minmax(0,1fr); gap: 10px; }
+#reading-quick-log label { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
+#reading-quick-log :is(input,textarea) {
+  width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--surface-line); border-radius: 6px;
+  background: var(--surface-field); color: var(--surface-ink);
+}
+#reading-quick-log [type="submit"] { justify-self: end; }
+#reading-quick-log [data-quick-log-error] { margin: 0; color: var(--surface-danger); }
 #reading-history[data-tier]:not([data-tier="unrated"]) { border: 3px solid var(--tier-edge); }
 #reading-history[data-tier="crystal"] { box-shadow: 0 0 0 1px var(--tier-dark),0 0 26px #52cfb574,0 23px 78px #111d20b0; }
 #reading-history[data-tier="aurora"] { border-color: #f1a5ed; box-shadow: 0 0 0 1px #ffdc9b,0 0 33px #e483ca7a,0 23px 78px #111d20b0; }
-#reading-history::backdrop,#reading-library-editor::backdrop { background: #102128b8; }
+#reading-history::backdrop,#reading-library-editor::backdrop,#reading-quick-log::backdrop { background: #102128b8; }
 #reading-history[open],#reading-library-editor[open] { animation: reading-open .34s cubic-bezier(.2,.75,.23,1) both; }
 @keyframes reading-open { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: none; } }
 #reading-history h3 { margin: 0; font: clamp(23px,4vw,44px)/1.04 Georgia,serif; }
