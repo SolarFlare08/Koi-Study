@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.20',date:'2026-12-09',title:'Recover unsaved Reading updates',changes:[
+    'Reopen chapter notes, annotation logs, and final reviews with unsaved changes and the text cursor restored after a refresh.'
+  ]},
   {version:'6.4.19',date:'2026-12-09',title:'Separate handoffs for paired tasks',changes:[
     'Save a stopping point and next step for each task while the shared timer runs. Calendar session details keep both handoffs.'
   ]},

@@ -2,6 +2,7 @@ import {bookendArt,bookendDesigns} from './reading-bookends.js';
 import {booksPerShelf,maxShelfRows,loadShelfRows,loadBookends,shelfSlots,shelfRowCount,readingRoomLayout,roomFinishes,updateReadingRoom,readingIndexKey} from './reading-rooms.js';
 export {loadShelfRows,loadBookends} from './reading-rooms.js';
 import {installReadingComparison,installReadingDiscussion} from './reading-discussion.js';
+import {bindReadingDraft,hasReadingDraft} from './reading-draft.js';
 import {pageBookmark,currentPageBookmark,updatePageBookmark,readingPassages,loadReadingPlan,readingWeekPlan,readingWeekdays,readingPlanBatchSize} from './reading-progress.js';
 import {borrowedReturnStatus,collectionKinds,loadReadingCollections,readingDay,relinkReadingCollections,rereadRecord,reviewChapter,validReadingDay,bookRating,ratingTier,radiantRatingLabels} from './reading-progress.js';
 
@@ -555,7 +556,8 @@ function pageLookupMarkup(){
   </div>`;
 }
 
-export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibrary,saveLibrary,manageBook,getShelfRows,getBookends,openCalendar,linkedNotes=()=>'',getFinished,bookReward,finishBook,saveBook,mergeBooks,getCollections,saveCollections}){
+export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,getLibrary,saveLibrary,manageBook,getShelfRows,getBookends,openCalendar,linkedNotes=()=>'',getFinished,bookReward,finishBook,saveBook,mergeBooks,getCollections,saveCollections}){
+  let noteDraft,reviewDraft;
   root.innerHTML=`<div class="reading-wrap">
     <header class="reading-heading"><div><h2 id="reading-heading">My library</h2><p id="reading-count"></p></div>
       <div class="reading-actions"><button type="button" id="reading-collections-toggle" aria-expanded="false" aria-controls="reading-collections">Collections</button>
@@ -788,10 +790,10 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
         ${passageFields(record)}
         <label>Main takeaway<textarea name="takeaway" maxlength="500" rows="2" placeholder="What do you want to remember?">${escape(record.takeaway)}</textarea></label>
         <p role="alert" id="finished-book-error" hidden></p>
-        <div class="reading-note-actions"><button type="submit">Save finished book</button><button type="button" data-finished-cancel>Cancel</button></div>
+        <div class="reading-note-actions"><button type="submit">Save finished book</button><button type="button" data-finished-cancel>Close editor</button></div>
       </form>`:`<div class="reading-note-actions">
         <button type="button" data-edit-finished="title">Edit book details</button>
-        <button type="button" data-edit-finished="review">${hasReview?'Edit final review':'Write final review'}</button></div>
+        <button type="button" data-edit-finished="review">${hasReadingDraft(storage,'review',record.id)?'Resume final review draft':hasReview?'Edit final review':'Write final review'}</button></div>
         ${hasReview?`<h4>Final review</h4>${stars(record.rating)}
           ${record.review?`<p class="finished-book-review">${escape(record.review)}</p>`:''}
           ${record.takeaway?`<p class="finished-book-review"><strong>Main takeaway</strong><br>${escape(record.takeaway)}</p>`:''}`:''}`}
@@ -809,7 +811,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
         ${showBook?`<button type="button" data-review-result="again" data-note-review="${escape(note.id)}">Again tomorrow</button>
           <button type="button" data-review-result="remembered" data-note-review="${escape(note.id)}">Remembered</button>`:''}
         <button type="button" data-note-review="${escape(note.id)}" data-review-result="${note.queued?'remove':'schedule'}">${note.queued?'Remove from queue':'Schedule review'}</button>
-        ${showBook?'':`<button type="button" data-note-edit="${escape(note.id)}">Edit</button>`}
+        ${showBook?'':`<button type="button" data-note-edit="${escape(note.id)}">${hasReadingDraft(storage,'note',note.id)?'Resume note draft':'Edit'}</button>`}
       </div></li>`).join('')}</ul>`;
   }
 
@@ -819,7 +821,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     const chapter=note?.chapter||book.entries.flatMap(entry=>entry.chapters.filter(c=>withinCutoff(c,book.library?.cutoff)).slice(-1))[0]||'';
     return `<section class="reading-notes"><div class="reading-chapter-heading"><h4>Chapter notes</h4>
       <button type="button" data-reading-discussion aria-haspopup="dialog">Discussion sheet</button></div>
-      <details ${note?'open':''}><summary>${note?'Edit chapter note':'Add chapter note'}</summary>
+      <details data-chapter-note-editor ${note?'open':''}><summary>${note?'Edit chapter note':hasReadingDraft(storage,'new-note',book.id)?'Resume chapter note draft':'Add chapter note'}</summary>
         <form id="reading-note-form">
           <label>Chapter<input name="chapter" maxlength="120" required list="reading-note-chapters" value="${escape(chapter)}"></label>
           <datalist id="reading-note-chapters">${suggestedChapters.map(item=>`<option value="${escape(item)}"></option>`).join('')}</datalist>
@@ -828,11 +830,13 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
           <label>Themes <span>(optional)</span><input name="themes" maxlength="400" value="${escape(note?.themes?.join(', '))}" placeholder="Identity, loyalty">
             <small>Separate themes with commas.</small></label>
           <label class="reading-note-check"><input name="queued" type="checkbox" ${note?.queued?'checked':''}> Schedule chapter review</label>
-          <div class="reading-note-actions"><button type="submit">Save note</button>${note?'<button type="button" data-note-cancel>Cancel edit</button><button type="button" data-note-delete>Delete note</button>':''}</div>
+          <div class="reading-note-actions"><button type="submit">Save note</button>${note?'<button type="button" data-note-cancel>Close editor</button><button type="button" data-note-delete>Delete note</button>':''}</div>
         </form></details>${noteList(notes)}</section>`;
   }
 
   function render(){
+    noteDraft?.save();reviewDraft?.save();
+    noteDraft=null;reviewDraft=null;
     comparison.refresh();
     const query=normalized(search.value);
     const notes=getNotes(),{due,upcoming}=chapterReviewQueue(notes,getLibrary());
@@ -901,6 +905,8 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
       return;
     }
     selected=current.id;
+    const bookNotes=notesForBook(current,notes);
+    if(editingNote&&!bookNotes.some(note=>note.id===editingNote))editingNote='';
     const memberships=getCollections().filter(group=>group.books.includes(current.id));
     const chips=current.chapters.map(chapter=>`<li>${escape(chapter)}</li>`).join('');
     const rating=current.finished?.rating;
@@ -954,12 +960,22 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
       <details class="reading-merge"><summary>Spoiler cutoff · ${current.library?.cutoff?'Chapter '+current.library.cutoff:'Off'}</summary>
         <form id="reading-cutoff"><label>Show notes through chapter<input name="chapter" type="number" min="1" max="99999" placeholder="No cutoff" value="${current.library?.cutoff||''}"></label>
         <p>Later chapters and unnumbered notes stay hidden from reviews, comparisons, and discussion sheets. Clear the number to show everything.</p><button>Save cutoff</button></form></details>
-      ${noteEditor(current,notesForBook(current,notes))}
+      ${noteEditor(current,bookNotes)}
       ${current.entries.length?`<h4>Annotation history</h4><ol class="reading-timeline">${current.entries.map(entry=>`<li>
         <time datetime="${entry.date}">${escape(formatDay(entry.date))}</time>
         ${entry.chapters.length?`<ul>${entry.chapters.map(chapter=>`<li>${escape(chapter)}</li>`).join('')}</ul>`:''}
         ${entry.position?`<p>Stopped at ${escape(entry.position)}</p>`:entry.chapters.length?'':'<p>No chapters logged.</p>'}
       </li>`).join('')}</ol>`:''}`;
+    const noteForm=history.querySelector('#reading-note-form'),noteEditorDetails=noteForm.closest('details');
+    noteDraft=bindReadingDraft(noteForm,storage,editingNote?'note':'new-note',editingNote||current.id);
+    noteEditorDetails.addEventListener('toggle',()=>{
+      if(!noteEditorDetails.isConnected||editingNote)return;
+      const summary=noteEditorDetails.querySelector('summary');
+      if(noteEditorDetails.open)noteDraft?.focus();
+      if(!noteEditorDetails.open)summary.textContent=hasReadingDraft(storage,'new-note',current.id)?'Resume chapter note draft':'Add chapter note';
+    });
+    const reviewForm=history.querySelector('#finished-book-form');
+    if(reviewForm)reviewDraft=bindReadingDraft(reviewForm,storage,'review',current.finished.id,{onRestore:()=>refreshStars(reviewForm)});
   }
   search.addEventListener('input',render);
   roomPicker.addEventListener('change',()=>switchRoom(roomPicker.value));
@@ -1225,6 +1241,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
       if(result.error){
         const error=history.querySelector('#finished-book-error');error.hidden=false;error.textContent=result.error;return;
       }
+      reviewDraft?.clear();
       if(result.bookId!==selected)search.value='';
       selected=result.bookId;editingBook=false;render();
       history.querySelector('[data-edit-finished="review"]')?.focus({preventScroll:true});
@@ -1247,7 +1264,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     if(!fields.has('queued'))note=reviewChapter(note,'remove');
     else if(!previous?.queued)note=reviewChapter(note,'schedule');
     const next=editingNote?notes.map(item=>item.id===editingNote?note:item):[...notes,note];
-    if(saveNotes(next)){editingNote='';render();history.querySelector('summary')?.focus();status.textContent='Chapter note saved.';}
+    if(saveNotes(next)){noteDraft?.clear();editingNote='';render();history.querySelector('[data-chapter-note-editor] summary')?.focus();status.textContent='Chapter note saved.';}
   });
   function refreshStars(form){
     const input=form.elements.rating,preview=form.querySelector('[data-rating-preview]');
@@ -1292,7 +1309,8 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
       return;
     }
     if(button.dataset.bookStars){
-      const form=button.closest('form');form.elements.rating.value=button.dataset.bookStars;refreshStars(form);return;
+      const rating=button.form.elements.rating;
+      rating.value=button.dataset.bookStars;rating.dispatchEvent(new Event('input',{bubbles:true}));return;
     }
     if(button.dataset.shelfAction){changeShelf(button.dataset.shelfAction);return;}
     if(button.dataset.shelfMove){
@@ -1315,7 +1333,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     if(button.dataset.editFinished||'finishedCancel' in button.dataset){
       editingBook=Boolean(button.dataset.editFinished);editingNote='';editingReread=null;render();
       const target=editingBook?history.querySelector(`#finished-book-form [name="${button.dataset.editFinished}"]`):history.querySelector('[data-edit-finished]');
-      target?.focus({preventScroll:true});return;
+      if(!reviewDraft?.focus())target?.focus({preventScroll:true});return;
     }
     if('finishBook' in button.dataset){
       const book=shelf().find(item=>item.id===selected);
@@ -1334,9 +1352,10 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
         (history.querySelector(`[data-note-review="${CSS.escape(noteReview)}"]`)||reviewButton).focus();
       }
     }else if(noteEdit){
-      editingNote=noteEdit;render();history.querySelector('[name="text"]')?.focus();
+      editingNote=noteEdit;render();if(!noteDraft?.focus())history.querySelector('[name="text"]')?.focus();
     }else if(noteCancel!==undefined||noteDelete!==undefined&&saveNotes(getNotes().filter(note=>note.id!==editingNote))){
-      editingNote='';render();history.querySelector('summary')?.focus();
+      if(noteDelete!==undefined)noteDraft?.clear();
+      editingNote='';render();history.querySelector('[data-chapter-note-editor] summary')?.focus();
     }
   });
   function focusDetailTitle(){
@@ -1419,6 +1438,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
           if(!title.value.trim()&&match.title)title.value=match.title.slice(0,250);
           if(!author.value.trim()&&match.author)author.value=match.author.slice(0,200);
           totalPages.value=String(match.pages);results.replaceChildren();
+          totalPages.dispatchEvent(new Event('input',{bubbles:true}));
           message.textContent=match.pages+' pages added. Save the book to keep the page count.';
           totalPages.focus();
         };
@@ -1431,6 +1451,7 @@ export function installReadingShelf({root,getRituals,getNotes,saveNotes,getLibra
     if(event.target.closest('[data-reading-close]'))details.close();
   });
   details.addEventListener('close',()=>{
+    noteDraft?.save();reviewDraft?.save();
     const returnToSearch=detailSearchReturn;
     detailSearchReturn=null;
     if(root.hidden)return;

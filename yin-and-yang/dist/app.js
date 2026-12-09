@@ -30,6 +30,7 @@ import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratc
 import {loadNoteAreas} from './notes-board.js';
 import {currentPageBookmark,ratingTier,radiantRatingLabels} from './reading-progress.js';
 import {annotationContext,bookPageCount,chapterReviewQueue,clearLibraryPageGoal,editFinishedBook,finishedBook,installReadingShelf,manageShelfBook,mergeShelfBooks,readingPagePosition,readingShelf,saveLibraryBook} from './reading-shelf.js';
+import {bindReadingDraft} from './reading-draft.js';
 import {installBackup,loadRestorePoints,restoreBackup} from './backup.js';
 import {adminSandboxStorage,adminSandboxUrl,isAdminSandbox,workspaceStorageEvent} from './admin-sandbox.js';
 import {installAutomaticBackup} from './automatic-backup.js';
@@ -673,7 +674,8 @@ const focusNotes=installFocusNotes({
   button:$('#focus-linked-notes'),stackButton:$('#focus-note-stacks'),panel:$('#focus-notes-panel'),getNotes:()=>state.stickyNotes,
   saveNotes:saveStickyNotes,onEdit:()=>stickyBoard.render()
 });
-const reading=installReadingShelf({root:$('#reading-workspace'),getRituals:()=>state.dailyRituals,getNotes:()=>state.readingNotes,
+let annotationDraft;
+const reading=installReadingShelf({root:$('#reading-workspace'),storage,getRituals:()=>state.dailyRituals,getNotes:()=>state.readingNotes,
   saveNotes:notes=>{
     const previous=state.readingNotes;
     state.readingNotes=notes;
@@ -6876,6 +6878,8 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='garden-comparison')renderGardenComparison(comparisonDates);
   if(id==='garden-studio')studio.mount(panel.querySelector('#garden-studio-form'));
   if(id==='capture')captureDraft=bindCaptureDraft(panel.querySelector('#capture-text'),storage);
+  const annotationForm=panel.querySelector('#daily-ritual-form[data-kind="annotate"]');
+  if(annotationForm)annotationDraft=bindReadingDraft(annotationForm,storage,'annotation',annotationForm.dataset.date);
   const scheduleForm=panel.querySelector('#task-editor-form,#block-editor-form');
   applyTaskTypeDefaults(scheduleForm);
   if(scheduleForm)updateScheduleEditor(scheduleForm);
@@ -6891,7 +6895,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   const firstControl=panel.querySelector(id==='appearance'?'input:checked':id==='task-editor'||id==='event-editor'?'[name=title]':'input,textarea,select')||panel.querySelector('button');
   const initialFocus=panel.classList.contains('garden-settings-panel')||['replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','project-context','schedule-drop','garden-landmark','garden-comparison','garden-studio','garden-tools','focus-task'].includes(id)||id==='task-editor'&&editingTaskId?panel.querySelector('#panel-title'):firstControl;
   if(initialFocus.id==='panel-title')initialFocus.tabIndex=-1;
-  initialFocus.focus({preventScroll:true});
+  if(!annotationForm||!annotationDraft.focus())initialFocus.focus({preventScroll:true});
 }
 function closePanel(restore=true,taskEditsResolved=false){
   if(activePanel==='garden-studio'&&!studio.canLeave())return false;
@@ -6905,6 +6909,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   if(closed==='task-editor'){taskEditorBaseline=undefined;taskEditorOriginal=null;reviewedTaskEdit=null;}
   if(closed==='event-editor')eventEditorBaseline=undefined;
   if(closed==='capture'){captureDraft?.save();captureDraft=null;}
+  if(closed==='daily-ritual'){annotationDraft?.save();annotationDraft=null;}
   const restoreScroll=editorScroll,place=recapReturn;
   const returnSlot=closed==='event-editor'&&eventDraft?.keyboardSlot;
   editorScroll=null;recapReturn=null;
@@ -6938,6 +6943,7 @@ function refreshPanel(){
   const p=visiblePanel();
   if(!p)return;
   if(activePanel==='resume'){updateHandoffEditor();return;}
+  if(activePanel==='daily-ritual'&&annotationDraft)return;
   const focusId=p.contains(document.activeElement)?document.activeElement.id:null;
   const planScroll=activePanel==='focus-task'?['.focus-plan-layout','.focus-plan-agenda','.focus-plan-work'].map(selector=>
     [selector,p.querySelector(selector).scrollTop]):[];
@@ -10050,6 +10056,7 @@ async function searchRitualBooks(button){
       choice.textContent=label;
       choice.onclick=()=>{
         form.elements.title.value=name;form.elements.author.value=writer;
+        annotationDraft?.save();
         results.hidden=true;status.hidden=true;form.elements.chapters.focus();
         positionPanel(visiblePanel(),lastAnchor);
       };
@@ -11997,6 +12004,7 @@ root.addEventListener('submit',e=>{
       }
     }else item.projectId=String(fields.get('projectId'));
     if(!saveRitual(date,kind,item,{editGoal:true}))return;
+    if(kind==='annotate')annotationDraft?.clear();
     closePanel(false);
     if(e.submitter?.value==='open'){
       $('[data-workspace="crochet"]').click();

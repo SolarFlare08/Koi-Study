@@ -871,6 +871,8 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .reading-theme-tags li { padding:2px 7px; border:1px solid var(--surface-line); border-radius:12px; color:var(--surface-accent); font-size:.75rem; overflow-wrap:anywhere; }
 .reading-note-actions button { padding: 4px 7px; border: 1px solid var(--surface-line); border-radius: 6px; font-size: 12px; }
 .reading-note-actions button:hover { background: var(--surface-raised); }
+.reading-draft-tools { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; margin-top: 8px; color: var(--surface-muted); font-size: 12px; }
+.reading-draft-tools button { color: var(--surface-ink); text-decoration: underline; }
 .crochet-counters .crochet-counter { margin-top: 7px; }
 .crochet-counters .crochet-counter > div:first-child { flex: 1; overflow-wrap: anywhere; }
 .crochet-checkpoint-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }

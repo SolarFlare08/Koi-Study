@@ -1090,7 +1090,7 @@ export const helpTopics = [
     steps:['Open `Annotate` from your Calendar, or from Calendar → Rituals for the displayed date.',
       'Enter the book and author. Optionally choose `Search Open Library` to look up a title; you can always enter it yourself.',
       'Choose Chapter or Page as the goal type and enter your next-session target, such as `12` or `45–60`.',
-      'Log chapters annotated, one per line or as a range. Use `Where you stopped` for a bookmark such as “Page 52,” then choose `Save annotation log`. The editor stays open when you click outside it or another window saves. Use Close or Escape to leave without saving.'],
+      'Log chapters annotated, one per line or as a range. Use `Where you stopped` for a bookmark such as “Page 52,” then choose `Save annotation log`. Close the editor or press Escape to keep a draft. Reopen `Annotate` for the same date to restore it.'],
     tip:'The daily Annotate item shows your goal and last stopping point. An unfinished goal can carry into the next day; check the ritual off when you finish it.',
     action:'calendar', actionLabel:'Open Calendar', related:['reading-shelf','daily-rituals'], keywords:'book annotation bookmark chapters pages target'
   },
@@ -1117,6 +1117,7 @@ export const helpTopics = [
       'Read `Where you left off`, chapters annotated, and the dated history of your logs. Add a total page count and log your page in Annotate or the reading bookmark to see your percentage and pages left. When recent annotation progress varies, Reading shows a range of sittings.',
       'Book details stay open while you work, including when another window saves. Close the book with its × button or Escape.',
       'Use `Add chapter note` on a book to save a question, quote, or insight. Use `Copy chapter reference` on a note to copy a reference like Golden Son · Ch. 14. Choose `Schedule review` on a note to see it again in three days.',
+      'Use `Resume chapter note draft` for a new note or `Resume note draft` next to an existing one. The draft and text cursor return after closing or refreshing. Choose `Discard draft` to go back to the saved version.',
       'Use Calendar and the daily Annotate item to add your next log or goal. Ctrl+K can also find a book and open its history directly.'],
     tip:'Your library saves to this browser profile and site address. If books are missing after switching ports or browsers, reopen the original address and export a backup from there.',
     action:'reading', actionLabel:'Open Reading', related:['reading-week-plan','reading-collections','chapter-reviews','reading-discussion','finished-books','reading-goal','search']
@@ -1172,6 +1173,7 @@ export const helpTopics = [
     steps:['In Reading, choose `Finished` to filter the shelf, then open a book. To finish a book, open it on the full shelf and choose `Mark book finished`.',
       'Choose `Edit book details` to correct the title, author, finish date, or page count. Annotation history and links follow a title or author change.',
       'Choose `Write final review` or `Edit final review` to add your thoughts, an optional rating, including a bonus 6/5, and a main takeaway. Choose `Save finished book`.',
+      'Use `Resume final review draft` to pick up where you left off after closing or refreshing. Drafts stay on this device. Choose `Discard draft` to remove the unsaved changes.',
       'Choose `Log a reread` to save a separate finish date, rating, and review. Use `Edit reread` to revise that entry.'],
     tip:'Reading backups include your finished books and reviews.',
     action:'reading', actionLabel:'Open Reading', related:['reading-shelf','book-ratings','garden-growth','backup']

@@ -1,6 +1,6 @@
 import {addReplayEvent} from './focus-replay.js';
 import {taskReference} from './focus-reference.js';
-import {sessionHandoff} from './session-handoff.js';
+import {saveSessionHandoff,sessionHandoff} from './session-handoff.js';
 
 const isDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
 
@@ -33,7 +33,7 @@ export function pauseCourseSession(timer,task,project,location,day,now){
     handoff:{...source,resumeLocation:location.trim()||source.resumeLocation},reference:source.reference});
   if(!context)return null;
   const paused={...structuredClone(timer),mode:'focus',status:'paused',remaining:left,endAt:null,courseContext:context,
-    nextHandoff:context.handoff||undefined,handoffTaskId:context.handoff?task.id:undefined};
+    ...saveSessionHandoff(timer,task,context.handoff)};
   if(!paused.replay?.length){
     const worked=Math.max(0,timer.total-left);
     const stopped=timer.status==='paused'&&Number.isFinite(timer.startedAt)?Math.min(now,timer.startedAt+worked):now;
