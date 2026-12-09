@@ -351,15 +351,15 @@ export function calendarFocusRecords(history,tasks=[],liveSession){
     const at=session.replay?.[0]?.at??session.finishedAt-session.focusMs;
     const booking=session.calendarBlock||(task&&Number.isFinite(at)?
       calendarFocusBooking(task,at,previous,{includeCompleted:true,end:session.finishedAt}):null);
-    const switched=session.replay?.some(event=>event.action==='switch');
+    const switched=session.replay?.some(event=>event.action==='switch'||event.action==='pair-finish'&&event.taskId!==session.taskId);
     previous=switched?null:{...session,calendarBlock:booking};
     if(!switched&&!session.replay?.some(event=>event.action==='pair')){
       add(session.taskId,booking,session.focusMs,session.segments,session);
       continue;
     }
     for(const segment of session.segments){
-      const {taskId,at,end,pairedTask}=segment;
-      if(taskId===session.taskId)add(taskId,booking,end-at,[segment],session);
+      const {taskId,at,end,pairedTask,booking:segmentBooking}=segment;
+      if(segmentBooking||taskId===session.taskId)add(taskId,segmentBooking||booking,end-at,[segment],session);
       if(pairedTask?.occurrence)add(pairedTask.id,pairedTask,end-at,[segment],session);
     }
   }

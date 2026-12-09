@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.18',date:'2026-12-09',title:'Finish either task in paired focus',changes:[
+    'Finish either paired task from Garden while the same countdown continues for the other. Actual time records when shared focus became solo work.'
+  ]},
   {version:'6.4.17',date:'2026-12-08',title:'Timer finish rings',changes:[
     'Choose a short chime or a repeating ring for timer completion. Test the focus and break volumes separately and stop the ring by acknowledging the alert or opening session details.'
   ]},

@@ -4,13 +4,15 @@ const volume=value=>Number.isFinite(value)?Math.max(0,Math.min(100,Math.round(va
 
 export function loadSoundSettings(value){
   const settings=Object.fromEntries(Object.keys(soundChannels).map(key=>[key,volume(value?.[key])]));
-  return {...settings,muted:value?.muted===true,musicMode:value?.musicMode===true};
+  return {...settings,muted:value?.muted===true,musicMode:value?.musicMode===true,
+    finishAlert:value?.finishAlert==='repeat'?'repeat':'chime'};
 }
 
 export function createGardenAudio(){
   const AudioEngine=globalThis.AudioContext||globalThis.webkitAudioContext;
   const tracks=new Map();
   let context,master,settings=loadSoundSettings(),blocked=false;
+  let finishRing,previewRing;
 
   function ambientTrack(kind){
     const seconds=8;
@@ -62,7 +64,7 @@ export function createGardenAudio(){
         master.connect(context.destination);
         sync(settings,blocked);
       }
-      if (context.state==='suspended') context.resume().catch(()=>{});
+      if (context.state==='suspended') return context.resume().catch(()=>{});
     } catch { /* Text warnings remain available when audio is unavailable. */ }
   }
 
@@ -70,7 +72,7 @@ export function createGardenAudio(){
     if (blocked||context?.state!=='running'||!settings[mode]) return;
     const start=context.currentTime+.02;
     const notes=mode==='break'?[440,523.25]:warning?[659.25,523.25]:[523.25,659.25,783.99];
-    notes.forEach((frequency,index)=>{
+    const oscillators=notes.map((frequency,index)=>{
       const oscillator=context.createOscillator(), envelope=context.createGain();
       const at=start+index*.16;
       oscillator.type='sine'; oscillator.frequency.value=frequency;
@@ -80,8 +82,44 @@ export function createGardenAudio(){
       oscillator.connect(envelope).connect(master);
       oscillator.start(at);oscillator.stop(at+.6);
       oscillator.onended=()=>{oscillator.disconnect();envelope.disconnect();};
+      return oscillator;
     });
+    return ()=>oscillators.forEach(oscillator=>oscillator.stop());
   }
 
-  return {supported:Boolean(AudioEngine),sync,unlock,cue};
+  function ring(mode,pulses){
+    let timeout,cancelCue;
+    function pulse(){
+      cancelCue=cue(mode);
+      if(--pulses>0)timeout=setTimeout(pulse,2600);
+    }
+    pulse();
+    return ()=>{
+      clearTimeout(timeout);
+      cancelCue?.();
+    };
+  }
+
+  function stopFinish(){
+    finishRing?.();
+    finishRing=null;
+  }
+
+  function finish(mode,missed=false){
+    stopFinish();
+    const repeating=settings.finishAlert==='repeat';
+    if(blocked||!settings[mode]||(!repeating&&missed))return;
+    finishRing=ring(mode,repeating?Infinity:1);
+  }
+
+  async function testRing(mode){
+    previewRing?.();
+    await unlock();
+    if(context?.state!=='running'||blocked||!settings[mode])return false;
+    previewRing?.();
+    previewRing=ring(mode,settings.finishAlert==='repeat'?2:1);
+    return true;
+  }
+
+  return {supported:Boolean(AudioEngine),sync,unlock,cue,finish,stopFinish,testRing};
 }

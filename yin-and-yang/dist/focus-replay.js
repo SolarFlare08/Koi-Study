@@ -1,18 +1,28 @@
-const actions=new Set(['start','pause','park','resume','switch','pair','unpair','overtime','finish','early','skip']);
+const actions=new Set(['start','pause','park','resume','switch','pair','unpair','pair-finish','overtime','finish','early','skip']);
 const stops=new Set(['pause','park','finish','early','skip']);
+const taskChanges=new Set(['switch','pair','unpair','pair-finish']);
+const isDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
+
+function replayBooking(value){
+  if(!isDay(value?.occurrence))return null;
+  return {occurrence:value.occurrence,blockId:typeof value.blockId==='string'?value.blockId:null,
+    ...(isDay(value.taskDay)?{taskDay:value.taskDay}:{})};
+}
 
 export function loadReplay(value){
   const events=[];
   for(const item of Array.isArray(value)?value:[]){
     if(!actions.has(item?.action)||!Number.isFinite(item.at)||Math.abs(item.at)>8.64e15||item.at<(events.at(-1)?.at??-Infinity))continue;
+    const booking=replayBooking(item.booking);
     events.push({action:item.action,at:item.at,taskId:typeof item.taskId==='string'?item.taskId:'',
       title:typeof item.title==='string'?item.title.slice(0,160):'',
       projectId:typeof item.projectId==='string'?item.projectId:'',
       ...(typeof item.pairedTask?.id==='string'&&typeof item.pairedTask.title==='string'?{pairedTask:{
         id:item.pairedTask.id,title:item.pairedTask.title.slice(0,300),projectId:typeof item.pairedTask.projectId==='string'?item.pairedTask.projectId:'',
-        ...(typeof item.pairedTask.occurrence==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(item.pairedTask.occurrence)?
-          {occurrence:item.pairedTask.occurrence,blockId:typeof item.pairedTask.blockId==='string'?item.pairedTask.blockId:null}:{}),
+        ...replayBooking(item.pairedTask),
       }}:{}),
+      ...(booking?{booking}:{}),
+      ...(item.action==='pair-finish'&&typeof item.finishedTask==='string'?{finishedTask:item.finishedTask.slice(0,300)}:{}),
       ...(item.action==='pause'&&typeof item.note==='string'&&item.note.trim()?{note:item.note.trim().slice(0,240)}:{})});
   }
   return events;
@@ -38,18 +48,40 @@ export function addReplayEvent(timer,action,now,task,pairedTask){
   if(action!=='start'&&!timer.replay?.length)return;
   const last=timer.replay?.at(-1);
   const current=task===undefined?(last||timer.taskSnapshot):task;
-  const pair=action==='pair'?pairedTask:action==='switch'||action==='unpair'?null:last?.pairedTask;
+  const pair=action==='pair'?pairedTask:taskChanges.has(action)?null:last?.pairedTask;
+  const booking=action==='switch'?null:last?.booking;
   timer.replay=[...(timer.replay||[]),{action,at:Math.max(now,last?.at??now),
     taskId:current?.taskId??current?.id??'',title:current?.title??current?.text??'',projectId:current?.projectId||'',
-    ...(pair?{pairedTask:pair}:{})}];
+    ...(pair?{pairedTask:pair}:{}),...(booking?{booking}:{})}];
+}
+
+function canChangeFocusPair(timer,now){
+  const previous=timer.replay?.at(-1);
+  return timer.mode==='focus'&&timer.id&&previous?.taskId&&!timer.mistakeId&&!timer.sequence&&
+    ['running','paused','overtime'].includes(timer.status)&&(timer.status!=='running'||timer.endAt>now);
 }
 
 export function setPairedFocusTask(timer,pairedTask,now){
   const previous=timer.replay?.at(-1);
-  if(timer.mode!=='focus'||!timer.id||!previous?.taskId||timer.mistakeId||timer.sequence||
-      !['running','paused','overtime'].includes(timer.status)||timer.status==='running'&&timer.endAt<=now||
-      pairedTask?.id===previous.taskId||(!pairedTask&&!previous.pairedTask))return false;
+  if(!canChangeFocusPair(timer,now)||pairedTask?.id===previous.taskId||(!pairedTask&&!previous.pairedTask))return false;
   addReplayEvent(timer,pairedTask?'pair':'unpair',now,undefined,pairedTask);
+  return true;
+}
+
+export function finishPairedFocusTask(timer,task,now){
+  const previous=timer.replay?.at(-1),pair=previous?.pairedTask;
+  if(!pair||!canChangeFocusPair(timer,now)||![previous.taskId,pair.id].includes(task.id))return false;
+  const promote=task.id===previous.taskId;
+  addReplayEvent(timer,'pair-finish',now,promote?pair:previous);
+  const event=timer.replay.at(-1);
+  event.finishedTask=task.text;
+  if(promote){
+    event.booking=replayBooking(pair);
+    if(timer.block)timer.calendarBlock=timer.block;
+    delete timer.block;
+    delete timer.taskPlan;
+    delete timer.courseContext;
+  }
   return true;
 }
 
@@ -80,7 +112,7 @@ export function replaySessions(history,timer,now,mode='focus'){
     }
     for(const event of events){
       if(stops.has(event.action)){close(event.at);running=false;}
-      else if(['switch','pair','unpair'].includes(event.action)){close(event.at);if(running)start=event;}
+      else if(taskChanges.has(event.action)){close(event.at);if(running)start=event;}
       else{close(event.at);running=true;start=event;}
     }
     if(start)close(session.finishedAt);
@@ -120,7 +152,7 @@ export function replayBlocks(sessions,date,project='all'){
   const blocks=[];
   for(const session of sessions){
     session.segments.forEach((segment,index)=>{
-      if(segment.end===segment.at&&['pair','unpair'].includes(segment.action))return;
+      if(segment.end===segment.at&&['pair','unpair','pair-finish'].includes(segment.action))return;
       if(session.mode==='break'&&(project!=='all'||segment.end<=segment.at))return;
       if(project!=='all'&&(segment.projectId||'inbox')!==project&&
           (!segment.pairedTask||(segment.pairedTask.projectId||'inbox')!==project))return;

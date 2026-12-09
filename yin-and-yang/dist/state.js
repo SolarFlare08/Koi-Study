@@ -506,7 +506,8 @@ export function loadState(storage) {
 function loadTimerSnapshot(t,state,parked=false){
   const taskPlan=loadTaskTiming(t?.taskPlan,state.tasks);
   const context=loadCourseContext(t?.courseContext);
-  const maxTimer=parked||context||taskPlan||t?.taskBreak===true?86400000:10800000;
+  const replay=Array.isArray(t?.replay)?loadReplay(t.replay):null;
+  const maxTimer=parked||context||taskPlan||replay?.at(-1)?.booking||t?.taskBreak===true?86400000:10800000;
   if(!t||!['focus','break'].includes(t.mode)||!['idle','running','paused','overtime'].includes(t.status)||
     !Number.isFinite(t.remaining)||t.remaining<0||t.remaining>maxTimer||!Number.isFinite(t.total)||t.total<=0||t.total>maxTimer||
     ['running','overtime'].includes(t.status)&&(!Number.isFinite(t.endAt)||typeof t.id!=='string'||!Number.isFinite(t.startedAt)))return null;
@@ -520,7 +521,7 @@ function loadTimerSnapshot(t,state,parked=false){
   if(t.mode!=='focus'||!state.mistakes.some(item=>item.id===t.mistakeId))delete timer.mistakeId;
   if(t.mode==='focus'&&t.id&&context)timer.courseContext=context;else delete timer.courseContext;
   timer.startHandoff=sessionHandoff(t.startHandoff);
-  if(Array.isArray(t.replay))timer.replay=loadReplay(t.replay);
+  if(replay)timer.replay=replay;
   else delete timer.replay;
   const sequence=t.sequence,phases=routinePhases(sequence?.phases);
   if(phases&&typeof sequence.name==='string'&&Number.isInteger(sequence.index)&&phases[sequence.index]?.mode===t.mode){
@@ -778,7 +779,8 @@ function queueFocusCompletion(state,session,timer){
   const task=state.tasks.find(item=>item.id===taskId);
   if(!task||task.done)return;
   const date=dayKey(new Date(session.finishedAt));
-  const taskDay=session.calendarBlock?.taskDay||session.calendarBlock?.occurrence||timer.courseContext?.taskDay;
+  const soloBooking=session.replay?.at(-1)?.booking;
+  const taskDay=soloBooking?.taskDay||soloBooking?.occurrence||session.calendarBlock?.taskDay||session.calendarBlock?.occurrence||timer.courseContext?.taskDay;
   const selectedAt=session.replay?.findLast(event=>event.taskId===taskId&&(event.action==='start'||event.action==='switch'))?.at;
   const startDay=dayKey(new Date(selectedAt??timer.startedAt??session.finishedAt));
   const candidates=taskDay?[taskDay]:[startDay,date];
