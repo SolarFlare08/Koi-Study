@@ -1479,9 +1479,10 @@ button.project-context-item:hover { color: var(--planner-accent); }
   --surface-paper: #faf7ef;
   --surface-field: #fffdf8;
   --surface-raised: #eee9db;
-  --surface-line: #cbbfac;
-  --surface-ink: #283e36;
-  --surface-muted: #54615a;
+  --surface-line: #a69781;
+  --surface-control-line: #655740;
+  --surface-ink: #20372e;
+  --surface-muted: #42534b;
   --surface-accent: #345f52;
   --surface-button: #3e6a5c;
   --surface-button-hover: #31584b;
@@ -1493,7 +1494,7 @@ button.project-context-item:hover { color: var(--planner-accent); }
   --calendar-grid-heading: #40364e; --calendar-current: #3f3a4f; --calendar-rule: #554862;
   --calendar-focus: #f3c2a8; --calendar-fill: #4b4055;
   --surface-paper: #3a324a; --surface-field: #302a40; --surface-raised: #4c405a;
-  --surface-line: #6a5977; --surface-ink: #f4e9ed; --surface-muted: #d2c2d4;
+  --surface-line: #887495; --surface-control-line: #c6adce; --surface-ink: #fff3f2; --surface-muted: #e6d3e6;
   --surface-accent: #f3c2a8; --surface-button: #f3c2a8; --surface-button-hover: #ffdbc6; --surface-danger: #ffc2bc;
 }
 #app[data-workspace="calendar"][data-calendar-theme="night"] {
@@ -1502,7 +1503,7 @@ button.project-context-item:hover { color: var(--planner-accent); }
   --calendar-grid-heading: #233848; --calendar-current: #20394a; --calendar-rule: #354c5e;
   --calendar-focus: #b8dfd3; --calendar-fill: #2a4553;
   --surface-paper: #233648; --surface-field: #182938; --surface-raised: #2e4758;
-  --surface-line: #516879; --surface-ink: #eef3ee; --surface-muted: #b9cbd0;
+  --surface-line: #637f93; --surface-control-line: #a8c2d2; --surface-ink: #f4faf8; --surface-muted: #cadce3;
   --surface-accent: #b8dfd3; --surface-button: #b8dfd3; --surface-button-hover: #d4f4e7; --surface-danger: #ffc7c2;
 }
 #app[data-workspace="calendar"] :is(#calendar-panel,#panel-root > .panel,#task-menu,#toast) { color-scheme: var(--calendar-scheme); }
@@ -1860,9 +1861,9 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .calendar-color-choice:has(:focus-visible) { outline: 2px solid var(--surface-accent); outline-offset: 1px; }
 .calendar-color-preview {
   display: grid; gap: 2px; padding: 7px 10px; min-width: 0; border-radius: 6px; overflow-wrap: anywhere;
-  color: var(--surface-ink); border: 1px solid color-mix(in srgb,var(--event-color) 64%,var(--surface-line));
+  color: var(--surface-ink); border: 1px solid var(--surface-control-line);
   border-inline-start: 4px solid var(--event-color);
-  background: color-mix(in srgb,var(--event-color) 31%,var(--surface-field));
+  background: color-mix(in srgb,var(--event-color) 17%,var(--surface-field));
 }
 .calendar-preview-label { color: var(--surface-muted); font-size: 9px; letter-spacing: .07em; text-transform: uppercase; }
 .calendar-color-preview strong { font-size: 13px; }

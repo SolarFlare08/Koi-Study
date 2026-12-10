@@ -1,0 +1,65 @@
+import {actualActivityBlocks} from './actual-activities.js';
+import {allDayEvents,calendarAllDayTasks,calendarBlocks,openFocusBlock,shiftDay} from './calendar.js';
+import {attendanceBlocks} from './event-attendance.js';
+import {actualScheduleSessions,actualScheduleTotals,replayBlocks} from './focus-replay.js';
+import {journalWorkDuration,journalWorkSessions} from './journal-work.js';
+import {dayKey,taskStatus} from './state.js';
+
+// Count overlapping bookings once. Calendar can intentionally schedule two tasks together.
+function bookedMinutes(blocks){
+  let end=0,minutes=0;
+  for(const block of blocks.filter(item=>item.task).sort((a,b)=>a.start-b.start)){
+    minutes+=Math.max(0,block.end-Math.max(block.start,end));
+    end=Math.max(end,block.end);
+  }
+  return minutes;
+}
+
+export function todayOverview(state,{date,now,tasks,events,crochet=[]}){
+  const day=dayKey(date),start=+shiftDay(date,0),end=+shiftDay(date,1);
+  const planned=calendarBlocks(tasks,date,events);
+  const schedule=[
+    ...allDayEvents(events,date).map(event=>({title:event.title,detail:'All day',eventId:event.id,date:day})),
+    ...calendarAllDayTasks(tasks,date,true).map(task=>({title:task.text,detail:'Untimed',taskId:task.id,date:day,done:taskStatus(task,date)==='done'})),
+    ...planned.map(({task,event,blockId,occurrence,start,end,taskDay})=>({
+      title:event?.title||task.text,start,end,eventId:event?.id,taskId:task?.id,blockId,date:occurrence||day,
+      done:task?!openFocusBlock({task,occurrence,taskDay}):false
+    }))
+  ];
+  const finished=state.taskActivity.filter(item=>item.at>=start&&item.at<end).sort((a,b)=>b.at-a.at);
+  const sessions=actualScheduleSessions(state.history,state.timer,+now);
+  const totals=actualScheduleTotals(replayBlocks(sessions,date),date);
+  const strip=[
+    ...journalWorkSessions(state.history,day).map(item=>({
+      title:item.title,at:item.startedAt,elapsed:item.duration,kind:'Focus',
+      handoffs:item.handoffs.map(({title,handoff})=>({title,text:[handoff.resumeLocation,handoff.resumeNote].filter(Boolean).join(' · ')||handoff.resumeResource}))
+    })),
+    ...actualActivityBlocks(state.actualActivities,day).map(({activity,start,end})=>({
+      title:activity.title,minute:start,elapsed:(end-start)*60000,kind:'Logged'
+    })),
+    ...attendanceBlocks(state.eventAttendance,date).map(({attendance,start,elapsed})=>({
+      title:attendance.title,minute:start,elapsed,kind:'Attended'
+    })),
+    ...crochet.map(({crochetSession,elapsed})=>({
+      title:crochetSession.title,at:crochetSession.from,elapsed,kind:'Crochet'
+    }))
+  ].sort((a,b)=>(a.at??start+a.minute*60000)-(b.at??start+b.minute*60000));
+  const totalByKind=kind=>strip.reduce((total,item)=>total+(item.kind===kind?item.elapsed:0),0);
+  return {day,date,schedule,finished,strip,focus:totals.focus,rest:totals.break,booked:bookedMinutes(planned)*60000,
+    crochet:totalByKind('Crochet'),logged:totalByKind('Logged'),attended:totalByKind('Attended')};
+}
+
+export function todayReflection(overview){
+  const duration=ms=>ms?journalWorkDuration(ms):'0 min';
+  const lines=[
+    `Focus booked: ${duration(overview.booked)}`,
+    `Focus recorded: ${duration(overview.focus)}`,
+    `Tasks completed: ${overview.finished.length}`
+  ];
+  if(overview.finished.length)lines.push('', 'Completed',...overview.finished.map(item=>`• ${item.text}`));
+  if(overview.strip.length)lines.push('', 'Recorded work', ...overview.strip.flatMap(item=>[
+    `• ${item.title} · ${duration(item.elapsed)} · ${item.kind}`,
+    ...(item.handoffs||[]).map(handoff=>`  ${handoff.title}: ${handoff.text}`)
+  ]));
+  return [...lines,'','What helped me make progress?','','What should I pick up next?',''].join('\n');
+}

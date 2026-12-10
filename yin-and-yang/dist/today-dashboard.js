@@ -1,0 +1,137 @@
+import {shiftDay,timeLabel} from './calendar.js';
+import {journalWorkDuration} from './journal-work.js';
+import {dayKey} from './state.js';
+
+const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const dateLabel=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric'});
+const clock=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+const duration=ms=>ms?journalWorkDuration(ms):'0 min';
+const action=(name,label,extra='')=>`<button type="button" data-today-action="${name}" ${extra}>${label}</button>`;
+const taskButton=task=>action('task',escape(task.text),`data-task-id="${escape(task.id)}" class="today-text"`);
+const list=(items,render,empty)=>items.length?`<ul class="today-list">${items.map(render).join('')}</ul>`:`<p class="today-quiet">${empty}</p>`;
+
+function planMarkup(model,plan){
+  const {current,queue,attention,timerLabel,next,inboxCount}=plan;
+  const currentTitle=plan.timerTitle||current?.text||'Choose your next focus';
+  const schedule=model.schedule.slice(0,10);
+  const context=current?.resumeNote||current?.resumeLocation;
+  return `<section class="today-current">
+    <div><span class="today-kicker">${escape(plan.timerStatus)}</span><h3>${escape(currentTitle)}</h3>
+      ${context?`<p>${escape(context)}</p>`:''}</div>
+    ${action('timer',escape(timerLabel),'class="today-primary"')}
+  </section>
+  <div class="today-columns">
+    <section class="today-card"><header><div><h3>Schedule</h3>${next?`<p>Next · ${escape(next)}</p>`:''}</div>${action('planned','Calendar')}</header>
+      ${list(schedule,item=>{
+        const timing=item.detail||`${timeLabel(item.start)}–${timeLabel(item.end%1440)}`;
+        return `<li data-done="${item.done}"><span class="today-list-time">${escape(timing)}</span>${action('block',escape(item.title),
+          `class="today-text" data-destination="${escape(JSON.stringify(item))}"`)}${item.done?'<small>Done</small>':''}</li>`;
+      },'Nothing scheduled for today.')}
+      ${model.schedule.length>schedule.length?action('planned',`Show all ${model.schedule.length} in Calendar`,'class="today-text today-more"'):''}
+    </section>
+    <div class="today-stack">
+      <section class="today-card"><header><h3>Ready to work</h3>${action('queue','Focus queue')}</header>
+        ${list(queue,item=>`<li>${taskButton(item.task)}${item.minutes?`<small>${item.minutes} min</small>`:''}</li>`,'No other ready tasks.')}
+      </section>
+      <section class="today-card"><header><h3>Needs attention</h3>${action('planner','Planner')}</header>
+        ${list(attention,item=>`<li>${taskButton(item.task)}<small>${escape(item.reason)}</small></li>`,'No overdue deadlines or due reminders.')}
+      </section>
+    </div>
+  </div>
+  <nav class="today-actions" aria-label="Planning actions">
+    ${action('quick-add','Quick add')}${action('replan','Replan today')}${action('tomorrow','Plan tomorrow')}
+    ${action('inbox',`Note inbox${inboxCount?` · ${inboxCount}`:''}`)}
+  </nav>`;
+}
+
+function reviewMarkup(model){
+  const max=Math.max(1,model.booked,model.focus);
+  const summary=[['Focus recorded',duration(model.focus)],['Focus booked',duration(model.booked)],['Tasks completed',model.finished.length]];
+  const extra=[['Rest',model.rest],['Logged activity',model.logged],['Attended',model.attended],['Crochet',model.crochet]].filter(([,ms])=>ms);
+  return `<section class="today-review-totals" aria-label="Day totals">
+    ${summary.map(([label,value],i)=>`<article><span>${label}</span><strong>${value}</strong>
+      ${i<2?`<div class="today-meter" aria-hidden="true"><i style="--fill:${(i?model.booked:model.focus)/max*100}%"></i></div>`:''}</article>`).join('')}
+  </section>
+  ${extra.length?`<ul class="today-breakdown" aria-label="Other recorded time">${extra.map(([label,ms])=>`<li>${label} <strong>${duration(ms)}</strong></li>`).join('')}</ul>`:''}
+  <div class="today-columns">
+    <section class="today-card"><header><h3>Recorded work</h3>${action('actual','Actual time')}</header>
+      ${list(model.strip,item=>`<li><span class="today-list-time">${item.at!==undefined?clock.format(item.at):timeLabel(item.minute)}</span>
+        <div><strong>${escape(item.title)}</strong><small>${item.kind} · ${duration(item.elapsed)}</small></div></li>`,'No saved sessions or timed activity for this date.')}
+    </section>
+    <section class="today-card"><header><h3>Completed</h3></header>
+      ${list(model.finished,item=>`<li>${action('task',escape(item.text),`data-task-id="${escape(item.taskId)}" class="today-text"`)}<small>${clock.format(item.at)}</small></li>`,'No task completions for this date.')}
+    </section>
+  </div>
+  <nav class="today-actions" aria-label="Review actions">
+    ${action('journal','Write journal recap','class="today-primary"')}
+    ${model.day===dayKey()?action('recap','End-of-day recap')+action('focus-history','Focus history'):''}
+  </nav>`;
+}
+
+export function installTodayDashboard({dialog,getOverview,getPlan,runAction}){
+  const heading=dialog.querySelector('h2'),body=dialog.querySelector('[data-today-body]');
+  const dateInput=dialog.querySelector('[data-today-date]');
+  const timerNotice=dialog.querySelector('.today-timer-notice');
+  let view='plan',day='',model,origin,restoreFocus;
+  function render(){
+    const today=dayKey();
+    if(view==='plan')day=today;
+    model=getOverview(new Date(day+'T12:00:00'));
+    heading.textContent=view==='plan'?'Today':'Day review';
+    dateInput.value=day;dateInput.max=today;
+    dialog.querySelector('[data-today-next]').disabled=day>=today;
+    dialog.querySelector('.today-date-tools').hidden=view==='plan';
+    dialog.querySelector('[data-today-date-label]').textContent=dateLabel.format(model.date);
+    for(const button of dialog.querySelectorAll('[data-today-view]'))button.setAttribute('aria-pressed',String(button.dataset.todayView===view));
+    body.innerHTML=view==='plan'?planMarkup(model,getPlan()):reviewMarkup(model);
+    body.scrollTop=0;
+  }
+  dialog.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(!button)return;
+    if(button.hasAttribute('data-today-close')){dialog.close();return;}
+    if(button.dataset.todayView){view=button.dataset.todayView;render();return;}
+    if(button.hasAttribute('data-today-prev')||button.hasAttribute('data-today-next')){
+      const next=dayKey(shiftDay(model.date,button.hasAttribute('data-today-prev')?-1:1));
+      if(next<=dayKey()){day=next;render();}
+      if(button.disabled)dateInput.focus();
+      return;
+    }
+    if(!button.dataset.todayAction)return;
+    if(button.dataset.todayAction==='timer-ack'){
+      runAction('timer-ack',button.dataset,model,origin);
+      heading.focus();return;
+    }
+    restoreFocus=false;
+    dialog.close();
+    runAction(button.dataset.todayAction,button.dataset,model,origin);
+  });
+  dateInput.addEventListener('change',()=>{
+    if(!dateInput.value||!dateInput.validity.valid){dateInput.value=day;return;}
+    day=dateInput.value;render();
+  });
+  dialog.addEventListener('close',()=>{
+    origin?.setAttribute('aria-expanded','false');
+    if(restoreFocus&&origin?.isConnected)origin.focus({preventScroll:true});
+  });
+  return {
+    updateTimer({timerStatus,timerLabel,notice}){
+      if(!dialog.open)return;
+      timerNotice.hidden=!notice;
+      const text=(element,value)=>{if(element&&element.textContent!==value)element.textContent=value;};
+      if(notice){
+        text(timerNotice.querySelector('strong'),notice.title);
+        text(timerNotice.querySelector('p'),notice.message);
+      }
+      text(body.querySelector('.today-kicker'),timerStatus);
+      text(body.querySelector('[data-today-action="timer"]'),timerLabel);
+    },
+    open(anchor,initialView='plan'){
+      origin=anchor;restoreFocus=true;view=initialView;day=dayKey();
+      render();
+      if(!dialog.open)dialog.showModal();
+      origin?.setAttribute('aria-expanded','true');
+      heading.focus();
+    }
+  };
+}

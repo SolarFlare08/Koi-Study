@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.1',date:'2026-12-10',title:'Clearer contrast in Day, Dusk, and Night',changes:[
+    'Use clearer text, icons, selected controls, and keyboard focus across workspaces. Garden timer controls use stable backgrounds over the landscape.',
+    'Keep completed tasks and short calendar blocks visible with stronger edges and full-contrast labels. Completed Calendar blocks have a checkmark and dashed outline, including in independent Calendar themes.'
+  ]},
   {version:'7.0.0',date:'2026-12-09',title:'Today brings the day together',changes:[
     'Open Today from the toolbar or search for a plan with the current task, schedule, ready work, and due reminders. Start the timer or jump straight to planning and capture tools.',
     'Browse earlier dates in Day review. Compare booked and recorded focus and see logged activity, attendance, and Stitchbook sessions together. Open that date in Calendar’s Actual time.',

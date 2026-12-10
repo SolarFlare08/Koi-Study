@@ -135,8 +135,18 @@
 
 #app[data-lighting="day"] {
   --surface-paper:#eaf3ef; --surface-field:#f7faf8; --surface-raised:#dbeae4;
-  --surface-line:#9cb7ac; --surface-ink:#223e3c; --surface-muted:#4b6862;
+  --surface-line:#839f96; --surface-control-line:#5f7e74; --surface-ink:#1c3633; --surface-muted:#3b5c55;
   --surface-accent:#2d655c; --surface-button:#356e63; --surface-button-hover:#27584f; --surface-danger:#903f42;
+}
+#app[data-lighting="dusk"]:not([data-workspace="calendar"]) {
+  --surface-paper:#362d42; --surface-field:#2b2437; --surface-raised:#493b54;
+  --surface-line:#81718d; --surface-control-line:#a08baa; --surface-ink:#fff4f2; --surface-muted:#e4cee1;
+  --surface-accent:#f6c5ad; --surface-button:#f6c5ad; --surface-button-hover:#ffddcc; --surface-danger:#ffc2bc;
+}
+#app[data-lighting="dusk"][data-workspace="planner"] #calendar-panel {
+  --planner-sidebar:var(--surface-field); --planner-line:var(--surface-line);
+  --planner-tint:var(--surface-raised); --calendar-heading:var(--surface-paper);
+  background:var(--surface-paper);
 }
 #app[data-lighting="day"]:not([data-workspace="calendar"]) :is(.panel,#task-menu,#toast,#calendar-panel) { color-scheme: light; }
 #app[data-lighting="day"]:not([data-workspace="calendar"]) #calendar-panel {

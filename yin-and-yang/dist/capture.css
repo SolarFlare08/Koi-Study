@@ -7,7 +7,7 @@
 .panel.lake-note {
   background: var(--surface-paper);
   color: var(--surface-ink);
-  border: 1px solid var(--surface-line);
+  border: 1px solid var(--surface-control-line);
   border-radius: 14px;
   box-shadow: 0 16px 48px #0c1b2960;
   padding: 21px;
@@ -30,15 +30,15 @@
   min-height: 92px;
   resize: vertical;
   padding: 10px 11px;
-  border: 1px solid var(--surface-line);
+  border: 1px solid var(--surface-control-line);
   border-radius: 8px;
   background: var(--surface-field);
   color: inherit;
   font: inherit;
   caret-color: var(--surface-accent);
 }
-.lake-note textarea.note-field::placeholder { color: var(--surface-muted); }
-.lake-note textarea.note-field:focus { outline: 1px solid var(--surface-button); outline-offset: 1px; }
+.lake-note textarea.note-field::placeholder { color: var(--surface-muted); opacity: 1; }
+.lake-note textarea.note-field:focus { outline: 2px solid var(--surface-button); outline-offset: 1px; }
 .note-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 11px; margin-top: 13px; }
 .note-primary, .note-secondary { border: 0; border-radius: 6px; cursor: pointer; font: 600 11px/1.4 system-ui,sans-serif; }
 .note-primary { padding: 8px 11px; background: var(--surface-button); color: var(--surface-field); }

@@ -5,12 +5,13 @@
   --ui-accent: var(--ui-night);
   --ui-control-radius: 8px;
   --ui-control-height: 34px;
+  --ui-on-accent: #142433;
 }
-#app[data-lighting="day"] { --ui-accent: var(--ui-day); }
+#app[data-lighting="day"] { --ui-accent: var(--ui-day); --ui-on-accent: #fff; }
 #app[data-workspace="planner"] { --ui-day: #5b4a8c; --ui-night: #cdc0f5; }
-#app[data-workspace="calendar"] { --ui-accent: #285f7b; }
-#app[data-workspace="calendar"][data-calendar-theme="dusk"] { --ui-accent: #f3c2a8; }
-#app[data-workspace="calendar"][data-calendar-theme="night"] { --ui-accent: #a8d5f0; }
+#app[data-workspace="calendar"] { --ui-accent: #285f7b; --ui-on-accent: #fff; }
+#app[data-workspace="calendar"][data-calendar-theme="dusk"] { --ui-accent: #f3c2a8; --ui-on-accent: #252034; }
+#app[data-workspace="calendar"][data-calendar-theme="night"] { --ui-accent: #a8d5f0; --ui-on-accent: #142433; }
 #app[data-workspace="notes"] { --ui-day: #775613; --ui-night: #efce85; }
 #app[data-workspace="reading"] { --ui-day: #793d62; --ui-night: #efb6da; }
 #app[data-workspace="journal"] { --ui-day: #9a4556; --ui-night: #f4b9bd; }
@@ -19,7 +20,7 @@
 
 #app #workspace-tabs {
   --workspace-selected: var(--ui-accent);
-  --workspace-selected-ink: var(--surface-field);
+  --workspace-selected-ink: var(--ui-on-accent);
 }
 #app[data-workspace="journal"] #workspace-tabs {
   --workspace-selected: var(--ui-night);
@@ -48,7 +49,7 @@
 #app :is(.workspace-editor .panel-primary,.task-editor-leave-actions .workspace-primary,#sidebar-add-task,#sticky-add,#planner-sidebar .planner-add,#planner-heading-actions .planner-heading-add,#calendar-panel .planner-primary) {
   background: var(--ui-accent);
   border-color: transparent;
-  color: var(--surface-field);
+  color: var(--ui-on-accent);
 }
 #app :is(.workspace-editor .panel-primary,.task-editor-leave-actions .workspace-primary,#sidebar-add-task,#sticky-add,#planner-sidebar .planner-add,#planner-heading-actions .planner-heading-add,#calendar-panel .planner-primary):hover {
   background: color-mix(in srgb,var(--ui-accent) 89%,var(--surface-ink));
@@ -456,5 +457,170 @@
 .calendar-task-links li + li { margin-top: 4px; }
 @media (max-width: 620px) {
   #app:has(#undo-toast:not([hidden])) #garden-notice-stack { bottom: 145px; }
+}
+
+/* Keep controls legible independently of the landscape and of custom block colors. */
+#app { color-scheme: dark; }
+#app[data-lighting="day"]:not([data-workspace="calendar"]),
+#app[data-workspace="calendar"][data-calendar-theme="day"] { color-scheme: light; }
+#app :is(#journal-workspace,#journal-dialog,#prompt-workspace) { color-scheme: dark; }
+#app :is(#crochet-workspace,#crochet-dialog,#crochet-pattern-board,#garden-studio-form) { color-scheme: light; }
+
+#app[data-workspace="focus"] .topbar :is(#objects,.top-actions) {
+  --toolbar-paper: var(--garden-paper);
+  --toolbar-line: color-mix(in srgb,var(--garden-ink) 52%,var(--garden-paper));
+  opacity: 1;
+}
+#app[data-workspace="focus"] :is(.sky,#task-sidebar,#penguin) {
+  --scene-line: color-mix(in srgb,var(--scene-ink) 55%,var(--scene-paper));
+}
+#app .sky :is(.timer-readout .local-clock,#edit-duration,#duration-form,.mode-tabs,.focus-compass,.daily-focus-goal,
+  #focus-wrap-preview,.routine-phase-caption,.timer-actions > .icon-button) {
+  color: var(--scene-ink);
+  background: var(--scene-paper);
+}
+#app .sky .timer-readout .local-clock { padding: 1px 12px; border-radius: 10px; }
+#app .sky :is(#edit-duration,#duration-form) { border: 1px solid var(--scene-line); border-radius: 14px; }
+#app .sky #edit-duration { padding-inline: 15px; }
+#app .sky #duration-form { padding: 5px 12px; }
+#app .sky :is(#countdown,#typed-duration) { font-weight: 400; }
+#app .sky #countdown > span { opacity: 1; }
+#app .sky :is(.focus-compass,.daily-focus-goal,#focus-wrap-preview,.routine-phase-caption) { padding-inline: 8px; border-radius: 7px; }
+#app .sky .mode-tabs { border-color: var(--scene-line); }
+#app .sky .mode-tabs button { color: var(--scene-ink); }
+#app .sky .mode-tabs button[aria-pressed="true"],
+#app .sky .start-button {
+  background: var(--scene-ink);
+  color: var(--scene-paper);
+  border-color: var(--scene-ink);
+}
+#app .sky .start-button:hover { background: var(--scene-muted); }
+#app .sky .timer-actions > .icon-button { border: 1px solid var(--scene-line); }
+#app .sky .timer-actions > .icon-button:hover { background: color-mix(in srgb,var(--scene-ink) 12%,var(--scene-paper)); }
+#app .sky button:focus-visible {
+  outline: 2px solid var(--scene-ink);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--scene-paper);
+}
+#app #task-sidebar .task-board-box { background: var(--scene-paper); color: var(--scene-ink); border-color: var(--scene-line); }
+#app .task-card :is(.task-open,.task-meta,.task-active) { opacity: 1; }
+#app .task-column[data-task-column="done"] .task-card { border-inline-start: 2px solid var(--scene-line); }
+#app .task-column[data-task-column="done"] .task-open { text-decoration: line-through; }
+
+#app :is(.panel:not(.garden-studio-panel,.landmark-panel),.workspace-dialog) .icon-button { color: var(--surface-ink); }
+#app :is(#calendar-panel,.workspace-editor,.panel:not(.landmark-panel,.garden-studio-panel),#help-guide,#version-history,#today-dashboard)
+  :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textarea,select)::placeholder {
+  color: var(--surface-muted);
+  opacity: 1;
+}
+#app :is(.workspace-editor,.panel:not(.landmark-panel,.garden-studio-panel),#help-guide,#version-history,#today-dashboard)
+  :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textarea,select) { border-color: var(--surface-control-line); }
+#app :is(#workspace-tabs,.panel:not(.garden-studio-panel,.landmark-panel),.workspace-dialog,#calendar-panel,#help-guide,#version-history,
+  #notes-workspace,#reading-workspace,#journal-workspace,#journal-dialog,#crochet-workspace,#crochet-dialog,#prompt-workspace)
+  :is(button,input,select,textarea):disabled { opacity: .83; cursor: not-allowed; }
+#app :is(#calendar-panel,#today-dashboard) button:disabled {
+  color: var(--surface-muted);
+  background: var(--surface-field);
+  border-color: var(--surface-control-line);
+  border-style: dashed;
+  opacity: 1;
+}
+#app :is(#focus-completion-done,#open-garden-task-reminder,#dismiss-timer-finish-notice) { color: var(--ui-on-accent); }
+#app :is(.reading-filters,.sticky-view-tools,.media-sources,.today-view-control) button[aria-pressed="true"] {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: var(--ui-on-accent);
+}
+#app :is(.reading-filters,.sticky-view-tools,.media-sources,.today-view-control) button[aria-pressed="true"]:focus-visible {
+  outline: 2px solid var(--ui-on-accent);
+  outline-offset: -3px;
+}
+#app #calendar-panel .planner-nav-item[aria-current="page"] > svg,
+#app #calendar-panel .planner-nav-item[aria-current="page"] > span { color: inherit; }
+#app #calendar-panel .planner-nav-item[aria-current="page"] { box-shadow: inset 0 0 0 1px var(--ui-accent); }
+#app #calendar-panel :is(.calendar-day-heading strong,[data-calendar-layout],[data-calendar-activity]) { font-weight: 650; }
+#app #calendar-panel .calendar-today .calendar-day-heading strong,
+#app[data-workspace] #calendar-panel :is(#calendar-layout-controls,#calendar-activity-mode) button[aria-pressed="true"],
+#app #calendar-panel .planner-check[aria-pressed="true"] {
+  background: var(--ui-accent);
+  color: var(--ui-on-accent);
+}
+#app #calendar-panel :is(.calendar-day-heading,[data-calendar-layout],[data-calendar-activity],.planner-check):focus-visible,
+#app #workspace-tabs button:focus-visible { outline-offset: 2px; }
+#app #calendar-panel :is(#calendar-layout-controls,#calendar-activity-mode) button[aria-pressed="true"]:focus-visible {
+  outline: 2px solid var(--ui-on-accent);
+  outline-offset: -3px;
+}
+#app #calendar-panel .planner-task-done .planner-task-title { color: var(--planner-ink); }
+#app #calendar-panel .planner-check:not([aria-pressed="true"]):hover { background: var(--planner-tint); }
+
+#app #calendar-panel {
+  --planner-ink: var(--surface-ink);
+  --planner-muted: var(--surface-muted);
+}
+#app #calendar-panel :is(.calendar-block,.calendar-all-day-task,.planner-month-task,.planner-month-event,.planner-event),
+#app #mini-calendar .calendar-block {
+  --booking-color: var(--task-color,var(--event-color,var(--surface-accent)));
+  --booking-fill: color-mix(in srgb,var(--booking-color) 17%,var(--surface-field));
+  --booking-hover: color-mix(in srgb,var(--booking-color) 23%,var(--surface-field));
+  --booking-edge: var(--surface-control-line);
+}
+#app :is(#calendar-panel,#mini-calendar) .calendar-block,
+#app #calendar-panel[data-planner-view="calendar"] :is(.calendar-all-day-task,.planner-month-task,.planner-month-event) {
+  border-color: var(--booking-edge);
+  color: var(--surface-ink);
+}
+#app #calendar-panel[data-planner-view="calendar"] :is(.calendar-block,.calendar-all-day-task,.planner-month-task,.planner-month-event):not(.replay-block,.calendar-ritual-block),
+#app #mini-calendar .calendar-block { background: var(--booking-fill); }
+#app #calendar-panel[data-planner-view="calendar"] :is(.calendar-block,.calendar-all-day-task,.planner-month-task,.planner-month-event):not(.replay-block,.calendar-ritual-block):hover,
+#app #mini-calendar .calendar-block:hover { background: var(--booking-hover); }
+#app :is(#calendar-panel,#mini-calendar) .calendar-block:not(.calendar-ritual-block) > :is(strong,.calendar-block-time,.calendar-block-state) {
+  color: var(--surface-ink);
+  opacity: 1;
+}
+#app :is(#calendar-panel,#mini-calendar) .calendar-block > .calendar-focus-fill {
+  background: color-mix(in srgb,var(--booking-color) 23%,transparent);
+}
+#app :is(#calendar-panel,#mini-calendar) .calendar-block[data-focus-overrun] > .calendar-focus-fill {
+  background: color-mix(in srgb,var(--focus-overrun-fill) 25%,transparent);
+}
+#app :is(#calendar-panel,#mini-calendar) :is(.calendar-done,.all-day-done)[data-task] {
+  --booking-fill: color-mix(in srgb,var(--booking-color) 8%,var(--surface-field));
+  --booking-hover: color-mix(in srgb,var(--booking-color) 15%,var(--surface-field));
+  color: var(--surface-ink);
+  background: var(--booking-fill);
+  border-style: dashed;
+  border-color: var(--booking-edge);
+  opacity: 1;
+}
+#app :is(#calendar-panel,#mini-calendar) :is(.calendar-done,.all-day-done)[data-task]:hover { background: var(--booking-hover); }
+#app :is(#calendar-panel,#mini-calendar) :is(.calendar-done strong,.planner-event.calendar-done > span:first-child,.planner-month-task.calendar-done,.all-day-done) {
+  text-decoration: none;
+}
+#app :is(#calendar-panel,#mini-calendar) :is(.calendar-done strong,.planner-event.calendar-done > span:first-child,.planner-month-task.calendar-done,.all-day-done)::before {
+  content: '✓ ';
+  color: currentColor;
+  font-weight: 800;
+}
+#app :is(#calendar-panel,#mini-calendar) :is([data-timeline-density="marker"],[data-agenda-density="marker"]).calendar-block {
+  min-height: 8px;
+  background: var(--booking-fill);
+  border-inline-start: 3px solid var(--booking-edge);
+}
+#app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .replay-block {
+  background: color-mix(in srgb,var(--overlay-recording) 23%,var(--surface-field));
+  border-color: var(--surface-control-line);
+  border-inline-start-color: var(--overlay-recording);
+  color: var(--surface-ink);
+}
+#app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .calendar-block:not(.replay-block) { border-color: var(--surface-control-line); }
+#app #calendar-panel :is(.calendar-create-preview,.calendar-cursor) { border-color: var(--ui-accent); }
+#app #calendar-panel .calendar-completed-symbol { border: 1px dashed var(--surface-control-line); }
+
+@media (forced-colors: active) {
+  #app :is(#workspace-tabs,#calendar-panel,#today-dashboard,.panel,.sky) :is(button,input,select,textarea,summary):focus-visible { outline-color: Highlight; }
+  #app :is(#workspace-tabs,#calendar-panel,#today-dashboard,.sky) button[aria-pressed="true"] { border: 2px solid Highlight; }
+  #app :is(#calendar-panel,#mini-calendar) .calendar-block { border: 1px solid ButtonText; }
+  #app :is(#calendar-panel,#mini-calendar) .calendar-done { border-style: dashed; }
 }
 
