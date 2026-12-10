@@ -1,6 +1,7 @@
 import {shiftDay,timeLabel} from './calendar.js';
 import {journalWorkDuration} from './journal-work.js';
 import {dayKey} from './state.js';
+import {reminderKinds} from './reminders.js';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dateLabel=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric'});
@@ -67,7 +68,12 @@ function planMarkup(model,plan){
         ${list(queue,item=>`<li>${taskButton(item.task)}${item.minutes?`<small>${item.minutes} min</small>`:''}</li>`,'No other ready tasks.')}
       </section>
       <section class="today-card"><header><h3>Needs attention</h3>${action('planner','Planner')}</header>
-        ${list(attention,item=>`<li>${taskButton(item.task)}<small>${escape(item.reason)}</small></li>`,'No overdue deadlines or due reminders.')}
+        ${list(attention,item=>{
+          const {label,action:button}=reminderKinds[item.kind];
+          return `<li class="today-reminder" data-reminder-kind="${item.kind}">
+            <div><span class="reminder-kind-badge">${label}</span><strong>${escape(item.title)}</strong><small>${escape(item.detail)}</small></div>
+            ${action('attention',button,`data-reminder-key="${escape(item.key)}" aria-label="${button} · ${escape(item.title)}"`)}</li>`;
+        },'No due reminders.')}
       </section>
     </div>
   </div>
@@ -179,13 +185,14 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
       });
       return;
     }
-    const {todayAction,blockKey,recordKind,recordId}=button.dataset;
+    const {todayAction,blockKey,recordKind,recordId,reminderKey}=button.dataset;
     const place={view,day,scrollTop:body.scrollTop};
     const resume=anchor=>{
       ({view,day}=place);
       show(anchor);
       const trigger=[...body.querySelectorAll('[data-today-action]')].find(({dataset})=>
-        dataset.todayAction===todayAction&&dataset.blockKey===blockKey&&dataset.recordKind===recordKind&&dataset.recordId===recordId);
+        dataset.todayAction===todayAction&&dataset.blockKey===blockKey&&dataset.recordKind===recordKind&&
+        dataset.recordId===recordId&&dataset.reminderKey===reminderKey);
       body.scrollTop=place.scrollTop;
       (trigger||heading).focus({preventScroll:true});
     };

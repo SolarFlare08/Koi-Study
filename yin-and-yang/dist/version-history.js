@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.10',date:'2026-12-10',title:'Reminders with clear next actions',changes:[
+    'Today and Garden label deadlines, follow-ups, and subscription renewals separately. Open the task, record a reply, or review the renewal directly.',
+    'A recorded reply becomes a task comment. Clear the waiting hold or set another follow-up, and use Undo to restore the previous state.'
+  ]},
   {version:'7.0.9',date:'2026-12-10',title:'Quick add without losing your place',changes:[
     'Add a task from Today or Calendar with a title and optional date, estimate, or reminder.',
     'Saving returns to the same day and scroll position. Calendar uses the selected project, and the date shortcut can use the day in view.'

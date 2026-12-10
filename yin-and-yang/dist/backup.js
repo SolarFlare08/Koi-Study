@@ -13,7 +13,7 @@ const restorePointLimit=5;
 const validCapture=note=>typeof note?.key==='string'&&
   (note.key.startsWith(CAPTURE_PREFIX)||/^native:[a-f0-9]{32}$/.test(note.key))&&
   typeof note.text==='string'&&Number.isFinite(note.createdAt);
-const preferences=['settings','appearance','gardenSchedule','gardenDesign','gardenActivityLayouts','sounds','notifications','intention','spotify','youtube','mediaSource','focusOvertime','focusMode','lastFocusSetupId','replanCutoff','studyCapacity','dayCapacity','planningCooldown','shutdownSteps','shutdownProgress'];
+const preferences=['settings','appearance','gardenSchedule','gardenDesign','gardenActivityLayouts','sounds','notifications','intention','spotify','youtube','mediaSource','focusOvertime','focusMode','lastFocusSetupId','replanCutoff','studyCapacity','dayCapacity','planningCooldown','shutdownSteps','shutdownProgress','gardenReminderDismissals'];
 
 export function createBackup(state,storage,captures,now=new Date()){
   return {

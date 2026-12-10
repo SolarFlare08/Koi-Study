@@ -127,6 +127,10 @@
 .today-list-time, .today-list small { color: var(--surface-muted); font-size: 11px; }
 .today-list [data-done="true"] .today-text { text-decoration: line-through; text-decoration-color: var(--surface-muted); }
 .today-list strong { display: block; overflow-wrap: anywhere; }
+.today-list .today-reminder { align-items: center; padding-block: 7px; }
+.today-reminder div > small { display: block; overflow-wrap: anywhere; }
+.today-reminder div > strong { margin-top: 3px; }
+.today-reminder > button { padding: 5px 8px; border: 1px solid var(--surface-control-line); }
 .today-card header button, .today-actions button { padding: 5px 9px; border: 1px solid var(--surface-line); }
 #today-dashboard .today-primary { flex: none; padding: 6px 13px; background: var(--ui-accent); color: var(--ui-on-accent); border: 1px solid transparent; }
 #today-dashboard button:enabled:not(.today-primary):hover { background: var(--surface-raised); }

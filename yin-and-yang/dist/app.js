@@ -77,7 +77,8 @@ import {taskScheduleOn} from './state.js';
 import {calendarBlockTimeLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
 import {overlappingBlockGroups} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
-import {blockFlexibility,markWaitingTaskReady,waitingForRecord} from './task-readiness.js';
+import {blockFlexibility,markWaitingTaskReady,recordWaitingReply,waitingForRecord} from './task-readiness.js';
+import {dueReminders,reminderKinds,taskReminderDue} from './reminders.js';
 import {loadSubscriptions,nextSubscriptionRenewal,subscriptionAlert,subscriptionCycles,subscriptionLink,subscriptionRows} from './subscriptions.js';
 
 const $=s=>document.querySelector(s);
@@ -1080,17 +1081,13 @@ function visitWorkspace(name){
   return button;
 }
 function todayPlan(){
-  const now=new Date(),day=dayKey(now),timer=state.timer;
+  const now=new Date(),timer=state.timer;
   const tasks=gardenTasks(),current=focusedTask(now),next=nextGardenCommitment(now,tasks);
-  const due=tasks.filter(task=>taskStatus(task,now)!=='done'&&task.deadline&&task.deadline<=day)
-    .sort((a,b)=>a.deadline.localeCompare(b.deadline));
-  const reminders=reminderTasks(now).filter(task=>reminderDue(task,now)&&!due.some(item=>item.id===task.id));
   return {current,timerTitle:timer.mode==='break'?'Rest timer':'',...todayTimerStatus(),
     next:next?`${next.title} · ${commitmentTime(new Date(next.start),now)}`:'',
     tomorrow:todayTomorrow(now,tasks),
     queue:gardenFocusQueue(now,tasks).filter(task=>task.id!==current?.id).slice(0,4).map(task=>({task,minutes:task.estimate})),
-    attention:[...due.map(task=>({task,reason:task.deadline<day?'Overdue':'Due today'})),
-      ...reminders.map(task=>({task,reason:'Reminder due'}))].slice(0,5),
+    attention:dueReminders(tasks,state.subscriptions,now).map(reminder=>({...reminder,detail:reminderDetail(reminder)})),
     inboxCount:availableCaptures().length};
 }
 function todayTomorrow(now,tasks){
@@ -1149,6 +1146,16 @@ function runTodayAction(action,fields,model,origin,restore){
     }
     action='task';
     fields={taskId:block.taskId};
+  }
+  if(action==='attention'){
+    const reminder=dueReminders(gardenTasks(),state.subscriptions,new Date()).find(item=>item.key===fields.reminderKey);
+    if(!reminder){resume();return;}
+    if(reminder.kind==='follow-up'||reminder.kind==='renewal'){
+      openReminderDetails(reminder,origin);
+      return;
+    }
+    action='task';
+    fields={taskId:reminder.id};
   }
   if(action==='task'){
     if(!state.tasks.some(task=>task.id===fields.taskId)){
@@ -3027,7 +3034,7 @@ const taskReminderNotificationLabel=()=>state.notifications&&notificationsSuppor
 const taskReminderTime=at=>new Date(at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
 const reminderTasks=(now=new Date())=>gardenTasks().filter(task=>task.reminderAt&&taskStatus(task,now)!=='done')
   .sort((a,b)=>a.reminderAt-b.reminderAt);
-const reminderDue=(task,now)=>!task.waitingFor&&task.reminderAt<=+now;
+const reminderDue=taskReminderDue;
 let taskReminderMinute=-1;
 function checkTaskReminders(now){
   if(document.hidden&&(!state.notifications||!notificationsSupported()||Notification.permission!=='granted'))return;
@@ -3049,45 +3056,84 @@ function checkTaskReminders(now){
     $('#task-reminder-list').innerHTML=taskReminderList(now);
   }
 }
+function reminderDetail(item){
+  if(item.kind==='task')return taskReminderTime(item.at);
+  if(item.kind==='follow-up')return `Waiting for ${item.subject} · ${shortScheduleDate(item.day)}`;
+  if(item.kind==='renewal')return item.days?`Renews ${shortScheduleDate(item.day)}`:'Renews today';
+  return item.overdue?`Overdue · ${shortScheduleDate(item.day)}`:'Due today';
+}
+function openReminderDetails(item,anchor){
+  if(item.kind==='renewal')reviewSubscription(anchor,item.id);
+  else if(item.kind==='follow-up')openWaitingReply(item.id,anchor);
+  else openTaskEditor(item.id,anchor);
+}
+let gardenReminderKey;
+function visibleGardenReminders(now){
+  const dismissed=new Set(state.gardenReminderDismissals);
+  const due=dueReminders(gardenTasks(),state.subscriptions,now);
+  return [...due.filter(item=>item.kind==='task'&&!item.acknowledged),
+    ...due.filter(item=>item.kind!=='task'&&!dismissed.has(item.key))];
+}
 function renderGardenTaskReminder(now=new Date()){
   const popup=$('#garden-task-reminder');
-  const due=workspace==='focus'&&!activePanel?
-    reminderTasks(now).filter(task=>reminderDue(task,now)&&task.reminderPopupAt!==task.reminderAt):[];
-  const task=due[0];
-  popup.hidden=!task;
-  if(!task)return;
-  popup.dataset.taskId=task.id;
-  const title=$('#garden-task-reminder-title'),count=$('#garden-task-reminder-count');
-  if(title.textContent!==task.text)title.textContent=task.text;
-  const label=due.length>1?`+${due.length-1} more`:'';
-  if(count.textContent!==label)count.textContent=label;
+  const due=workspace==='focus'&&!activePanel?visibleGardenReminders(now):[];
+  const item=due.find(reminder=>reminder.key===gardenReminderKey)||due[0];
+  popup.hidden=!item;
+  if(!item)return;
+  gardenReminderKey=item.key;
+  popup.dataset.taskId=item.id;
+  popup.dataset.reminderKind=item.kind;
+  const {label,action}=reminderKinds[item.kind];
+  const set=(selector,value)=>{const node=$(selector);if(node.textContent!==value)node.textContent=value;};
+  set('#garden-task-reminder-heading',label);
+  set('#garden-task-reminder-title',item.title);
+  set('#garden-task-reminder-detail',reminderDetail(item));
+  set('#open-garden-task-reminder',action);
+  set('#garden-task-reminder-count',due.length>1?`${due.indexOf(item)+1} of ${due.length}`:'');
+  popup.querySelector('.garden-reminder-quick-actions').hidden=item.kind!=='task';
+  $('#next-garden-reminder').hidden=due.length<2;
 }
-function currentGardenReminder(now=new Date()){
+function currentGardenTaskReminder(now=new Date()){
   const popup=$('#garden-task-reminder');
-  if(popup.hidden)return null;
+  if(popup.hidden||popup.dataset.reminderKind!=='task')return null;
   return reminderTasks(now).find(item=>item.id===popup.dataset.taskId&&reminderDue(item,now)&&item.reminderPopupAt!==item.reminderAt);
 }
 function focusReminderControls(){
   ($('#garden-task-reminder').hidden?timerButton:$('#dismiss-garden-task-reminder')).focus({preventScroll:true});
 }
 function acknowledgeGardenTaskReminder(open){
-  const task=currentGardenReminder();
-  if(!task)return;
-  const previous=task.reminderPopupAt;
-  task.reminderPopupAt=task.reminderAt;
-  if(!persist()){task.reminderPopupAt=previous;return;}
-  if(open)openTaskEditor(task.id,timerButton);
+  const popup=$('#garden-task-reminder');
+  const item=!popup.hidden&&visibleGardenReminders(new Date()).find(reminder=>reminder.key===gardenReminderKey);
+  if(!item)return;
+  if(item.kind==='task'){
+    const task=currentGardenTaskReminder(),previous=task?.reminderPopupAt;
+    if(!task)return;
+    task.reminderPopupAt=task.reminderAt;
+    if(!persist()){task.reminderPopupAt=previous;return;}
+  }else if(!open){
+    const before=state.gardenReminderDismissals;
+    state.gardenReminderDismissals=[...before,item.key].slice(-200);
+    if(!persist()){state.gardenReminderDismissals=before;return;}
+  }
+  if(open)openReminderDetails(item,timerButton);
   renderGardenTaskReminder();
   if(!open)focusReminderControls();
 }
 $('#open-garden-task-reminder').onclick=()=>acknowledgeGardenTaskReminder(true);
 $('#dismiss-garden-task-reminder').onclick=()=>acknowledgeGardenTaskReminder(false);
+$('#next-garden-reminder').onclick=()=>{
+  const due=visibleGardenReminders(new Date());
+  const next=due[(due.findIndex(item=>item.key===gardenReminderKey)+1)%due.length];
+  if(!next)return;
+  gardenReminderKey=next.key;
+  renderGardenTaskReminder();
+};
 function focusTimerUsesTask(id,timer=state.timer){
   const last=timer.replay?.at(-1);
   return timer.mode==='focus'&&timer.id&&[timer.block?.taskId||last?.taskId||timer.taskSnapshot?.id,last?.pairedTask?.id].includes(id);
 }
 function snoozeGardenTaskReminder(tomorrow=false){
-  const now=new Date(),task=currentGardenReminder(now);
+  const now=new Date(),task=currentGardenTaskReminder(now);
   if(!task)return;
   const next=tomorrow?shiftDay(now,1):new Date(+now+15*60000);
   if(tomorrow){
@@ -3110,7 +3156,7 @@ function reminderSlotTask(){
     task.reminderAt===reminderSlotRequest.at&&reminderDue(task,now)&&task.reminderPopupAt!==task.reminderAt);
 }
 $('#find-garden-reminder-slot').onclick=()=>{
-  const task=currentGardenReminder();
+  const task=currentGardenTaskReminder();
   if(!task)return;
   reminderSlotRequest={id:task.id,at:task.reminderAt};
   openPanel('reminder-slot',timerButton);
@@ -3214,7 +3260,7 @@ function saveTaskReminder(form){
   $('#task-reminder-form [name="title"]')?.focus();
   toast(`Reminder set for ${taskReminderTime(reminderAt)}.`);
 }
-let subscriptionAlertMinute=null,subscriptionEditorId=null;
+let subscriptionAlertMinute=null,subscriptionEditorId=null,subscriptionReviewId=null;
 function checkSubscriptionAlerts(now=new Date()){
   const minute=Math.floor(+now/60000);
   if(subscriptionAlertMinute===minute)return;
@@ -3243,13 +3289,33 @@ function subscriptionRenewalsMarkup(date){
 }
 
 function openSubscriptions(anchor,id=null){
+  subscriptionReviewId=null;
   subscriptionEditorId=id;
+  openPanel('subscriptions',anchor);
+}
+function reviewSubscription(anchor,id){
+  if(!state.subscriptions.some(item=>item.id===id))return;
+  subscriptionReviewId=id;subscriptionEditorId=null;
   openPanel('subscriptions',anchor);
 }
 function subscriptionCancelLink(item){
   return item?.link?`<a class="subscription-cancel-link" href="${escape(item.link)}" target="_blank" rel="noopener noreferrer">Open cancellation page ${icon('external')}</a>`:'';
 }
 function subscriptionsMarkup(){
+  if(subscriptionReviewId!==null){
+    const item=state.subscriptions.find(entry=>entry.id===subscriptionReviewId);
+    if(!item)return header('SUBSCRIPTION RENEWAL','Subscription unavailable');
+    const day=nextSubscriptionRenewal(item,dayKey());
+    const when=item.canceledOn?`Canceled ${shortScheduleDate(item.canceledOn)}`:day?
+      day===dayKey()?'Renews today':`Renews ${shortScheduleDate(day)}`:'Renewal date passed';
+    return `${header('SUBSCRIPTION RENEWAL',escape(item.name))}
+      <p><strong>${escape(when)}</strong> · ${subscriptionCycles[item.cycle]}</p>
+      ${item.notes?`<p>${escape(item.notes)}</p>`:''}
+      ${subscriptionCancelLink(item)}
+      <div class="panel-actions"><button type="button" data-subscription-back>All subscriptions</button>
+        <button type="button" data-edit-subscription="${escape(item.id)}">Edit subscription</button>
+        ${item.canceledOn?'':`<button class="panel-primary" type="button" data-mark-subscription-canceled="${escape(item.id)}">Mark canceled</button>`}</div>`;
+  }
   if(subscriptionEditorId!==null){
     const item=state.subscriptions.find(entry=>entry.id===subscriptionEditorId);
     const renewal=item?.renewal||dayKey(shiftDay(new Date(),7));
@@ -3326,6 +3392,42 @@ function markSubscriptionCanceled(id){
     if(item?.canceledOn!==canceledOn)return false;
     item.canceledOn='';return true;
   },`Marked ${original.name} canceled`);
+}
+
+let waitingReplyTaskId=null;
+function openWaitingReply(id,anchor){
+  if(!gardenTasks().some(task=>task.id===id&&!task.done&&task.waitingFor))return;
+  waitingReplyTaskId=id;
+  openPanel('waiting-reply',anchor);
+}
+const waitingReplySignature=({subject,followUp})=>JSON.stringify([subject,followUp]);
+function waitingReplyMarkup(){
+  const task=gardenTasks().find(item=>item.id===waitingReplyTaskId&&item.waitingFor&&!item.done);
+  if(!task)return header('FOLLOW-UP','Task unavailable');
+  const waiting=task.waitingFor;
+  return `${header('FOLLOW-UP',`Record reply · ${escape(task.text)}`)}
+    <p>Waiting for ${escape(waiting.subject)}${waiting.followUp?` · ${escape(shortScheduleDate(waiting.followUp))}`:''}</p>
+    <form id="waiting-reply-form" class="workspace-editor-form" data-waiting-signature="${escape(waitingReplySignature(waiting))}">
+      <label class="event-field">Reply<textarea name="reply" maxlength="1000" required rows="3"></textarea></label>
+      <label><input name="clear" type="checkbox" checked> Clear the waiting hold</label>
+      <label class="event-field" data-reply-follow-up hidden>Next follow-up <input name="followUp" type="date" min="${dayKey(shiftDay(new Date(),1))}" disabled></label>
+      <p class="event-error" role="alert" hidden></p>
+      <div class="panel-actions"><button type="submit" class="panel-primary">Save reply</button></div>
+    </form>`;
+}
+function saveWaitingReply(form){
+  const fail=message=>{const error=form.querySelector('[role="alert"]');error.textContent=message;error.hidden=false;};
+  const task=gardenTasks().find(item=>item.id===waitingReplyTaskId&&item.waitingFor&&!item.done);
+  if(!task||waitingReplySignature(task.waitingFor)!==form.dataset.waitingSignature)
+    return fail('This follow-up changed. Reopen it to review the latest details.');
+  const {reply,clear,followUp}=form.elements;
+  if(!reply.value.trim())return fail('Enter the reply you want to record.');
+  const next=clear.checked?'':followUp.value,today=dayKey();
+  if(next&&next<=today)return fail('Choose a future follow-up date.');
+  const undo=recordWaitingReply(task,reply.value,{clear:clear.checked,followUp:next,today,at:Date.now(),id:crypto.randomUUID()},persist);
+  if(!undo)return fail('Could not save the reply.');
+  const message=clear.checked?'Reply saved. Waiting hold cleared.':next?`Reply saved. Follow up ${shortScheduleDate(next)}.`:'Reply saved. Task stays on hold.';
+  closePanel();refreshTasks();confirmChange(message,undo,`Recorded a reply for ${task.text}`);
 }
 function action(fn){checkCompletion();fn();persist();render();wake();if(activePanel==='pagoda')refreshPanel();}
 function runPromptTimer(command,ms=0,taskId,pauseReason=''){
@@ -6654,6 +6756,7 @@ function runAdminSandbox(action){
 
 function panelContent(id){
   if(id==='subscriptions')return subscriptionsMarkup();
+  if(id==='waiting-reply')return waitingReplyMarkup();
   if(id==='task-reminders')return taskRemindersMarkup();
   if(id==='reminder-slot')return reminderSlotMarkup();
   if(id==='task-types')return taskTypesMarkup();
@@ -7168,6 +7271,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(['task-editor','block-editor','event-editor'].includes(id))panel.classList.add('workspace-editor');
   if(id==='subscriptions')panel.classList.add('task-editor','event-editor','subscriptions-panel');
   if(id==='task-reminders')panel.classList.add('task-editor','event-editor','task-reminders-panel');
+  if(id==='waiting-reply')panel.classList.add('task-editor','event-editor','waiting-reply-panel');
   if(id==='reminder-slot')panel.classList.add('task-editor','event-editor','reminder-slot-panel');
   if(id==='actual-activity')panel.classList.add('task-editor','event-editor','actual-activity-panel');
   if(id==='actual-day-draft')panel.classList.add('task-editor','event-editor','actual-day-draft-panel');
@@ -7255,7 +7359,7 @@ function closePanel(restore=true,taskEditsResolved=false){
 }
 function refreshPanel(){
   if(activePanel==='garden-studio'||activePanel==='capture'||taskEditorConflict.open||hasUnsavedTaskEdits()||hasUnsavedEventEdits())return;
-  if(!activePanel||activePanel==='music'||activePanel==='focus-replay'&&$('#focus-correction')?.open)return;
+  if(!activePanel||activePanel==='music'||activePanel==='waiting-reply'||activePanel==='focus-replay'&&$('#focus-correction')?.open)return;
   const p=visiblePanel();
   if(!p)return;
   if(activePanel==='resume'){updateHandoffEditor();return;}
@@ -11286,8 +11390,12 @@ calendarPanel.addEventListener('click',event=>{
   if(manageTaskTypes){openPanel('task-types',manageTaskTypes);return;}
   const reminderButton=event.target.closest('[data-open-task-reminders]');
   if(reminderButton){openPanel('task-reminders',reminderButton);return;}
-  const subscription=event.target.closest('[data-subscriptions],[data-open-subscription]');
-  if(subscription){openSubscriptions(subscription,subscription.dataset.openSubscription??null);return;}
+  const renewal=event.target.closest('[data-open-subscription]');
+  if(renewal){reviewSubscription(renewal,renewal.dataset.openSubscription);return;}
+  const subscription=event.target.closest('[data-subscriptions]');
+  if(subscription){openSubscriptions(subscription);return;}
+  const reply=event.target.closest('[data-record-waiting-reply]');
+  if(reply){openWaitingReply(reply.dataset.recordWaitingReply,reply);return;}
   if(event.target.closest('#calendar-toggle-sidebar')){
     calendarPanel.classList.toggle(compactCalendarRail.matches?'calendar-rail-open':'calendar-rail-collapsed');
     syncCalendarRail();return;
@@ -11898,13 +12006,15 @@ root.addEventListener('click',e=>{
   const btn=e.target.closest('button');if(!btn)return;
   if(activePanel==='subscriptions'){
     if(btn.hasAttribute('data-edit-subscription')){
+      subscriptionReviewId=null;
       subscriptionEditorId=btn.dataset.editSubscription;
       refreshPanel();
       $('#subscription-form [name="name"]')?.focus();
       return;
     }
     if(btn.hasAttribute('data-subscription-back')){
-      const previous=subscriptionEditorId;
+      const previous=subscriptionEditorId||subscriptionReviewId;
+      subscriptionReviewId=null;
       subscriptionEditorId=null;
       refreshSubscriptions(`[data-edit-subscription="${CSS.escape(previous||'')}"]`);
       return;
@@ -12279,6 +12389,11 @@ root.addEventListener('pointerup',event=>endFocusQueueDrag(event,true));
 root.addEventListener('pointercancel',event=>endFocusQueueDrag(event,false));
 root.addEventListener('lostpointercapture',event=>endFocusQueueDrag(event,false));
 root.addEventListener('change',event=>{
+  if(event.target.form?.id==='waiting-reply-form'&&event.target.name==='clear'){
+    const field=event.target.form.elements.followUp;
+    field.disabled=field.closest('[data-reply-follow-up]').hidden=event.target.checked;
+    return;
+  }
   if(event.target.form?.id==='event-attendance-form'&&event.target.name==='status'){
     const fields=event.target.form.querySelector('.attendance-time-fields'),missed=event.target.value==='missed';
     fields.hidden=missed;
@@ -12438,6 +12553,7 @@ root.addEventListener('invalid',event=>{
 },true);
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='waiting-reply-form')return saveWaitingReply(e.target);
   if(e.target.id==='focus-correction-form')return applyFocusCorrectionForm(e.target,e.submitter);
   if(e.target.id==='reminder-slot-form')return saveReminderSlot(e.target,e.submitter);
   if(e.target.id==='task-types-form')return saveTaskTypeCatalog(e.target);

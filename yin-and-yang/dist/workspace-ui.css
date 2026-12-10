@@ -426,6 +426,21 @@
 #focus-completion-task { margin: 3px 0 0; color: var(--surface-muted); overflow-wrap: anywhere; }
 .garden-reminder-heading { display: flex; align-items: center; gap: 7px; color: var(--surface-accent); }
 .garden-reminder-heading svg { width: 15px; height: 15px; }
+.reminder-kind-badge {
+  display: inline-flex;
+  padding: 2px 6px;
+  border: 1px solid var(--reminder-accent,var(--surface-accent));
+  border-radius: 5px;
+  background: color-mix(in srgb,var(--reminder-accent,var(--surface-accent)) 12%,var(--surface-field));
+  color: var(--surface-ink);
+  font-size: 10px;
+  font-weight: 700;
+}
+[data-reminder-kind="deadline"] { --reminder-accent: #bc7750; }
+[data-reminder-kind="follow-up"] { --reminder-accent: #628eb7; }
+[data-reminder-kind="renewal"] { --reminder-accent: #a487ba; }
+#garden-task-reminder[data-reminder-kind] { border-inline-start: 4px solid var(--reminder-accent,var(--surface-accent)); }
+#garden-task-reminder-detail { margin: 0; color: var(--surface-muted); overflow-wrap: anywhere; font-size: 12px; }
 #garden-task-reminder-count { margin-inline-start: auto; font-size: 11px; color: var(--surface-muted); }
 #garden-task-reminder-title {
   margin: 0;
@@ -450,7 +465,7 @@
 .focus-completion-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
 .focus-completion-actions button { min-height: 32px; border-radius: var(--ui-control-radius); padding: 4px 9px; }
 .focus-completion-actions button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
-#focus-completion-open, #dismiss-garden-task-reminder, #open-timer-finish-session { border: 1px solid var(--surface-line); }
+#focus-completion-open, #dismiss-garden-task-reminder, #next-garden-reminder, #open-timer-finish-session { border: 1px solid var(--surface-line); }
 #focus-completion-done, #open-garden-task-reminder, #dismiss-timer-finish-notice { background: var(--ui-accent); color: var(--surface-field); font-weight: 650; }
 .calendar-linked-indicator { margin-inline-end: .3em; font-style: normal; font-weight: 700; }
 .calendar-task-links { margin: 8px 0; padding: 6px 8px; list-style: none; border-inline-start: 2px solid var(--surface-accent); color: var(--surface-muted); font-size: 11px; overflow-wrap: anywhere; }

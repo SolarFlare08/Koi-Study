@@ -777,6 +777,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       return `<section><header><button type="button" data-report-task="${escape(task.id)}">${escape(task.text)}</button>
         <button type="button" class="planner-primary" data-waiting-ready="${escape(task.id)}">Mark ready</button></header>
         <p>Waiting for ${escape(subject)}</p>${followUp?`<p>${due?'Follow-up due':'Follow up'} · ${plainDate(followUp)}</p>`:''}
+        <button type="button" class="text-button" data-record-waiting-reply="${escape(task.id)}" aria-haspopup="dialog">Record reply</button>
         ${decisionOn?`<div class="waiting-decision"><strong>${waitingDecisionDue(task.waitingFor,today)?'Decision due':'Decide on'} · ${plainDate(decisionOn)}</strong>
         <p>${escape(fallback)}</p>${waitingDecisionDue(task.waitingFor,today)?`<button type="button" class="planner-primary" data-use-fallback="${escape(task.id)}">Use fallback</button>`:''}</div>`:''}</section>`;
     }).join('')||'<p>Nothing is waiting. Add a Waiting for detail in any task editor.</p>'}</div>`;

@@ -6,11 +6,12 @@ export const helpTopics = [
       'Select a scheduled block to open it in Calendar. Close its details to return to Plan. Open any ready task to review or edit it. Use `Start timer` or `Continue timer` to work with the current Garden timer.',
       'The Tomorrow card shows your pinned first task, saved handoff, booked time, and the next timed commitment. Choose `Open task`, `Book focus block`, or `Review booking` from the card. If there’s no pin, choose `Plan tomorrow` to pick one.',
       'Use `Quick add` from Plan or Day review to save a task with an optional date, estimate, or reminder. Saving keeps the same Today view, date, and scroll position. Find `Replan today` and `Note inbox` below Plan.',
+      'In Needs attention, look for Deadline, Follow-up, Subscription renewal, or Task reminder. Open the task, record a reply, or review the renewal directly from its row.',
       'Switch to `Review` and use the date picker or arrows to browse earlier dates. Compare the focus that is currently booked on that date with actual recorded focus. Overlapping focus bookings count once.',
       'Select a row under Recorded work to open that block in Calendar. Choose `Actual time` for the whole timeline. Close either to return to the same date and scroll position in Day review.',
       'Read `Plan changes` below Recorded work and Completed. It shows additions, moves, duration changes, and cancellations in edit order, with before and after times. A move between dates appears in both reviews. History starts with edits made in 7.0.5 and keeps the latest 500 plan edits in Calendar backups.',
       'Choose `Write journal recap` to open an editable draft with the date’s totals, completions, and saved session handoffs. Closing or saving the recap takes you back to where you left off in Day review. Open it again from Today to resume the draft.'],
-    action:'today-dashboard',actionLabel:'Open Today',related:['garden-home','focus-replay','day-recap','journal'],
+    action:'today-dashboard',actionLabel:'Open Today',related:['garden-home','focus-replay','day-recap','journal','reminder-actions'],
     keywords:'dashboard daily plan review work log booked actual reflection write journal recap tomorrow pinned first task handoff book focus block review booking original plan plan changes moved shortened resized canceled'},
   {id:'timer-recovery',group:'Focus & rest',title:'Resume the timer after sleep',
     summary:'See what happens to a running or paused timer when the device wakes.',
@@ -551,7 +552,7 @@ export const helpTopics = [
     summary:'Keep tasks on hold while you wait for a person, reply, or material.',
     steps:['Open a task and fill in `Waiting for`. Add an optional `Follow up on` date and save.',
       'Open Planner → `Waiting for` to see due follow-ups. The open app also shows a prompt when a follow-up date arrives.',
-      'Choose `Mark ready` when you can act. A follow-up date alone does not return a waiting task to Garden. Its calendar booking and deadline remain in Planner.'],
+      'Choose `Record reply` to save the response as a task comment. Clear the waiting hold if you can act, or keep waiting and optionally set another follow-up date. You can also use `Mark ready` without recording a reply.'],
     action:'waiting',actionLabel:'Open Waiting for',related:['tasks','focus-queue','project-health']
   },
   {
@@ -569,7 +570,7 @@ export const helpTopics = [
     steps:['Open Calendar → `Subscriptions` → `Track subscription`. Enter the first or next renewal date and choose One time, Weekly, Monthly, or Yearly.',
       'Set days of notice and a local alert time. You get one advance reminder and one on renewal day. Use 0 for a day-of reminder only. Choose `Enable browser notifications` for system alerts. The app needs to be open for reminders to fire.',
       'Add the provider’s HTTPS cancellation link. Open it from the tracker and cancel with the provider. Then choose `Mark canceled` to stop future Calendar markers and alerts. Use Undo if you marked it by mistake.',
-      'Select a renewal marker in Planned Calendar to edit the subscription. Renewal markers leave the day available for planning. Subscriptions are included when you back up or restore Calendar.'],
+      'Select a renewal marker in Planned Calendar or choose `Review renewal` from a reminder to see the next renewal, notes, and cancellation link. Choose `Edit subscription` to change its settings. Subscriptions are included in Calendar backups.'],
     action:'calendar',actionLabel:'Open Calendar',related:['calendar','backup'],
     keywords:'subscriptions renewal renew free trial cancel cancellation alerts billing reminder recurring'
   },
@@ -769,6 +770,14 @@ export const helpTopics = [
       'Choose Enable browser notifications for a system alert if your browser supports it. Missed reminders catch up when you reopen the app.'],
     action:'planner',actionLabel:'Open Planner',related:['tasks']
   },
+  {id:'reminder-actions',group:'Focus & rest',title:'Act on deadline, follow-up, and renewal reminders',
+    summary:'Each reminder says what it needs and gives you a direct action.',
+    steps:['Look in Today → Plan → Needs attention, or in the Garden reminder popup. Use `Next reminder` in Garden to see another due item.',
+      'Deadline → `Open task` shows the task and its dates. Follow-up → `Record reply` saves a task comment and lets you clear the waiting hold or set another follow-up.',
+      'Subscription renewal → `Review renewal` shows the upcoming date and saved cancellation link. It opens a review before you decide what to do.',
+      'Ordinary task reminders still offer snooze, remind me tomorrow, and find a slot in Garden. Dismissing a popup leaves its source item in place.'],
+    action:'today-dashboard',actionLabel:'Open Today',related:['task-reminders','waiting-for','subscription-renewals'],
+    keywords:'deadline follow up record reply renewal review renewal open task next reminder needs attention'},
   {
     id:'focus-replay', group:'Calendar & planning', title:'See actual time and replay sessions',
     summary:'See where you spent time on focus and breaks in a separate calendar view.',

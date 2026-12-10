@@ -64,7 +64,7 @@ export function subscriptionRows(items,date=new Date()){
     (a.days??Infinity)-(b.days??Infinity)||a.item.name.localeCompare(b.item.name));
 }
 
-export function subscriptionAlert(item,now){
+export function subscriptionReminder(item,now){
   if(item.canceledOn)return null;
   const today=dayKey(now);
   const day=nextSubscriptionRenewal(item,today);
@@ -74,5 +74,10 @@ export function subscriptionAlert(item,now){
   const threshold=new Date(dayKey(shiftDay(dateAt(day),days===0?0:-item.alertDays))+'T'+item.alertTime);
   if(now<threshold)return null;
   const key=day+':'+(days===0?'renewal':'advance');
-  return item.lastAlert===key?null:{day,days,key};
+  return {day,days,key};
+}
+
+export function subscriptionAlert(item,now){
+  const reminder=subscriptionReminder(item,now);
+  return reminder&&item.lastAlert!==reminder.key?reminder:null;
 }

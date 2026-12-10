@@ -10,6 +10,19 @@ export function markWaitingTaskReady(task,commit){
   return null;
 }
 
+export function recordWaitingReply(task,reply,{clear,followUp,today,at,id},commit){
+  const waiting=task.waitingFor,text=reply.trim();
+  if(!waiting||!text||text.length>1000||!clear&&followUp&&(!waitingDate(followUp)||followUp<=today))return null;
+  const previous={waitingFor:waiting,comments:task.comments};
+  const capture=captureTaskChange(task,['waitingFor','comments']);
+  task.comments=[...(task.comments||[]),{id,text:`Reply from ${waiting.subject}: ${text}`,at}];
+  if(clear)delete task.waitingFor;
+  else task.waitingFor={...waiting,followUp,notified:false};
+  if(commit())return capture();
+  Object.assign(task,previous);
+  return null;
+}
+
 const time=value=>typeof value==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)?value:'';
 
 export function blockFlexibility(value){

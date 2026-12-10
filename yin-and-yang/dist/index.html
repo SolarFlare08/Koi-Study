@@ -474,16 +474,18 @@
       <section id="garden-task-reminder" aria-labelledby="garden-task-reminder-heading" hidden>
         <div class="garden-reminder-heading">
           <span data-icon="calendar" aria-hidden="true"></span>
-          <strong id="garden-task-reminder-heading">Task reminder</strong>
+          <strong id="garden-task-reminder-heading" class="reminder-kind-badge">Task reminder</strong>
           <span id="garden-task-reminder-count"></span>
         </div>
         <p id="garden-task-reminder-title" role="status"></p>
+        <p id="garden-task-reminder-detail"></p>
         <div class="garden-reminder-quick-actions">
           <button id="snooze-garden-task-reminder" type="button">Snooze 15 min</button>
           <button id="tomorrow-garden-task-reminder" type="button">Remind me tomorrow</button>
           <button id="find-garden-reminder-slot" type="button" aria-haspopup="dialog">Find a slot</button>
         </div>
         <div class="focus-completion-actions">
+          <button id="next-garden-reminder" type="button" hidden>Next reminder</button>
           <button id="dismiss-garden-task-reminder" type="button">Dismiss</button>
           <button id="open-garden-task-reminder" type="button" aria-haspopup="dialog">Open task</button>
         </div>
