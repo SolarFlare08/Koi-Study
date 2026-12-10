@@ -1,5 +1,6 @@
 import {dayKey} from './state.js';
 import {shiftDay} from './calendar.js';
+import {correctedFocusBy} from './focus-replay.js';
 
 export const activityLabels={task:'Completed tasks',focus:'Completed focus sessions',skipped:'Skipped focus sessions'};
 
@@ -35,8 +36,12 @@ export function reportEvents(state,{period='all',project='all',type='all'}={},no
     }
   }
   for (const session of state.history.filter(item=>item.mode==='focus')) {
+    const projectKey=project==='unassigned'?null:project==='inbox'?'':project;
+    const filteredCorrection=project!=='all'&&session.focusCorrections?.length;
+    const ms=filteredCorrection?correctedFocusBy(session,'projectId').get(projectKey):session.focusMs;
+    if(filteredCorrection&&!ms)continue;
     events.push({id:session.id,type:session.outcome==='completed'?'focus':'skipped',day:session.day||dayKey(new Date(session.finishedAt)),
-      at:session.finishedAt,taskId:session.taskId,text:session.taskTitle||session.intention||'Focus session',projectId:session.projectId??null,ms:session.focusMs});
+      at:session.finishedAt,taskId:session.taskId,text:session.taskTitle||session.intention||'Focus session',projectId:filteredCorrection?projectKey:session.projectId??null,ms});
   }
   const {first,last}=reportDateRange(period,now);
   return events.filter(event=>(period==='all'||event.day>=first&&event.day<=last)&&
@@ -66,9 +71,12 @@ export function reportMetrics(events) {
 function* completedTaskWork(state){
   const sessions=new Map(),completions=new Map();
   for(const session of state.history){
-    if(session.mode!=='focus'||session.outcome!=='completed'||!session.taskId||session.focusMs<=0)continue;
-    if(!sessions.has(session.taskId))sessions.set(session.taskId,[]);
-    sessions.get(session.taskId).push(session);
+    if(session.mode!=='focus'||session.outcome!=='completed'||session.focusMs<=0)continue;
+    for(const [taskId,focusMs] of correctedFocusBy(session,'taskId')){
+      if(!taskId||!focusMs)continue;
+      if(!sessions.has(taskId))sessions.set(taskId,[]);
+      sessions.get(taskId).push({finishedAt:session.finishedAt,focusMs});
+    }
   }
   for(const event of state.taskActivity){
     if(!completions.has(event.taskId))completions.set(event.taskId,[]);

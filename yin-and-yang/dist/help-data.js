@@ -764,8 +764,11 @@ export const helpTopics = [
     steps:['Open Calendar and choose `Actual time`. Use Day, 3 days, or Week. Each day’s header adds up recorded focus, breaks, and manually logged time. Choose All projects to include breaks and logged activities.',
       'Drag an empty time range to log a class, commute, or other activity. You can also click an empty slot or use Log activity to enter its times directly. Open a purple activity to edit or delete it. It appears in Actual time and Overlay.',
       'Select a timer block to see its start, pauses, resumptions, and end. Focus blocks also show task switches. Blank periods are untracked. Calendar bookings and imported events don’t create actual time records.',
+      'Open a finished focus block in `Actual time` and expand `Correct recorded focus`. Choose the recorded segment, then choose `Remove time` or `Assign to another task`. Enter a range inside the segment.',
+      'Choose `Preview in Actual time` to compare the before and after ranges and see the proposed blocks on the timeline. Choose `Save correction` to apply it. Use Undo from the confirmation or Recent undo. Your planned blocks and original replay events stay intact.',
       'Choose `Planned` to return to scheduling. Older focus sessions with only a duration and finish time are marked Estimated. Breaks saved before break timing was recorded have no slot on the timeline.'],
-    action:'focus-replay', actionLabel:'Open Actual calendar', related:['calendar','block-focus','resume','reporting']
+    action:'focus-replay', actionLabel:'Open Actual calendar', related:['calendar','block-focus','resume','reporting'],
+    keywords:'trim timer correct recorded focus reassign segment remove time assign another task preview in actual time undo'
   },
   {
     id:'weekly-task-type-time',group:'Calendar & planning',title:'Compare weekly time by task type',

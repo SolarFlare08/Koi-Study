@@ -9,7 +9,7 @@ import {actualScheduleSessions,actualScheduleTotals,addReplayEvent,finishPairedF
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
 import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
-import {currentFocusPause,editFocusPause,setPairedFocusTask} from './focus-replay.js';
+import {currentFocusPause,editFocusPause,loadReplay,previewFocusCorrection,setPairedFocusTask} from './focus-replay.js';
 import {handoffLink,sessionHandoff,nextFocusSubtask,saveSessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
 import {countdownFinishTime,focusCompletionTaskId,pendingTaskCompletion} from './state.js';
@@ -7057,6 +7057,8 @@ function closePanel(restore=true,taskEditsResolved=false){
     returnToCaptureInbox=false;openCaptureInbox(false);return;
   }
   const closed=activePanel,wasEvening=closed==='evening-lights';
+  const discardFocusPreview=closed==='focus-replay'&&focusCorrectionPreview;
+  if(discardFocusPreview)focusCorrectionPreview=null;
   const resumeToday=restore&&takeTodayBlockReturn();
   if(!restore&&closed&&todayCalendarReturn?.panel===closed)todayCalendarReturn.panel=null;
   const returnToSearch=closed==='task-editor'&&taskDraft?.returnToSearch;
@@ -7074,6 +7076,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   if(selectedLandmark!==null)$(`[data-garden-landmark="${selectedLandmark}"]`)?.classList.remove('landmark-selected');
   selectedLandmark=null;
   activePanel=null;
+  if(discardFocusPreview)redrawActualCorrection();
   renderGardenTaskReminder();
   if(wasEvening)render();
   restoreScroll?.();
@@ -7082,7 +7085,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   else if(restore&&lastAnchor&&!returnToRecap(place)){
     if(returnSlot&&canUseCalendarCursor()){
       returnToCalendarSlot(returnSlot);
-    }else if(workspace==='calendar'&&['task-editor','block-editor','following-task','calendar-block'].includes(closed)){
+    }else if(workspace==='calendar'&&['task-editor','block-editor','following-task','calendar-block','focus-replay'].includes(closed)){
       restoreCalendarEditorFocus(lastAnchor);
     }else{
       const anchor=lastAnchor.isConnected?lastAnchor:lastAnchor.classList.contains('recap-entry')&&recapOrigin?.isConnected?recapOrigin:
@@ -7094,7 +7097,7 @@ function closePanel(restore=true,taskEditsResolved=false){
 }
 function refreshPanel(){
   if(activePanel==='garden-studio'||activePanel==='capture'||taskEditorConflict.open||hasUnsavedTaskEdits()||hasUnsavedEventEdits())return;
-  if(!activePanel||activePanel==='music')return;
+  if(!activePanel||activePanel==='music'||activePanel==='focus-replay'&&$('#focus-correction')?.open)return;
   const p=visiblePanel();
   if(!p)return;
   if(activePanel==='resume'){updateHandoffEditor();return;}
@@ -7483,9 +7486,139 @@ function renderDailyRituals(date,kinds,showDetails=true){
 }
 const replayLabels={start:'Started',pause:'Paused',park:'Parked for another course',resume:'Resumed',switch:'Switched to',pair:'Added second task',unpair:'Removed second task','pair-finish':'Continued solo',overtime:'Overtime began',finish:'Timer finished',early:'Finished early',skip:'Skipped'};
 const replayClock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
+let focusCorrectionPreview=null;
+const selectedFocusRecording=()=>actualScheduleSessions(state.history,state.timer,Date.now()).find(item=>item.id===lastAnchor?.dataset.replaySession);
+const spanTitle=span=>[span.title||'Unassigned focus',span.pairedTask?.title].filter(Boolean).join(' + ');
+const replayDateTime=at=>`${shortScheduleDate(dayKey(new Date(at)))} · ${replayClock(at)}`;
+const spanTime=({at,end})=>`${replayDateTime(at)}–${dayKey(new Date(at))===dayKey(new Date(end))?replayClock(end):replayDateTime(end)}`;
+const localFocusTime=at=>new Date(at-new Date(at).getTimezoneOffset()*60000).toISOString().slice(0,23);
+const correctionState=session=>({focusMs:session.focusMs,recordedFocusMs:session.recordedFocusMs,focusCorrections:session.focusCorrections});
+const recordingFingerprint=session=>session&&JSON.stringify([session.finishedAt,loadReplay(session.replay),session.calendarBlock,correctionState(session)]);
+const correctionDuration=ms=>ms?durationWords(ms):'0 min';
+
+function focusCorrectionMarkup(session){
+  if(session.mode!=='focus'||session.live||workspace!=='calendar'||scheduleLayer!=='actual')return '';
+  const usable=session.segments.map((span,index)=>({span,index})).filter(({span})=>span.end>span.at);
+  const selected=usable.find(({index})=>String(index)===lastAnchor?.dataset.replaySegment)||usable[0];
+  if(!selected)return '';
+  const tasks=gardenTasks().sort((a,b)=>a.text.localeCompare(b.text));
+  return `<details id="focus-correction"><summary>Correct recorded focus</summary>
+    <form id="focus-correction-form">
+      <label>Recorded segment<select name="segment">${usable.map(({span,index})=>
+        `<option value="${index}" ${index===selected.index?'selected':''}>${escape(spanTitle(span)+' · '+spanTime(span))}</option>`).join('')}</select></label>
+      <label>Correction<select name="kind"><option value="trim">Remove time</option><option value="assign" ${tasks.length?'':'disabled'}>Assign to another task</option></select></label>
+      <div class="task-editor-grid">
+        <label>From <input type="datetime-local" name="from" step=".001" value="${localFocusTime(selected.span.at)}" required></label>
+        <label>To <input type="datetime-local" name="to" step=".001" value="${localFocusTime(selected.span.end)}" required></label>
+      </div>
+      <label data-focus-destination hidden>Assign to <select name="taskId" disabled required><option value="">Choose a task</option>${tasks.map(task=>{
+        const project=state.projects.find(project=>project.id===task.projectId)?.name;
+        return `<option value="${escape(task.id)}">${escape(project?`${task.text} · ${project}`:task.text)}</option>`;
+      }).join('')}</select></label>
+      <p class="panel-subtle">Choose the range to remove or reassign. Your planned blocks stay in place.</p>
+      <p class="event-error" role="alert" hidden></p>
+      <div data-focus-correction-preview aria-live="polite"></div>
+      <div class="panel-actions"><button type="submit" class="text-button" value="preview">Preview in Actual time</button>
+        <button type="submit" class="panel-primary" value="save" disabled>Save correction</button></div>
+    </form>
+  </details>`;
+}
+
+function redrawActualCorrection(){
+  if(workspace!=='calendar'||scheduleLayer!=='actual'||!planner.calendarVisible())return;
+  const minute=canvasScale?.minute(calendarScroll.scrollTop);
+  renderPlannerDays();updatePlannerViewport();
+  if(minute!==undefined&&canvasScale)calendarScroll.scrollTop=canvasScale.offset(minute);
+}
+
+function invalidateFocusCorrection(form,input){
+  if(input?.name==='segment'){
+    const span=selectedFocusRecording()?.segments[Number(input.value)];
+    if(span){
+      form.elements.from.value=localFocusTime(span.at);
+      form.elements.to.value=localFocusTime(span.end);
+    }
+  }
+  const assign=form.elements.kind.value==='assign';
+  form.querySelector('[data-focus-destination]').hidden=!assign;
+  form.elements.taskId.disabled=!assign;
+  form.querySelector('[role="alert"]').hidden=true;
+  form.querySelector('[data-focus-correction-preview]').replaceChildren();
+  form.querySelector('[value="save"]').disabled=true;
+  if(focusCorrectionPreview){
+    focusCorrectionPreview=null;
+    redrawActualCorrection();
+  }
+}
+
+function applyFocusCorrectionForm(form,submitter){
+  const save=submitter?.value==='save',reviewed=focusCorrectionPreview;
+  const session=selectedFocusRecording();
+  const raw=session&&state.history.find(item=>item.id===session.id);
+  const fields=Object.fromEntries(new FormData(form)),signature=JSON.stringify(fields);
+  const fail=message=>{
+    invalidateFocusCorrection(form);
+    const error=form.querySelector('[role="alert"]');
+    error.textContent=message;error.hidden=false;
+  };
+  if(!raw||session.live)return fail('This session is no longer available to edit.');
+  if(save&&(!reviewed||reviewed.signature!==signature||reviewed.baseline!==recordingFingerprint(raw)||
+    reviewed.baseline!==recordingFingerprint(loadState(storage).history.find(item=>item.id===session.id)))){
+    return fail('The recording or range changed. Preview the correction again.');
+  }
+  const task=fields.kind==='assign'?gardenTasks().find(item=>item.id===fields.taskId):null;
+  if(fields.kind==='assign'&&!task)return fail('Choose an available task.');
+  const index=Number(fields.segment);
+  const edit=previewFocusCorrection(session,index,{from:+new Date(fields.from),to:+new Date(fields.to),
+    task:task?{id:task.id,title:task.text,projectId:task.projectId}:null});
+  if(!edit)return fail('Choose a range inside the selected segment. To assign time, choose a different task.');
+  const next={...raw,focusMs:edit.focusMs,recordedFocusMs:raw.recordedFocusMs??raw.focusMs,
+    focusCorrections:[...(raw.focusCorrections||[]),edit.correction]};
+  if(!save){
+    const spanLine=span=>`<li>${escape(spanTitle(span))} · ${escape(spanTime(span))}</li>`;
+    focusCorrectionPreview={session:next,signature,baseline:recordingFingerprint(raw)};
+    form.querySelector('[role="alert"]').hidden=true;
+    form.querySelector('[data-focus-correction-preview]').innerHTML=`<div class="focus-correction-preview">
+      <h3>Actual time preview</h3><p>Session focus · ${correctionDuration(raw.focusMs)} → ${correctionDuration(edit.focusMs)}</p>
+      <div class="task-editor-grid"><div><strong>Before</strong><ul>${spanLine(session.segments[index])}</ul></div>
+      <div><strong>After</strong>${edit.parts.length?`<ul>${edit.parts.map(spanLine).join('')}</ul>`:'<p>Segment removed</p>'}</div></div>
+      <button type="button" class="text-button" data-discard-focus-preview>Discard preview</button></div>`;
+    form.querySelector('[value="save"]').disabled=false;
+    redrawActualCorrection();
+    return;
+  }
+  if(JSON.stringify(edit.correction)!==JSON.stringify(reviewed.session.focusCorrections.at(-1))){
+    return fail('The destination task changed. Preview the correction again.');
+  }
+  const previous=state.history,finalFingerprint=recordingFingerprint(next);
+  state.history=previous.map(item=>item.id===raw.id?next:item);
+  if(!persist()){state.history=previous;return fail('Could not save the correction.');}
+  const resume=takeTodayBlockReturn();
+  const anchor=lastAnchor;
+  focusCorrectionPreview=null;
+  closePanel(false);refreshTasks();
+  restoreCalendarEditorFocus(anchor);
+  const title=raw.taskTitle||spanTitle(session.segments[index]);
+  confirmChange('Recorded focus corrected.',withUndoDetails(latest=>{
+    const current=latest.history.find(item=>item.id===raw.id);
+    if(recordingFingerprint(current)!==finalFingerprint)return false;
+    latest.history=latest.history.map(item=>{
+      if(item!==current)return item;
+      const restored={...item,focusMs:raw.focusMs};
+      for(const key of ['recordedFocusMs','focusCorrections']){
+        if(Object.hasOwn(raw,key))restored[key]=raw[key];
+        else delete restored[key];
+      }
+      return restored;
+    });
+    return true;
+  },[{title,before:`${correctionDuration(raw.focusMs)} · ${spanTitle(session.segments[index])}`,
+    after:`${correctionDuration(next.focusMs)} · ${task?`Range assigned to ${task.text}`:'Range removed'}`}]),`Corrected focus for ${title}`);
+  resume?.();
+}
+
 function focusReplayMarkup(){
-  const id=lastAnchor?.dataset.replaySession;
-  const session=actualScheduleSessions(state.history,state.timer,Date.now()).find(item=>item.id===id);
+  const session=selectedFocusRecording();
   if(!session)return header('CALENDAR','Session unavailable');
   const rest=session.mode==='break';
   const durationMs=rest?session.breakMs:session.focusMs;
@@ -7495,9 +7628,11 @@ function focusReplayMarkup(){
   if(rest&&!durationMs&&!session.events.length)return `${header('SESSION HISTORY','Break session')}<p>Break ended at ${escape(replayClock(session.finishedAt))}.</p>`;
   return `${header('ACTUAL TIME',rest?'Break session':escape(session.events[0]?.title||session.taskTitle||'Focus session'))}
     <p class="replay-summary"><strong>${formatDuration(durationMs)} ${activity}</strong><span>${status}</span></p>
+    ${session.focusCorrections?.length?'<p class="panel-subtle">Actual time includes saved corrections. The replay below shows the original timer events.</p>':''}
+    ${focusCorrectionMarkup(session)}
     ${session.setup===true?'<p>Setup session</p>':''}
     ${session.overtimeMs?`<p>Overtime · ${formatDuration(session.overtimeMs)}</p>`:''}
-    ${session.estimated?`<p>Estimated ${replayClock(session.finishedAt-durationMs)}–${replayClock(session.finishedAt)}. This session only saved its duration and finish time.</p>`:
+    ${session.estimated?`<p>Estimated original range ${replayClock(session.finishedAt-(session.recordedFocusMs??durationMs))}–${replayClock(session.finishedAt)}. This session only saved its duration and finish time.</p>`:
       `<ol class="replay-events">${session.events.map(item=>`<li><time datetime="${new Date(item.at).toISOString()}">${escape(replayClock(item.at))}</time>
         <span>${replayLabels[item.action]}${item.action==='pair-finish'?` · ${escape(item.title)} (finished ${escape(item.finishedTask||'one task')})`:item.action==='pair'&&item.pairedTask?` · ${escape(item.pairedTask.title)}`:!rest&&(item.action==='switch'||item.action==='start'&&item.title)?` · ${escape(item.title||'Unassigned focus')}`:''}${item.note?`<small class="replay-pause-note">${escape(item.note)}</small>`:''}</span></li>`).join('')}</ol>`}
     ${session.taskHandoffs?.length?`<section class="replay-handoffs"><h3>Task handoffs</h3>${sessionTaskHandoffs(session).map(({title,handoff})=>
@@ -7526,10 +7661,11 @@ function actualBlockMarkup(block){
   }
   const {session,segment,start,end,lane,lanes}=block;
   const rest=session.mode==='break';
-  const title=rest?'Break':[segment.title||'Unassigned focus',segment.pairedTask?.title].filter(Boolean).join(' + ');
-  const note=segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
+  const title=rest?'Break':spanTitle(segment);
+  const note=session.previewCorrection?'Preview':segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
   const label=`${title}, ${replayClock(segment.at)} to ${replayClock(segment.end)}, ${note}`;
   return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"
+    ${session.previewCorrection?'data-replay-preview':''}
     data-replay-segment="${block.index}" data-replay-kind="${rest?'rest':'focus'}" data-replay-status="${note.toLowerCase()}"${timelineBlockAttributes(end-start,title,`${replayClock(segment.at)}–${replayClock(segment.end)} · ${note}`)} aria-haspopup="dialog" title="${escape(label)}" aria-label="${escape(label)}"
     style="--start:${start};--length:${end-start};--lane:${lane};--lanes:${lanes}"><strong>${escape(title)}</strong>
     <span class="calendar-block-time">${timeLabel(start)} – ${timeLabel(end)} · ${note}</span></button>`;
@@ -7763,7 +7899,10 @@ function renderPlannerDays(now=new Date()){
     start:event.day?+new Date(event.day+'T00:00:00'):event.start,
     end:event.day?+new Date(event.endDay+'T00:00:00'):event.end,
     recurring:event.manual&&repeats(event)}));
-  const sessions=actual||overlay?actualScheduleSessions(state.history,state.timer,+now):null;
+  const preview=actual&&activePanel==='focus-replay'?focusCorrectionPreview:null;
+  const history=preview?state.history.map(item=>item.id===preview.session.id&&recordingFingerprint(item)===preview.baseline?
+    {...preview.session,previewCorrection:true}:item):state.history;
+  const sessions=actual||overlay?actualScheduleSessions(history,state.timer,+now):null;
   const attendance=sessions&&$('#calendar-project').value==='all'?visibleAttendance():[];
   const timingRecords=overlay?overlayFocusRecords(+now,sessions):null;
   replayRenderKey=sessions?actualReplayKey(now):'';
@@ -10831,17 +10970,18 @@ function focusCalendarEditOrigin(anchor){
   };
   let target=anchor?.isConnected?anchor:null;
   if(!target&&anchor){
-    const key=anchor.dataset.calendarEvent?'calendarEvent':anchor.dataset.task?'task':null;
-    const idAttribute=key==='calendarEvent'?'data-calendar-event':'data-task';
+    const key=anchor.dataset.replaySession?'replaySession':anchor.dataset.calendarEvent?'calendarEvent':anchor.dataset.task?'task':null;
+    const idAttribute=key==='replaySession'?'data-replay-session':key==='calendarEvent'?'data-calendar-event':'data-task';
     const scope=anchor.closest('.calendar-day,.calendar-date,.planner-month-cell');
     const day=scope?.dataset.date||scope?.dataset.boardDay||anchor.dataset.occurrence;
     if(key){
       const options=[...scroller.querySelectorAll(`button[${idAttribute}="${CSS.escape(anchor.dataset[key])}"]`)].filter(onScreen);
-      target=options.find(button=>{
+      const sameDay=options.filter(button=>{
         const column=button.closest('.calendar-day,.calendar-date,.planner-month-cell');
         return (!day||day===(column?.dataset.date||column?.dataset.boardDay||button.dataset.occurrence))&&
           ['eventDay','occurrence','block'].every(name=>(anchor.dataset[name]||'')===(button.dataset[name]||''));
       });
+      target=key==='replaySession'?sameDay.find(button=>button.dataset.replaySegment===anchor.dataset.replaySegment)||sameDay[0]:sameDay[0];
       if(!target&&key==='task'){
         const task=state.tasks.find(task=>task.id===anchor.dataset.task);
         if(anchor.dataset.block||task?.repeat==='none'){
@@ -11512,6 +11652,12 @@ root.addEventListener('click',e=>{
     if(btn.dataset.markSubscriptionCanceled){markSubscriptionCanceled(btn.dataset.markSubscriptionCanceled);return;}
     if(btn.id==='subscription-notifications'){toggleNotifications();return;}
   }
+  if(btn.hasAttribute('data-discard-focus-preview')){
+    const form=btn.form;
+    invalidateFocusCorrection(form);
+    form.querySelector('[value="preview"]').focus({preventScroll:true});
+    return;
+  }
   if(btn.hasAttribute('data-finish-task')){finishTaskFromDetails(btn);return;}
   if(btn.dataset.skipTask){
     const task=state.tasks.find(item=>item.id===btn.dataset.skipTask);
@@ -11773,6 +11919,7 @@ root.addEventListener('keydown',event=>{
   visiblePanel()?.querySelector('[data-home-tool]:not([hidden])')?.click();
 });
 root.addEventListener('input',e=>{
+  if(e.target.form?.id==='focus-correction-form'){invalidateFocusCorrection(e.target.form,e.target);return;}
   if(e.target.form?.id==='reminder-slot-form'){
     e.target.form.querySelector('[role="alert"]').hidden=true;
     $('#reminder-slot-results').innerHTML=reminderSlotChoices(reminderSlotTask(),e.target.valueAsNumber);
@@ -12031,6 +12178,7 @@ root.addEventListener('invalid',event=>{
 },true);
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='focus-correction-form')return applyFocusCorrectionForm(e.target,e.submitter);
   if(e.target.id==='reminder-slot-form')return saveReminderSlot(e.target,e.submitter);
   if(e.target.id==='task-types-form')return saveTaskTypeCatalog(e.target);
   if(e.target.id==='event-attendance-form')return saveEventAttendance(e.target);

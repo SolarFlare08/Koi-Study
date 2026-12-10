@@ -3,7 +3,7 @@ import {dayKey,taskOccursOn,taskStatus,taskTypeOptions} from './state.js';
 import {countReadingChapters} from './reading-shelf.js';
 import {reportEvents} from './planner-report.js';
 import {sessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
-import {replayBlocks,replaySessions} from './focus-replay.js';
+import {correctedFocusBy,replayBlocks,replaySessions} from './focus-replay.js';
 import {unavailableRanges} from './availability.js';
 import {milestoneProgress} from './project-planning.js';
 
@@ -220,7 +220,7 @@ export function weeklyStudySummary(state,week,{includeHandoffs=true,hideZeroFocu
 export function weeklyProjectProgress(state,projectId,week){
   const rituals=Object.fromEntries(Object.entries(state.dailyRituals||{}).filter(([date,day])=>
     date>=week.first&&date<=week.last&&day.annotate?.projectId===projectId));
-  const focusMs=week.focus.filter(session=>session.projectId===projectId).reduce((sum,session)=>sum+session.focusMs,0);
+  const focusMs=week.focus.reduce((sum,session)=>sum+(correctedFocusBy(session,'projectId').get(projectId)||0),0);
   return {focusMinutes:Math.floor(focusMs/60000),chapters:countReadingChapters(rituals)};
 }
 

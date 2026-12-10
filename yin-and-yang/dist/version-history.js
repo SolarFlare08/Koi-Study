@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.6',date:'2026-12-10',title:'Correct recorded focus in Actual time',changes:[
+    'Trim part of a finished focus session or assign a recorded range to another task. Preview the before and after ranges on the Actual time timeline before saving.',
+    'Use Undo to restore the previous recording. Planned blocks, task completions, and original timer events stay intact.'
+  ]},
   {version:'7.0.5',date:'2026-12-10',title:'See how the day’s plan changed',changes:[
     'Day review shows when a block was added, moved, resized, or canceled, with its before and after times. Moves across dates appear in both reviews.',
     'Calendar backups include plan history. Recording starts with edits made in this version.'

@@ -385,6 +385,16 @@
 .replay-events { display: grid; list-style: none; margin: 0; padding: 0; }
 .replay-events li { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 9px; padding: 7px 0; border-top: 1px solid var(--surface-line); font-size: 12px; overflow-wrap: anywhere; }
 .replay-events time { color: var(--surface-muted); font-variant-numeric: tabular-nums; }
+#focus-correction { margin-block: 12px; border: 1px solid var(--surface-line); border-radius: 9px; padding: 9px; }
+#focus-correction summary { cursor: pointer; font-weight: 650; }
+#focus-correction-form { display: grid; gap: 9px; margin-top: 10px; }
+#focus-correction-form label, .focus-correction-preview { min-width: 0; }
+#focus-correction-form input { width: 100%; min-width: 0; }
+#focus-correction-form .panel-actions { margin-top: 0; }
+.focus-correction-preview { padding: 10px; border: 1px solid var(--surface-line); border-radius: 7px; background: var(--surface-field); }
+.focus-correction-preview h3 { margin-top: 0; }
+.focus-correction-preview ul { padding-inline-start: 16px; margin: 4px 0 0; overflow-wrap: anywhere; }
+#app #calendar-panel #calendar-grid .replay-block[data-replay-preview] { border-style: dashed; border-color: var(--surface-accent); }
 #calendar-jump-date { min-height: 33px; width: 128px; font-size: 12px; }
 #calendar-toolbar .calendar-nav { background: #18283b; padding: 0 2px; }
 #calendar-toolbar .calendar-nav button { min-height: 31px; }

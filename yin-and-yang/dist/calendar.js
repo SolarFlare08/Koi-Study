@@ -349,11 +349,22 @@ export function calendarFocusRecords(history,tasks=[],liveSession){
   let previous;
   for(const session of sessions){
     const task=byId.get(session.taskId);
-    const at=session.replay?.[0]?.at??session.finishedAt-session.focusMs;
+    const at=session.replay?.[0]?.at??session.finishedAt-(session.recordedFocusMs??session.focusMs);
     const booking=session.calendarBlock||(task&&Number.isFinite(at)?
       calendarFocusBooking(task,at,previous,{includeCompleted:true,end:session.finishedAt}):null);
     const switched=session.replay?.some(event=>event.action==='switch'||event.action==='pair-finish'&&event.taskId!==session.taskId);
     previous=switched?null:{...session,calendarBlock:booking};
+    if(session.focusCorrections?.length){
+      for(const segment of session.segments){
+        const {taskId,at,end,pairedTask}=segment;
+        const destination=byId.get(taskId);
+        const matched=segment.booking||(taskId===session.taskId?booking:
+          destination&&calendarFocusBooking(destination,at,null,{includeCompleted:true,end}));
+        if(matched)add(taskId,matched,end-at,[segment],session);
+        if(pairedTask?.occurrence)add(pairedTask.id,pairedTask,end-at,[segment],session);
+      }
+      continue;
+    }
     if(!switched&&!session.replay?.some(event=>event.action==='pair')){
       add(session.taskId,booking,session.focusMs,session.segments,session);
       continue;

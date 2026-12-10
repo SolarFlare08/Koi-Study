@@ -1,4 +1,5 @@
 import {handoffLink} from './session-handoff.js';
+import {correctedFocusBy} from './focus-replay.js';
 
 export function projectResource(value){
   const title=typeof value?.title==='string'?value.title.trim().slice(0,80):'';
@@ -99,7 +100,7 @@ export function projectFocusTime(history){
   const focus=new Map();
   for(const session of history){
     if(session.mode!=='focus'||session.outcome!=='completed')continue;
-    focus.set(session.taskId,(focus.get(session.taskId)||0)+session.focusMs);
+    for(const [taskId,ms] of correctedFocusBy(session,'taskId'))focus.set(taskId,(focus.get(taskId)||0)+ms);
   }
   return focus;
 }

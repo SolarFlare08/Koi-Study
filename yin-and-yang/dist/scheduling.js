@@ -2,7 +2,7 @@ import {allDayEvents, calendarBlocks, calendarFocusKey, calendarTaskBlock, focus
 import {dayKey,remaining,taskOccursOn,taskPriority,taskStatus,unfinishedPrerequisites} from './state.js';
 import {scheduledRituals} from './daily-rituals.js';
 import {unavailableRanges} from './availability.js';
-import {replaySessions} from './focus-replay.js';
+import {correctedFocusBy,replaySessions} from './focus-replay.js';
 import {taskPlanningDeadlines,validCautiousEstimate} from './project-planning.js';
 import {reviewDayCapacity} from './day-capacity.js';
 
@@ -467,7 +467,8 @@ function linkedTaskDay(task,link){
 
 export function taskTimeBudget(task,history,now=new Date(),occurrence=null){
   const related=history.filter(session=>session.finishedAt<=+now&&
-    (session.taskId===task.id||session.replay?.some(event=>event.taskId===task.id)));
+    (session.taskId===task.id||session.replay?.some(event=>event.taskId===task.id)||
+      session.focusCorrections?.some(change=>change.task?.id===task.id)));
   const loggedMs=replaySessions(related,null,+now).reduce((total,session)=>{
     const day=(session.taskId===task.id&&linkedTaskDay(task,session.calendarBlock))||session.day||dayKey(new Date(session.finishedAt));
     if(occurrence&&day!==occurrence)return total;
@@ -566,11 +567,12 @@ function deadlineWork(task, history, now, firstDay, deadline) {
     if (!occurrence) return {unplaced: task.estimate, booked: 0, recorded: 0, noOccurrence: true};
   }
   const recorded = Math.floor(history.filter(session => {
-    if (session.taskId !== task.id || session.mode !== 'focus' || session.outcome !== 'completed' ||
+    if (session.mode !== 'focus' || session.outcome !== 'completed' ||
       session.finishedAt > +now || session.finishedAt >= +lastDay) return false;
     if (!recurring) return true;
-    return (linkedTaskDay(task,session.calendarBlock)||session.day) === occurrence;
-  }).reduce((total, session) => total + session.focusMs, 0) / minuteMs);
+    const booking=session.taskId===task.id?session.calendarBlock:null;
+    return (linkedTaskDay(task,booking)||session.day) === occurrence;
+  }).reduce((total, session) => total + (correctedFocusBy(session,'taskId').get(task.id)||0), 0) / minuteMs);
 
   const booked = Math.floor(bookedTaskTime(task,now,+lastDay,occurrence)/minuteMs);
   return {unplaced: Math.max(0, task.estimate - recorded - booked), booked, recorded, occurrence};

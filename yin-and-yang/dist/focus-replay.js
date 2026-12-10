@@ -5,6 +5,51 @@ const stops=new Set(['pause','park','finish','early','skip']);
 const taskChanges=new Set(['switch','pair','unpair','pair-finish']);
 const isDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
 
+function normalizedCorrection(item){
+  if(!Number.isFinite(item?.from)||!Number.isFinite(item?.to)||Math.abs(item.from)>8.64e15||
+      Math.abs(item.to)>8.64e15||item.to<=item.from)return null;
+  const task=item.task;
+  if(task===null)return {from:item.from,to:item.to,task:null};
+  if(typeof task?.id!=='string'||!task.id||typeof task.title!=='string')return null;
+  return {from:item.from,to:item.to,task:{id:task.id,title:task.title.slice(0,300),projectId:typeof task.projectId==='string'?task.projectId:''}};
+}
+
+export function loadFocusCorrections(value){
+  return Array.isArray(value)?value.map(normalizedCorrection).filter(Boolean):[];
+}
+
+function correctSegment(segments,index,{from,to,task}){
+  const source=segments[index];
+  if(!source||from<source.at||to>source.end||task&&task.id===source.taskId)return null;
+  const parts=[];
+  if(source.at<from)parts.push({...source,end:from});
+  if(task){
+    const {booking,pairedTask,...prior}=source;
+    parts.push({...prior,at:from,end:to,taskId:task.id,title:task.title,projectId:task.projectId,
+      ...(pairedTask&&pairedTask.id!==task.id?{pairedTask}:{})});
+  }
+  if(to<source.end)parts.push({...source,at:to});
+  return {parts,segments:[...segments.slice(0,index),...parts,...segments.slice(index+1)]};
+}
+
+export function previewFocusCorrection(session,index,value){
+  if(!session||session.mode!=='focus'||session.live)return null;
+  const correction=normalizedCorrection(value);
+  const result=correction&&correctSegment(session.segments,index,correction);
+  if(!result)return null;
+  return {...result,correction,focusMs:result.segments.reduce((sum,{at,end})=>sum+end-at,0)};
+}
+
+export function correctedFocusBy(session,key){
+  if(!session.focusCorrections?.length)return new Map([[session[key],session.focusMs]]);
+  const totals=new Map();
+  for(const span of replaySessions([session])[0].segments){
+    const id=key==='projectId'?span.projectId??null:span[key];
+    totals.set(id,(totals.get(id)||0)+span.end-span.at);
+  }
+  return totals;
+}
+
 function replayBooking(value){
   if(!isDay(value?.occurrence))return null;
   return {occurrence:value.occurrence,blockId:typeof value.blockId==='string'?value.blockId:null,
@@ -107,7 +152,8 @@ export function replaySessions(history,timer,now,mode='focus'){
       overtimeMs:timer.status==='overtime'?Math.max(0,now-timer.endAt):0});
   }
   return sessions.map(session=>{
-    const events=session.replay||[], segments=[];
+    const events=session.replay||[];
+    let segments=[];
     let start, running=false;
     function close(at){
       if(start&&at>=start.at)segments.push({...start,end:at});
@@ -119,13 +165,18 @@ export function replaySessions(history,timer,now,mode='focus'){
       else{close(event.at);running=true;start=event;}
     }
     if(start)close(session.finishedAt);
-    const elapsed=session[timeField];
+    const elapsed=mode==='focus'?session.recordedFocusMs??session.focusMs:session[timeField];
     const estimated=!events.length&&Number.isFinite(elapsed)&&elapsed>0&&!session.live;
     if(estimated)segments.push({at:session.finishedAt-elapsed,end:session.finishedAt,
       taskId:session.taskId,title:session.taskTitle,projectId:session.projectId});
     if(!segments.length&&events.length){
       const event=events[0];
       segments.push({...event,end:event.at});
+    }
+    for(const correction of session.focusCorrections||[]){
+      const index=segments.findIndex(span=>span.at<=correction.from&&span.end>=correction.to);
+      const result=correctSegment(segments,index,correction);
+      if(result)segments=result.segments;
     }
     return {...session,events,segments,estimated};
   });

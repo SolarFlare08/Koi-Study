@@ -16,7 +16,7 @@ import {loadStickyNotes,stickyPinIds} from './sticky-notes.js';
 import {loadNoteAreas} from './notes-board.js';
 import {projectDecision,projectMilestone,taskTemplate,loadProjectResources,validCautiousEstimate} from './project-planning.js';
 import {loadGardenGrowth} from './garden-growth.js';
-import {addReplayEvent,loadReplay} from './focus-replay.js';
+import {addReplayEvent,loadFocusCorrections,loadReplay} from './focus-replay.js';
 import {loadActualActivities} from './actual-activities.js';
 import {loadActualDayDraft} from './actual-day-draft.js';
 import {loadEventAttendance} from './event-attendance.js';
@@ -493,6 +493,8 @@ export function loadState(storage) {
     if (Array.isArray(raw.history)) base.history=raw.history.filter(h=>h && typeof h.id==='string' && ['completed','skipped'].includes(h.outcome) && ['focus','break'].includes(h.mode) && Number.isFinite(h.finishedAt) && Number.isFinite(h.focusMs))
       .map(h=>({...h,
         ...(Array.isArray(h.replay)?{replay:loadReplay(h.replay)}:{}),
+        ...(Object.hasOwn(h,'focusCorrections')?{focusCorrections:h.mode==='focus'?loadFocusCorrections(h.focusCorrections):[]} :{}),
+        ...(Object.hasOwn(h,'recordedFocusMs')?{recordedFocusMs:Number.isFinite(h.recordedFocusMs)&&h.recordedFocusMs>=0?h.recordedFocusMs:h.focusMs}:{}),
         ...(h.taskHandoffs?{taskHandoffs:loadTaskHandoffs(h.taskHandoffs)}:{})}));
     base.focusMode=raw.focusMode===true;
     const timer=loadTimerSnapshot(raw.timer,base);
