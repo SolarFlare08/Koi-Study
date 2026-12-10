@@ -5,7 +5,7 @@ export const helpTopics = [
     steps:['Choose `Today` in Garden’s toolbar or beside Help in another workspace. You can also find `Today dashboard` with Ctrl+K. Use `Plan` to see the current task, today’s commitments, ready tasks, overdue deadlines, and due reminders.',
       'Select a scheduled block to open it in Calendar. Close its details to return to Plan. Open any ready task to review or edit it. Use `Start timer` or `Continue timer` to work with the current Garden timer.',
       'The Tomorrow card shows your pinned first task, saved handoff, booked time, and the next timed commitment. Choose `Open task`, `Book focus block`, or `Review booking` from the card. If there’s no pin, choose `Plan tomorrow` to pick one.',
-      'Use `Quick add`, `Replan today`, or `Note inbox` below the plan.',
+      'Use `Quick add` from Plan or Day review to save a task with an optional date, estimate, or reminder. Saving keeps the same Today view, date, and scroll position. Find `Replan today` and `Note inbox` below Plan.',
       'Switch to `Review` and use the date picker or arrows to browse earlier dates. Compare the focus that is currently booked on that date with actual recorded focus. Overlapping focus bookings count once.',
       'Select a row under Recorded work to open that block in Calendar. Choose `Actual time` for the whole timeline. Close either to return to the same date and scroll position in Day review.',
       'Read `Plan changes` below Recorded work and Completed. It shows additions, moves, duration changes, and cancellations in edit order, with before and after times. A move between dates appears in both reviews. History starts with edits made in 7.0.5 and keeps the latest 500 plan edits in Calendar backups.',
@@ -46,8 +46,10 @@ export const helpTopics = [
   {id:'calendar-timeline',group:'Calendar',title:'Read short blocks, overlaps, and buffers',summary:'Use the timeline labels and the legend below the grid.',steps:[
     'In Calendar’s Day, 3 days, or Week view, short blocks show the title on one line. The shortest blocks appear as narrow time marks. Hover or Tab to either one to see its full title and time.',
     'In Planned view, a corner mark means the block shares time with another visible block. Stripes along the day’s right edge indicate travel, setup, or recovery time saved under Planning buffers.',
+    'Click an overlapping block to bring it forward while the others stay visible. The strip below the timeline shows its full title, time, and position in the group. Use Left or Up for the previous block and Right or Down for the next while a block has keyboard focus. You can also use the arrows in the strip.',
+    'Click the selected block again, press Enter on it, or choose `Open details`. Press Escape to clear the selection after closing any editor. This works in Planned, Actual time, and Overlay.',
     'Save, close, or press Escape in a task or block editor to return to the same Calendar block and scroll position. If the block moved out of view, Calendar returns focus to the schedule so you can continue from the same date.'
-  ],related:['calendar-keyboard','resize-calendar','move-blocks']},
+  ],related:['calendar-keyboard','resize-calendar','move-blocks'],keywords:'overlapping blocks bring forward cycle arrow keys open details timeline planned actual overlay'},
   {id:'resume-workspace-drafts',group:'Tasks & projects',title:'Keep your draft and keyboard focus when switching workspaces',summary:'Return to the field you were using.',steps:[
     'Switch workspaces from the bottom bar while editing a task or Calendar entry. Return using the same bar to resume the unfinished editor and its last field. Save to schedule the entry or update the task. Workspace editor drafts stay available until you reload or close the app.',
     'Planner also remembers quick-add text and its selection when you switch workspaces or visit another Planner section. Press Q from Planner to open quick add.',
@@ -600,14 +602,16 @@ export const helpTopics = [
     action:'planner', actionLabel:'Open Planner', related:['tasks','daily-rituals']
   },
   {
-    id:'quick-add', group:'Tasks & projects', title:'Quick Add with dates and labels',
-    summary:'Write a task and its schedule in one line.',
-    steps:['Use Planner’s quick Add task field.',
+    id:'quick-add', group:'Tasks & projects', title:'Quick add a task without losing your place',
+    summary:'Use a compact form in Today or Calendar, or write a task in one line in Planner.',
+    steps:['In Today → Plan or Review, or in the Calendar header, choose `Quick add`. Enter a title and optionally a date, estimate in minutes, or reminder. Use the date shortcut to copy the date you’re viewing.',
+      'Choose Add task. The form closes and keeps your day and scroll position. An undated task is available in Planner. A dated task without a time appears in Calendar’s all-day area. When Calendar is filtered to a project, Quick add saves to that project.',
+      'In Planner, you can also use the quick Add task field to enter details in one line.',
       'Try `Read chapter tomorrow at 9am for 30m` to set a date, time, and duration.',
       'Use `p1` through `p4` for priority, `#ProjectName` for an existing project, and `%reading` or `@reading` for a label. Quote names with spaces, such as `#"Study project"`.',
       'For recurring work, try `Stretch every day at 8am for 10m`. Use `{tomorrow}` to set a deadline separately from the scheduled date.'],
     tip:'You can always open the task editor afterward to check or adjust the parsed properties.',
-    action:'planner', actionLabel:'Open Planner', related:['tasks','filters'], keywords:'natural language syntax'
+    action:'planner', actionLabel:'Open Planner', related:['today-dashboard','calendar','tasks','filters'], keywords:'natural language syntax compact quick add optional date estimate reminder same day scroll'
   },
   {
     id:'projects', group:'Tasks & projects', title:'Organize projects, sections, and views',

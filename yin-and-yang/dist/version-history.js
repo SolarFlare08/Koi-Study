@@ -1,4 +1,12 @@
 export const releases = [
+  {version:'7.0.9',date:'2026-12-10',title:'Quick add without losing your place',changes:[
+    'Add a task from Today or Calendar with a title and optional date, estimate, or reminder.',
+    'Saving returns to the same day and scroll position. Calendar uses the selected project, and the date shortcut can use the day in view.'
+  ]},
+  {version:'7.0.8',date:'2026-12-10',title:'Read overlapping Calendar blocks',changes:[
+    'Click an overlapping block to bring it forward with its details below the timeline. Neighboring blocks stay visible.',
+    'Cycle the group with the arrow keys in Planned, Actual time, or Overlay. Open details with Enter or a second click.'
+  ]},
   {version:'7.0.7',date:'2026-12-10',title:'Turn a Journal recap into a next action',changes:[
     'Save a highlighted recap passage as an unfinished task’s handoff, or pin it as tomorrow’s first action on an existing or new task.',
     'Open the linked Journal passage from the task or first-action card. Pinning a passage keeps it with the task when you book its first focus block.'

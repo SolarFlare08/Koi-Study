@@ -860,3 +860,21 @@ export function layoutBlocks(blocks) {
   finishGroup();
   return blocks;
 }
+
+export function overlappingBlockGroups(blocks){
+  const groups=new Map();
+  const ordered=[...blocks].sort((a,b)=>a.start-b.start||b.end-a.end);
+  let first=0,end=-Infinity;
+  for(let index=0;index<=ordered.length;index++){
+    const block=ordered[index];
+    if(!block||block.start>=end){
+      if(index-first>1){
+        for(let member=first;member<index;member++)groups.set(ordered[member],first);
+      }
+      first=index;
+      end=-Infinity;
+    }
+    if(block)end=Math.max(end,block.end);
+  }
+  return groups;
+}

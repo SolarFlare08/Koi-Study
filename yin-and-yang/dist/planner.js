@@ -1003,7 +1003,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     if(standalone){
       const renewals=renewingSoon();
       const subscriptionButton=`<button type="button" data-subscriptions aria-haspopup="dialog">Subscriptions${renewals?` <span class="subscription-badge" aria-label="${renewals} renewing soon">${renewals}</span>`:''}</button>`;
-      actions.innerHTML=subscriptionButton+(layer!=='planned'?'<button type="button" data-draft-actual-tomorrow aria-haspopup="dialog">Draft tomorrow</button>':'')+
+      actions.innerHTML='<button type="button" data-calendar-quick-add aria-haspopup="dialog">Quick add</button>'+
+        subscriptionButton+(layer!=='planned'?'<button type="button" data-draft-actual-tomorrow aria-haspopup="dialog">Draft tomorrow</button>':'')+
         (actual?`<button type="button" class="planner-primary" data-log-actual-activity>${icon('plus')} Log activity</button>`:`<button type="button" class="planner-primary" data-calendar-add-event>${icon('plus')} Create</button>
         <button type="button" data-calendar-rituals aria-haspopup="dialog">Rituals</button>
         <details class="calendar-tools"><summary>More</summary><div class="planner-popover">

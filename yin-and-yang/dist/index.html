@@ -307,7 +307,7 @@
         <div id="planner-search-row" hidden><label class="sr-only" for="planner-search">Search tasks</label><input id="planner-search" type="search" placeholder="Find a task, project, or label…"><span id="planner-search-count" aria-live="polite"></span></div>
         <div id="planner-content"></div>
         <div id="planner-calendar-view" hidden>
-          <p class="sr-only" id="calendar-help">Use Left and Right for adjacent dates. In Calendar’s Planned timeline, use Up and Down for 15-minute slots and press Enter to create a task or event at the selected time. In Day view, press Shift+Enter to find tasks that fit. In Actual time, use Log activity to enter a time range. Tab to an existing block to read or open it.</p>
+          <p class="sr-only" id="calendar-help">Use Left and Right for adjacent dates. In Calendar’s Planned timeline, use Up and Down for 15-minute slots and press Enter to create a task or event at the selected time. In Day view, press Shift+Enter to find tasks that fit. In Actual time, use Log activity to enter a time range. Tab to a block and press an arrow key to cycle through overlapping blocks. Press Enter to open its details.</p>
           <div id="calendar-scroll" role="region" tabindex="0" aria-label="Schedule" aria-describedby="calendar-help"><div id="calendar-grid"></div></div>
           <aside id="calendar-queue" aria-labelledby="calendar-queue-title" hidden>
             <header><div><h3 id="calendar-queue-title">Task shelf</h3><p>Pick a task to set a time or drag it onto the calendar.</p></div><button id="calendar-queue-close" class="icon-button" type="button" aria-label="Close task shelf"><span data-icon="close"></span></button></header>
@@ -315,6 +315,18 @@
             <input id="calendar-queue-search" type="search" placeholder="Find a task…">
             <ul id="calendar-task-tray" aria-label="Tasks to schedule"></ul>
           </aside>
+          <section id="calendar-overlap-inspector" aria-label="Overlapping blocks" hidden>
+            <div class="calendar-overlap-content" role="status" aria-atomic="true">
+              <small id="calendar-overlap-count"></small>
+              <strong id="calendar-overlap-title"></strong>
+              <span id="calendar-overlap-detail"></span>
+            </div>
+            <div class="calendar-overlap-actions">
+              <button type="button" data-overlap-step="-1" aria-label="Previous overlapping block"><span data-icon="left" aria-hidden="true"></span></button>
+              <button type="button" data-overlap-step="1" aria-label="Next overlapping block"><span data-icon="right" aria-hidden="true"></span></button>
+              <button type="button" id="calendar-overlap-open">Open details</button>
+            </div>
+          </section>
         </div>
         <div id="calendar-timeline-legend" aria-label="Calendar timeline legend" hidden>
           <span><i class="calendar-overlap-symbol" aria-hidden="true"></i>Overlap</span>
@@ -426,6 +438,23 @@
         <button type="button" data-today-action="timer-ack">Acknowledge</button>
       </section>
       <div data-today-body></div>
+      <p class="today-save-status" data-today-save-status role="status" hidden></p>
+    </dialog>
+    <dialog id="compact-quick-add" class="workspace-dialog" aria-labelledby="compact-quick-add-title">
+      <header><h2 id="compact-quick-add-title">Quick add</h2><button type="button" data-close-quick-add aria-label="Close Quick add">×</button></header>
+      <form id="compact-quick-add-form">
+        <p data-quick-add-destination></p>
+        <label>Title<input name="title" type="text" maxlength="300" required autofocus></label>
+        <div class="compact-quick-fields">
+          <label>Date <input name="date" type="date"></label>
+          <label>Estimate (min) <input name="estimate" type="number" inputmode="numeric" min="1" max="1440"></label>
+        </div>
+        <button type="button" class="text-button" data-quick-add-viewed-date></button>
+        <label>Reminder <input name="reminder" type="datetime-local"></label>
+        <p class="event-error" role="alert" hidden></p>
+        <section class="task-capture-matches" data-task-capture-matches aria-live="polite" hidden></section>
+        <button type="submit" class="workspace-primary">Add task</button>
+      </form>
     </dialog>
     <div id="panel-root"></div>
     <dialog id="mistake-dialog" class="workspace-dialog" aria-labelledby="mistake-title"></dialog>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calendarBlocks,calendarBlockTimeLabel,calendarBufferBands,calendarTaskBlock,layoutBlocks} from '../dist/calendar.js';
+import {calendarBlocks,calendarBlockTimeLabel,calendarBufferBands,calendarTaskBlock,layoutBlocks,overlappingBlockGroups} from '../dist/calendar.js';
 import {resizeSummary} from '../dist/calendar-resize.js';
 import {parseRubric,rubricSummary} from '../dist/rubric.js';
 
@@ -39,6 +39,19 @@ test('overlap marks both sides of shared time and leaves adjacent blocks unmarke
   assert.deepEqual(blocks.map(block=>[block.start,block.overlapping,block.lanes]),[
     [2,true,2],[8,true,2],[14,true,2],[18,true,2],[21,false,1]
   ]);
+});
+
+test('overlap navigation groups intersecting blocks across layers without merging adjacent blocks',()=>{
+  const first={start:30,end:60},bridge={start:50,end:100},last={start:90,end:120};
+  const adjacent={start:120,end:140},short={start:125,end:130},alone={start:140,end:150};
+  const input=[last,adjacent,first,alone,bridge,short];
+  const groups=overlappingBlockGroups(input);
+  assert.equal(groups.get(first),groups.get(last));
+  assert.equal(groups.get(bridge),groups.get(first));
+  assert.equal(groups.get(adjacent),groups.get(short));
+  assert.notEqual(groups.get(adjacent),groups.get(last));
+  assert.equal(groups.has(alone),false);
+  assert.equal(input[0],last);
 });
 
 test('a skipped occurrence hides both overnight segments and keeps the next occurrence',()=>{

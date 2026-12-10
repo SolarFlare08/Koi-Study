@@ -58,6 +58,28 @@
 .today-timer-notice p { margin: 3px 0 0; font-size: 12px; color: var(--surface-muted); }
 .today-timer-notice button { padding: 4px 9px; border: 1px solid var(--surface-line); }
 [data-today-body] { overflow: auto; overscroll-behavior: contain; padding: 14px clamp(16px, 4vw, 28px) 20px; }
+#today-dashboard .today-save-status {
+  margin: 0;
+  padding: 8px clamp(16px, 4vw, 28px);
+  border-top: 1px solid var(--surface-line);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+#compact-quick-add { width: min(430px, calc(100vw - 26px)); }
+#compact-quick-add-form { margin-top: 12px; }
+#compact-quick-add-form label { display: grid; gap: 4px; min-width: 0; font-size: 12px; }
+#compact-quick-add-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--surface-control-line);
+  border-radius: 7px;
+  color: var(--surface-ink);
+  background: var(--surface-field);
+}
+.compact-quick-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px; }
+#compact-quick-add-form > button { justify-self: start; }
+#compact-quick-add-form > [type="submit"] { justify-self: end; }
 .today-current {
   display: flex;
   justify-content: space-between;

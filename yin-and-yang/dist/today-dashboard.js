@@ -73,7 +73,7 @@ function planMarkup(model,plan){
   </div>
   ${tomorrowMarkup(plan.tomorrow)}
   <nav class="today-actions" aria-label="Planning actions">
-    ${action('quick-add','Quick add')}${action('replan','Replan today')}
+    ${action('quick-add','Quick add','aria-haspopup="dialog"')}${action('replan','Replan today')}
     ${action('inbox',`Note inbox${inboxCount?` · ${inboxCount}`:''}`)}
   </nav>`;
 }
@@ -126,15 +126,17 @@ function reviewMarkup(model){
   </div>
   ${planHistoryMarkup(model)}
   <nav class="today-actions" aria-label="Review actions">
+    ${action('quick-add','Quick add','aria-haspopup="dialog"')}
     ${action('journal','Write journal recap','class="today-primary"')}
     ${model.day===dayKey()?action('recap','End-of-day recap')+action('focus-history','Focus history'):''}
   </nav>`;
 }
 
-export function installTodayDashboard({dialog,getOverview,getPlan,runAction}){
+export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd}){
   const heading=dialog.querySelector('h2'),body=dialog.querySelector('[data-today-body]');
   const dateInput=dialog.querySelector('[data-today-date]');
   const timerNotice=dialog.querySelector('.today-timer-notice');
+  const saveStatus=dialog.querySelector('[data-today-save-status]');
   let view='plan',day='',model,origin,restoreFocus;
   function render(){
     const today=dayKey();
@@ -148,6 +150,7 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction}){
     for(const button of dialog.querySelectorAll('[data-today-view]'))button.setAttribute('aria-pressed',String(button.dataset.todayView===view));
     body.innerHTML=view==='plan'?planMarkup(model,getPlan()):reviewMarkup(model);
     body.scrollTop=0;
+    saveStatus.hidden=true;
   }
   dialog.addEventListener('click',event=>{
     const button=event.target.closest('button');
@@ -164,6 +167,17 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction}){
     if(button.dataset.todayAction==='timer-ack'){
       runAction('timer-ack',button.dataset,model,origin);
       heading.focus();return;
+    }
+    if(button.dataset.todayAction==='quick-add'){
+      const scrollTop=body.scrollTop;
+      openQuickAdd(button,model.day,message=>{
+        render();
+        saveStatus.hidden=false;
+        saveStatus.textContent=message;
+        body.scrollTop=scrollTop;
+        body.querySelector('[data-today-action="quick-add"]')?.focus({preventScroll:true});
+      });
+      return;
     }
     const {todayAction,blockKey,recordKind,recordId}=button.dataset;
     const place={view,day,scrollTop:body.scrollTop};
