@@ -24,7 +24,7 @@ import {loadPlanHistory} from './plan-history.js';
 import {loadExamPlans} from './exam-plans.js';
 import {loadDayTemplates} from './calendar-day-templates.js';
 import {calendarColor,customCalendarColor,customColorStyle,loadCalendarImports,loadCalendars,loadHiddenCalendars,calendarTheme} from './calendar-layers.js';
-import {handoffLink,loadTaskHandoffs,sessionHandoff} from './session-handoff.js';
+import {handoffLink,journalPassage,loadTaskHandoffs,sessionHandoff} from './session-handoff.js';
 import {loadMistakes} from './mistake-notebook.js';
 import {loadTaskBundles} from './task-bundles.js';
 import {blockFlexibility,waitingForRecord} from './task-readiness.js';
@@ -203,6 +203,7 @@ function loadTask(task) {
     resumeNote:typeof task.resumeNote==='string'?task.resumeNote.slice(0,500):'',
     resumeLocation:typeof task.resumeLocation==='string'?task.resumeLocation.trim().slice(0,240):'',
     resumeResource:handoffLink(task.resumeResource),
+    ...(sessionHandoff(task)?.resumeJournal?{resumeJournal:journalPassage(task.resumeJournal)}:{}),
     ...(task.reference?{reference:taskReference(task.reference)}:{}),
     date:/^\d{4}-\d{2}-\d{2}$/.test(task.date) ? task.date : repeat === 'none' ? '' : dayKey(),
     time:isTime(task.time) ? task.time : '',
@@ -482,7 +483,10 @@ export function loadState(storage) {
     if(base.activeTask&&isDay(raw.activeTaskDay))base.activeTaskDay=raw.activeTaskDay;
     const plan=raw.tomorrowPlan;
     const pin=raw.tomorrowPin;
-    if(isDay(pin?.day)&&base.tasks.some(task=>task.id===pin.taskId))base.tomorrowPin={day:pin.day,taskId:pin.taskId};
+    if(isDay(pin?.day)&&base.tasks.some(task=>task.id===pin.taskId)){
+      const source=journalPassage(pin.journalAction);
+      base.tomorrowPin={day:pin.day,taskId:pin.taskId,...(source?{journalAction:source}:{})};
+    }
     if(isDay(raw.recapOpen?.day)&&Array.isArray(raw.recapOpen.keys)){
       base.recapOpen={day:raw.recapOpen.day,keys:[...new Set(raw.recapOpen.keys.filter(key=>typeof key==='string'))]};
     }

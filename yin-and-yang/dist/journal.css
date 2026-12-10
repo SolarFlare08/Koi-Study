@@ -117,6 +117,8 @@
 .journal-selection-actions :is(blockquote,.companion-actions,details) { margin-block: 12px; }
 .journal-selection-actions summary { cursor: pointer; }
 .journal-selection-actions form { margin-top: 8px; }
+.journal-selection-actions [data-journal-target-detail] { max-height: 7em; overflow: auto; overflow-wrap: anywhere; }
+.journal-selection-actions [data-journal-target-detail]:empty { display: none; }
 #journal-dialog label { display: grid; min-width: 0; gap: 5px; color: var(--journal-muted); font-size: 13px; }
 .journal-title-field { flex: 1; }
 #journal-dialog input.journal-title { padding: 7px 10px; background: transparent; border-color: transparent; font: clamp(19px,2.5vw,29px) Georgia,serif; }

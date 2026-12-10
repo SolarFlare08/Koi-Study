@@ -8,11 +8,20 @@ export function handoffLink(value){
 
 export const nextFocusSubtask=task=>task?.subtasks?.find(item=>!item.done);
 
+export function journalPassage(value){
+  const {entryId,quote,offset}=value||{};
+  if(typeof entryId!=='string'||!entryId||typeof quote!=='string'||!quote.trim()||quote.length>500||
+      !Number.isSafeInteger(offset)||offset<0)return null;
+  return {entryId,quote,offset};
+}
+
 export function sessionHandoff(value){
   const location=typeof value?.resumeLocation==='string'?value.resumeLocation.trim().slice(0,240):'';
   const note=(typeof value?.resumeNote==='string'?value.resumeNote.trim().slice(0,500):'')||nextFocusSubtask(value)?.text||'';
   const resource=handoffLink(value?.resumeResource);
-  return location||note||resource?{resumeLocation:location,resumeNote:note,resumeResource:resource}:null;
+  const source=journalPassage(value?.resumeJournal);
+  return location||note||resource?{resumeLocation:location,resumeNote:note,resumeResource:resource,
+    ...(source?.quote===note?{resumeJournal:source}:{})}:null;
 }
 
 export function loadTaskHandoffs(value){

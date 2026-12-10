@@ -10,7 +10,7 @@ import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} fro
 import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
 import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
 import {currentFocusPause,editFocusPause,loadReplay,previewFocusCorrection,setPairedFocusTask} from './focus-replay.js';
-import {handoffLink,sessionHandoff,nextFocusSubtask,saveSessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
+import {handoffLink,journalPassage,sessionHandoff,nextFocusSubtask,saveSessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
 import {countdownFinishTime,focusCompletionTaskId,pendingTaskCompletion} from './state.js';
 import {installExamPlans} from './exam-plans.js';
@@ -673,6 +673,7 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
   },
   linkedNotes:id=>linkedStickyNotes('journal',id),
   fileSelection:fileJournalSelection,
+  getPassageTargets:journalPassageTargets,savePassageAction:saveJournalPassageAction,
   onChange:()=>{if(inSchedule())renderCalendar();}
 });
 const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan:todayPlan,runAction:runTodayAction,
@@ -1091,7 +1092,7 @@ function todayTomorrow(now,tasks){
   const task=pin&&tomorrowChoices(date,tasks).choices.find(item=>item.id===pin.taskId);
   if(!task)return {date};
   const {booked,following}=firstTaskMorning(task,date,tasks,state.calendarEvents,state.tomorrowPlan);
-  return {date,task,handoff:sessionHandoff(task),booked:booked&&calendarBlockTimeLabel({},booked),following};
+  return {date,task,handoff:sessionHandoff(task),journalAction:pin.journalAction,booked:booked&&calendarBlockTimeLabel({},booked),following};
 }
 function todayTimerStatus(){
   const {status}=state.timer;
@@ -1220,13 +1221,72 @@ function fileJournalSelection(action,{id,quote},leaveEditor){
   leaveEditor();visitWorkspace('notes');stickyBoard.render();stickyBoard.focusNote(note.id);
   confirmChange('Sticky note created and linked to its journal entry.');
 }
+function journalPassageTasks(action){
+  return action==='pin'?tomorrowChoices(shiftDay(new Date(),1)).choices:gardenTasks().filter(task=>!task.done);
+}
+function journalPassageTargets(action){
+  return journalPassageTasks(action).map(task=>{
+    const project=state.projects.find(item=>item.id===task.projectId)?.name;
+    return {id:task.id,label:project?`${task.text} · ${project}`:task.text,note:task.resumeNote};
+  }).sort((a,b)=>a.label.localeCompare(b.label));
+}
+function saveJournalPassageAction(action,value,{taskId,create}){
+  if(!['handoff','pin'].includes(action))return {error:'Choose a passage action.'};
+  const source=journalPassage(value);
+  if(!source)return {error:'Select a passage of up to 500 characters.'};
+  if(!loadJournal(storage).some(entry=>entry.id===source.entryId&&(!entry.draft||entry.digestDay)&&entry.body.includes(source.quote))){
+    return {error:'The source passage changed. Save the entry or select the passage again.'};
+  }
+  const task=journalPassageTasks(action).find(item=>item.id===taskId);
+  if(!task&&!(action==='pin'&&create))return {error:'This task is no longer available. Choose another task.'};
+  function finish(message,undo,label){
+    refreshTasks();confirmChange(message,undo,label);
+    return {message};
+  }
+  if(action==='handoff'){
+    const fields=['resumeNote','resumeJournal','journalEntryIds'];
+    const before=Object.fromEntries(fields.map(key=>[key,task[key]]));
+    const capture=captureTaskChange(task,fields);
+    Object.assign(task,{resumeNote:source.quote,resumeJournal:source,
+      journalEntryIds:[...new Set([...(task.journalEntryIds||[]),source.entryId])]});
+    const undo=capture();
+    if(!undo)return {message:'That passage is already saved as the task handoff.'};
+    if(!persist()){Object.assign(task,before);return {error:'Could not save the handoff.'};}
+    return finish('Journal passage saved as the task handoff.',withUndoDetails(undo,[{
+      title:task.text,before:before.resumeNote||'No next step',after:source.quote
+    }]),`Saved a Journal handoff for ${task.text}`);
+  }
+  const date=shiftDay(new Date(),1),day=dayKey(date),priorTasks=state.tasks;
+  const first=create?{id:crypto.randomUUID(),text:source.quote.split(/\r?\n/,1)[0].slice(0,160),done:false,
+    repeat:'none',date:'',time:'',description:source.quote,journalEntryIds:[source.entryId]}:task;
+  if(create)state.tasks=[...priorTasks,first];
+  const pinUndo=saveTomorrowPin(first.id,day,source);
+  if(!pinUndo){
+    state.tasks=priorTasks;
+    return JSON.stringify(state.tomorrowPin?.journalAction)===JSON.stringify(source)&&state.tomorrowPin?.taskId===first.id&&state.tomorrowPin?.day===day?
+      {message:'That passage is already pinned for tomorrow.'}:{error:'Could not pin tomorrow’s first action.'};
+  }
+  const removeAdded=create?captureAddedTask(first,priorTasks.length):null;
+  const undo=removeAdded?latest=>{
+    const draft={...latest,tasks:[...latest.tasks]};
+    if(!pinUndo(draft)||!removeAdded(draft))return false;
+    Object.assign(latest,{tasks:draft.tasks,tomorrowPin:draft.tomorrowPin});
+    return true;
+  }:pinUndo;
+  return finish(`Pinned for ${shortScheduleDate(day)}.`,undo,`Pinned a Journal passage for ${first.text}`);
+}
+function journalPassageLink(source,label='Open Journal passage'){
+  return `<button type="button" class="text-button journal-passage-link" data-open-journal-source="${escape(source.entryId)}"
+    data-journal-passage="${escape(JSON.stringify(source))}">${escape(label)}</button>`;
+}
 function openJournalSource(id,trigger){
   if(!loadJournal(storage).some(entry=>entry.id===id)){
     trigger.textContent='Journal entry unavailable';trigger.setAttribute('aria-disabled','true');return;
   }
   if(confirmTaskEditorLeave(false,()=>openJournalSource(id,trigger)))return;
+  const passage=trigger.dataset.journalPassage?journalPassage(JSON.parse(trigger.dataset.journalPassage)):null;
   trigger.closest('dialog[open]')?.close();
-  visitWorkspace('journal');journal.openEntry(id);
+  visitWorkspace('journal');journal.openEntry(id,passage);
 }
 document.addEventListener('click',event=>{
   const source=event.target.closest('[data-open-journal-source]');
@@ -2694,7 +2754,15 @@ function render(){
   if(first){
     const name=firstPin.querySelector('strong');
     if(name.textContent!==first.text)name.textContent=first.text;
-    const choose=firstPin.querySelector('button');
+    const source=tomorrowPinFor(dayKey(clock))?.journalAction;
+    const action=firstPin.querySelector('[data-first-task-action]'),link=firstPin.querySelector('[data-first-task-source]');
+    action.hidden=link.hidden=!source;
+    if(source){
+      if(action.textContent!==source.quote)action.textContent=source.quote;
+      link.dataset.openJournalSource=source.entryId;
+      link.dataset.journalPassage=JSON.stringify(source);
+    }
+    const choose=$('#choose-first-task-pin');
     choose.disabled=Boolean(t.id||t.block||t.sequence||task?.id===first.id);
     const label=task?.id===first.id?'Current task':'Choose';
     if(choose.textContent!==label)choose.textContent=label;
@@ -3397,7 +3465,7 @@ $('#open-incomplete-focus').onclick=event=>openPanel('incomplete-focus',event.cu
 $('#wrap-save-next').onclick=event=>{
   if(focusedTask())openPanel('resume',event.currentTarget);
 };
-$('#first-task-pin button').onclick=()=>{
+$('#choose-first-task-pin').onclick=()=>{
   const task=pinnedFirstTask();
   if(!task||state.timer.id||state.timer.block||state.timer.sequence||!saveTaskSelection(task))return;
   refreshTasks();timerButton.focus({preventScroll:true});
@@ -3627,10 +3695,12 @@ function gardenCourseMarkup(){
 function hasHandoff(task){return Boolean(task?.resumeNote||task?.resumeLocation||task?.resumeResource||nextFocusSubtask(task));}
 function handoffDetails(task,showLabels=false){
   const resource=handoffLink(task.resumeResource),next=nextFocusSubtask(task);
+  const source=sessionHandoff(task)?.resumeJournal;
   return `${task.resumeLocation?`<p>${showLabels?'<span class="handoff-field-label">Where you stopped</span>':''}<strong>${escape(task.resumeLocation)}</strong></p>`:''}
     ${task.resumeNote?`<p class="handoff-note">${showLabels?'<span class="handoff-field-label">Next step</span>':''}${escape(task.resumeNote)}</p>`:''}
     ${next?`<p class="handoff-note">Next unfinished subtask · ${escape(next.text)}</p>`:''}
-    ${resource?`<a class="handoff-resource" href="${escape(resource)}" target="_blank" rel="noopener noreferrer">Open resource ${icon('external')}</a>`:''}`;
+    ${resource?`<a class="handoff-resource" href="${escape(resource)}" target="_blank" rel="noopener noreferrer">Open resource ${icon('external')}</a>`:''}
+    ${source?journalPassageLink(source):''}`;
 }
 function handoffFields(task){
   return `<label class="field-label" for="handoff-location">Where you stopped</label>
@@ -5481,12 +5551,14 @@ function taskOfficeQuestions(id){
     ${questions.slice().reverse().map(q=>`<button type="button" class="text-button" data-office-question="${escape(q.id)}">${escape(q.question)}</button>`).join('')}
   </details>`;
 }
-function taskJournalSources(ids){
+function taskJournalSources(ids,source){
   if(!ids?.length)return '';
-  const entries=new Map(loadJournal(storage).filter(entry=>!entry.draft).map(entry=>[entry.id,entry]));
+  const entries=new Map(loadJournal(storage).filter(entry=>!entry.draft||entry.digestDay).map(entry=>[entry.id,entry]));
   return `<div class="related-sticky-notes task-journal-sources"><strong>Journal source</strong>${ids.map(id=>{
     const entry=entries.get(id);
-    return entry?`<button type="button" data-open-journal-source="${escape(id)}">${escape(entry.title)} · ${shortScheduleDate(entry.date)}</button>`:'<small>Journal entry unavailable</small>';
+    const label=entry?`${entry.title} · ${shortScheduleDate(entry.date)}`:'';
+    if(source?.entryId===id&&entry)return journalPassageLink(source,label);
+    return entry?`<button type="button" data-open-journal-source="${escape(id)}">${escape(label)}</button>`:'<small>Journal entry unavailable</small>';
   }).join('')}</div>`;
 }
 function taskEditor(){
@@ -5533,7 +5605,7 @@ function taskEditor(){
           ${taskTemplateFields(!task)}
           <label class="field-label" for="task-description">Description</label>
           <textarea id="task-description" name="description" rows="3" maxlength="2000" placeholder="Add a description…">${escape(values.description)}</textarea>
-          ${taskJournalSources(values.journalEntryIds)}
+          ${taskJournalSources(values.journalEntryIds,sessionHandoff(values)?.resumeJournal)}
           <label class="field-label" for="task-resume">Next step</label><textarea id="task-resume" name="resumeNote" rows="2" maxlength="500" placeholder="Pick up here next time…">${escape(values.resumeNote)}</textarea>
           ${handoffFields(values)}
           ${task?`<button class="text-button task-mistake-link" type="button" data-task-mistakes aria-haspopup="dialog">${retryCount?`Mistake notebook · ${retryCount} to retry`:'Mistake notebook'}</button>`:''}
@@ -10150,9 +10222,11 @@ function tomorrowChoices(date,tasks=gardenTasks()){
 function morningPreview(task,date,id=''){
   if(!task)return '';
   const {booked,following,nextStep}=firstTaskMorning(task,date,gardenTasks(),state.calendarEvents,state.tomorrowPlan);
+  const pin=tomorrowPinFor(dayKey(date)),source=pin?.taskId===task.id?pin.journalAction:null;
   return `<div class="morning-preview"${id?` id="${id}"`:''}>
     <h4 tabindex="-1">Morning preview</h4>
     <dl>
+      ${source?`<div><dt>First action</dt><dd>${escape(source.quote)} ${journalPassageLink(source)}</dd></div>`:''}
       <div><dt>Next step</dt><dd class="morning-next-step">${escape(nextStep||'No next step saved.')}</dd></div>
       <div><dt>Booked time</dt><dd>${booked?escape(calendarBlockTimeLabel({},booked)):'No time booked.'}</dd></div>
       <div><dt>${booked?'Following commitment':'First timed commitment'}</dt><dd>${following?`<strong>${escape(clockFormat.format(following.start))}</strong> · ${escape(following.title)}`:
@@ -10201,13 +10275,14 @@ function pinTomorrowTask(form){
   if(!undo)return;
   syncTomorrowPinStatus(form);confirmChange('First task pinned for tomorrow.',undo);
 }
-function saveTomorrowPin(taskId,day){
+function saveTomorrowPin(taskId,day,journalAction){
   const previous=state.tomorrowPin;
-  if(previous?.day===day&&previous.taskId===taskId)return null;
-  state.tomorrowPin={day,taskId};
+  const next={day,taskId,...(journalAction?{journalAction}:{})};
+  if(previous?.day===day&&previous.taskId===taskId&&(!journalAction||JSON.stringify(previous)===JSON.stringify(next)))return null;
+  state.tomorrowPin=next;
   if(!persist()){state.tomorrowPin=previous;return null;}
   return latest=>{
-    if(latest.tomorrowPin?.day!==day||latest.tomorrowPin.taskId!==taskId)return false;
+    if(JSON.stringify(latest.tomorrowPin)!==JSON.stringify(next))return false;
     latest.tomorrowPin=previous;return true;
   };
 }
@@ -10234,9 +10309,10 @@ function syncTomorrowPinStatus(form){
 }
 function saveTomorrowPlan(form){
   const date=shiftDay(new Date(),1),previous=state.tomorrowPlan,error=form.querySelector('.event-error');
-  const previousPin=state.tomorrowPin,replacePin=previousPin?.day===dayKey(date);
+  const previousPin=state.tomorrowPin;
   const fields=new FormData(form);
   const taskId=fields.get('taskId'),start=timeMinutes(fields.get('start')),minutes=Number(fields.get('minutes'));
+  const replacePin=previousPin?.day===dayKey(date)&&!(previousPin.journalAction&&previousPin.taskId===taskId);
   let result;
   try{
     if(dayKey(date)!==form.dataset.day)throw new Error('The date changed. Reopen Plan tomorrow to see the new schedule.');

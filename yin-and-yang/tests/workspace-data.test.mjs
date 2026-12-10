@@ -28,6 +28,21 @@ import {gardenPropBounds,gardenScenery,gardenSceneryObject,snapGardenPoint,loadG
 import {activityRecord,actualActivityBlocks,actualActivityGap} from '../dist/actual-activities.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from '../dist/actual-day-draft.js';
 import {attendanceBlocks,attendanceRecord} from '../dist/event-attendance.js';
+import {sessionHandoff} from '../dist/session-handoff.js';
+
+test('Journal passage links survive backup with their handoff and tomorrow pin',()=>{
+  const state=freshState();
+  const source={entryId:'recap',quote:'Recheck problem 4b.',offset:54};
+  state.tasks=[{id:'practice',text:'Practice',done:false,resumeNote:source.quote,resumeJournal:source,journalEntryIds:['recap']}];
+  state.tomorrowPin={day:'2026-12-11',taskId:'practice',journalAction:source};
+  const storage={getItem:key=>key===JOURNAL_KEY?JSON.stringify([{id:'recap',title:'Day review',date:'2026-12-10',
+    draft:true,digestDay:'2026-12-10',body:source.quote}]):null};
+  const restored=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  assert.deepEqual(sessionHandoff(restored.state.tasks[0]).resumeJournal,source);
+  assert.deepEqual(restored.state.tomorrowPin.journalAction,source);
+  assert.equal(restored.journal[0].id,source.entryId);
+  assert.equal(sessionHandoff({...restored.state.tasks[0],resumeNote:'A different next step'}).resumeJournal,undefined);
+});
 
 test('a skipped task survives reload without a completion, scheduled blocks, or a focus queue entry',()=>{
   const day='2026-12-10',date=new Date(day+'T12:00:00');

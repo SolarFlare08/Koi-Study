@@ -121,8 +121,11 @@
         <button id="wrap-save-next" type="button" aria-haspopup="dialog">Save next step</button>
       </div>
       <div id="first-task-pin" class="focus-timer-context" hidden>
-        <span><small>First task today</small><strong></strong></span>
-        <button type="button">Choose</button>
+        <span><small>First task today</small><strong></strong><span data-first-task-action hidden></span></span>
+        <div class="first-task-pin-actions">
+          <button type="button" id="choose-first-task-pin">Choose</button>
+          <button type="button" data-first-task-source hidden>Journal passage</button>
+        </div>
       </div>
       <button id="focus-pause-note" class="resume-task" type="button" aria-haspopup="dialog" hidden>Add pause note</button>
       <div class="session-tools" hidden>

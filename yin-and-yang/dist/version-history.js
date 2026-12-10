@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.7',date:'2026-12-10',title:'Turn a Journal recap into a next action',changes:[
+    'Save a highlighted recap passage as an unfinished task’s handoff, or pin it as tomorrow’s first action on an existing or new task.',
+    'Open the linked Journal passage from the task or first-action card. Pinning a passage keeps it with the task when you book its first focus block.'
+  ]},
   {version:'7.0.6',date:'2026-12-10',title:'Correct recorded focus in Actual time',changes:[
     'Trim part of a finished focus session or assign a recorded range to another task. Preview the before and after ranges on the Actual time timeline before saving.',
     'Use Undo to restore the previous recording. Planned blocks, task completions, and original timer events stay intact.'

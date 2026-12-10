@@ -11,15 +11,22 @@ const action=(name,label,extra='')=>`<button type="button" data-today-action="${
 const taskButton=task=>action('task',escape(task.text),`data-task-id="${escape(task.id)}" class="today-text"`);
 const list=(items,render,empty)=>items.length?`<ul class="today-list">${items.map(render).join('')}</ul>`:`<p class="today-quiet">${empty}</p>`;
 
-function tomorrowMarkup({date,task,handoff,booked,following}){
+function sourceButton(source){
+  return `<button type="button" class="today-text journal-passage-link" data-open-journal-source="${escape(source.entryId)}"
+    data-journal-passage="${escape(JSON.stringify(source))}">Open Journal passage</button>`;
+}
+
+function tomorrowMarkup({date,task,handoff,journalAction,booked,following}){
   return `<section class="today-card today-tomorrow" aria-labelledby="today-tomorrow-title">
     <header><div><h3 id="today-tomorrow-title">Tomorrow</h3><p>${dateLabel.format(date)}</p></div></header>
     ${task?`<div class="today-tomorrow-main">
       <div><p class="today-kicker">Pinned first task</p><h4>${escape(task.text)}</h4>
+        ${journalAction?`<p><strong>First action</strong> ${escape(journalAction.quote)}</p>${sourceButton(journalAction)}`:''}
         ${handoff?.resumeLocation?`<p><strong>Stopped at</strong> ${escape(handoff.resumeLocation)}</p>`:''}
         ${handoff?.resumeNote?`<p><strong>Next step</strong> ${escape(handoff.resumeNote)}</p>`:''}
         ${handoff?.resumeResource?`<p><a href="${escape(handoff.resumeResource)}" target="_blank" rel="noopener noreferrer">Open handoff resource</a></p>`:''}
-        ${handoff?'':'<p>No handoff saved.</p>'}
+        ${handoff?.resumeJournal&&handoff.resumeJournal.entryId!==journalAction?.entryId?sourceButton(handoff.resumeJournal):''}
+        ${handoff||journalAction?'':'<p>No handoff saved.</p>'}
       </div>
       <dl>
         <div><dt>First focus block</dt><dd>${booked?escape(booked):'No time booked.'}</dd></div>

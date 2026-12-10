@@ -31,7 +31,7 @@ export function loadJournal(storage){
         ...(item.tags===undefined?{}:{tags:journalLabels(item.tags)}),...(item.themes===undefined?{}:{themes:journalLabels(item.themes)})})):[];
   }catch{return [];}
 }
-export function installJournal({root,storage,storageEvent=key=>key,projects,notify,onChange,getTemplates=()=>[],saveTemplates=()=>false,linkedNotes=()=>'',getReflections,saveReflection,fileSelection,getWorkSessions}){
+export function installJournal({root,storage,storageEvent=key=>key,projects,notify,onChange,getTemplates=()=>[],saveTemplates=()=>false,linkedNotes=()=>'',getReflections,saveReflection,fileSelection,getWorkSessions,getPassageTargets,savePassageAction}){
   let entries=loadJournal(storage),query='',view='entries',week=journalWeek(dayKey()),editingReflection=false;
   const filters={mood:'',tags:'',themes:''}, facetTitles={mood:'Mood',tags:'Tag',themes:'Theme'};
   root.innerHTML=`<div class="journal-wrap"><header class="journal-hero"><div><span class="journal-kicker">THE QUIET COAST</span><h2 id="journal-heading">Journal</h2><p>Daily reflections, study notes, and crochet progress.</p></div><button id="journal-add" type="button"><span aria-hidden="true">+</span> New entry</button></header>
@@ -278,7 +278,8 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       <div><p id="journal-error" role="alert" hidden></p><footer>
         <div class="journal-editor-status"><span id="journal-word-count"></span><span id="journal-draft-status" role="status"></span><span id="journal-copy-status" role="status"></span></div>
         <button type="button" data-journal-copy>Copy passage</button>
-        ${entryId?'<button type="button" data-journal-file>Turn selection into…</button><button type="button" data-margin>Margin notes</button>':''}
+        ${entryId||item?.digestDay?'<button type="button" data-journal-file>Turn selection into…</button>':''}
+        ${entryId?'<button type="button" data-margin>Margin notes</button>':''}
         <button type="submit" value="save">${entryId?'Save completed entry':'Mark complete'}</button>
         <button type="submit" value="delete" formnovalidate ${item?'':'hidden'}>${item?.draft?'Discard draft':'Delete entry'}</button>
       </footer></div></div></div></form>`;
@@ -467,10 +468,11 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     render();return '';
   }
   function openSelectionActions(trigger){
-    const form=dialog.querySelector('form'),field=form.elements.body,id=form.dataset.entryId;
+    const form=dialog.querySelector('form'),field=form.elements.body,id=form.dataset.entryId||form.dataset.draftId;
     const quote=field.value.slice(field.selectionStart,field.selectionEnd).trim();
+    const offset=field.value.indexOf(quote,field.selectionStart);
     const error=dialog.querySelector('#journal-error');
-    const entry=loadJournal(storage).find(item=>item.id===id&&!item.draft);
+    const entry=loadJournal(storage).find(item=>item.id===id&&(!item.draft||item.digestDay));
     if(!quote||!entry?.body.includes(quote)){
       error.textContent=quote?'Save the entry before using newly written text.':'Select the sentence you want to follow up on.';
       error.hidden=false;field.focus();return;
@@ -480,13 +482,54 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     panel.className='workspace-dialog study-companion journal-selection-actions';
     panel.setAttribute('aria-labelledby','journal-selection-title');
     panel.innerHTML=`<header><h2 id="journal-selection-title">Follow up on this passage</h2><button type="button" data-close aria-label="Close">×</button></header>
-      <blockquote></blockquote><div class="companion-actions"><button type="button" data-file="task">Create Planner task</button><button type="button" data-file="note">Make sticky note</button></div>
+      <blockquote></blockquote>
+      <form data-journal-passage-action>
+        <label>Action<select name="action"><option value="handoff">Save as task handoff</option><option value="pin">Pin as tomorrow’s first action</option></select></label>
+        <label>Task<select name="task" required></select></label>
+        <p data-journal-target-detail></p>
+        <button class="workspace-primary">Save handoff</button>
+      </form>${entry.draft?'':`<div class="companion-actions"><button type="button" data-file="task">Create Planner task</button><button type="button" data-file="note">Make sticky note</button></div>
       <details><summary>Schedule follow-up question</summary><form><label>Question<textarea name="question" required maxlength="500"></textarea></label>
-        <label>Revisit on<input name="revisit" type="date" min="${dayKey()}" required></label><button class="workspace-primary">Schedule question</button></form></details>
+        <label>Revisit on<input name="revisit" type="date" min="${dayKey()}" required></label><button class="workspace-primary">Schedule question</button></form></details>`}
       <p role="status"></p>`;
     panel.querySelector('blockquote').textContent=quote;
-    panel.querySelector('textarea').value=quote.slice(0,500);
+    const questionForm=panel.querySelector('details form');
+    if(questionForm)questionForm.elements.question.value=quote.slice(0,500);
     const status=panel.querySelector('[role=status]');
+    const passageForm=panel.querySelector('[data-journal-passage-action]');
+    const {action,task}=passageForm.elements;
+    let targets=[];
+    function renderTargets(){
+      const pin=action.value==='pin',last=task.value;
+      targets=getPassageTargets(action.value);
+      task.innerHTML='<option value="">Choose a task</option>'+targets.map(({id,label})=>
+        `<option value="${esc(id)}">${esc(label)}</option>`).join('')+
+        (pin?'<option value="create" data-create>Create a task from this passage</option>':'');
+      if(targets.some(item=>item.id===last))task.value=last;
+      if(pin&&!targets.length)task.value='create';
+      passageForm.querySelector('button').textContent=pin?'Pin for tomorrow':'Save handoff';
+      updateTargetDetail();
+    }
+    function updateTargetDetail(){
+      const current=targets.find(item=>item.id===task.value);
+      passageForm.querySelector('[data-journal-target-detail]').textContent=
+        action.value==='pin'?'This sets tomorrow’s first action. You can book its time from Today.':
+          current?.note?`Replaces the current next step: ${current.note}`:targets.length?'':'Add an unfinished task in Planner to save a handoff.';
+      passageForm.querySelector('button').disabled=!task.value;
+      status.textContent='';
+    }
+    action.onchange=renderTargets;
+    task.onchange=updateTargetDetail;
+    renderTargets();
+    passageForm.onsubmit=event=>{
+      event.preventDefault();
+      const result=savePassageAction(action.value,{entryId:id,quote,offset},{
+        taskId:task.value,create:task.selectedOptions[0]?.hasAttribute('data-create')
+      });
+      if(result.error){status.textContent=result.error;return;}
+      panel.close();
+      dialog.querySelector('#journal-copy-status').textContent=result.message;
+    };
     panel.onclick=event=>{
       const button=event.target.closest('button');
       if(button?.hasAttribute('data-close')){panel.close();return;}
@@ -496,7 +539,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
         panel.close();dialog.close();
       })||'';
     };
-    panel.querySelector('form').onsubmit=event=>{
+    if(questionForm)questionForm.onsubmit=event=>{
       event.preventDefault();const {question,revisit}=event.target.elements;
       status.textContent=saveFollowUp(id,quote,question.value.trim(),revisit.value);
       if(!status.textContent){panel.close();dialog.querySelector('#journal-draft-status').textContent='Follow-up scheduled for '+journalDate(revisit.value)+'.';}
@@ -586,7 +629,8 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     const next=latest.filter(item=>item.id!==id&&item.id!==draftId);
     if(!deleting)next.push({id,title,body,...(previous?.margins?{margins:previous.margins}:{}),
       ...(previous?.futureQuestions?{futureQuestions:previous.futureQuestions}:{}),date:data.get('date'),mood:data.get('mood'),projectId:data.get('projectId'),
-      tags:journalLabels(data.get('tags')),themes:journalLabels(data.get('themes')),updatedAt:Date.now()});
+      tags:journalLabels(data.get('tags')),themes:journalLabels(data.get('themes')),updatedAt:Date.now(),
+      ...((draft?.digestDay||previous?.digestDay)?{digestDay:draft?.digestDay||previous.digestDay}:{})});
     if(!save(next)){
       error.textContent='Storage is unavailable. Keep this editor open to copy your entry.';error.hidden=false;return;
     }
@@ -631,11 +675,16 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       }
       open(draft,add,date,restore);
     },
-    openEntry(id){
+    openEntry(id,passage){
       entries=loadJournal(storage);
       const item=entries.find(entry=>entry.id===id);
       if(!item)return false;
       open(item,root.querySelector(`[data-journal-edit="${CSS.escape(id)}"]`)||add);
+      if(passage){
+        const field=dialog.querySelector('[name="body"]');
+        const start=field.value.startsWith(passage.quote,passage.offset)?passage.offset:field.value.indexOf(passage.quote);
+        if(start>=0)field.setSelectionRange(start,start+passage.quote.length);
+      }
       return true;
     },
     completedAt(date){
