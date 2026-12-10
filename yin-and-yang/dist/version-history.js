@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.3',date:'2026-12-10',title:'Skip optional tasks and events',changes:[
+    'Skip a task to remove it from the schedule and focus queue without recording a completion. Restore it from its Planner details or action menu.',
+    'Skip an event or one date in a repeating series. Undo the change from the confirmation and keep any Actual time already recorded.'
+  ]},
   {version:'7.0.2',date:'2026-12-10',title:'Keep your place in Day review',changes:[
     'Open a recorded block from Day review or write its Journal recap. Closing either returns to the selected date, scroll position, and action.',
     'Calendar’s Actual time timeline and scheduled blocks opened from Today also return to the view you came from.'

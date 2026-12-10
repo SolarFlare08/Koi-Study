@@ -24,6 +24,7 @@ export function plannerDate(value, now = new Date()) {
 }
 
 export function nextTaskDate(task, start = new Date(), includeDone = false) {
+  if(task.skipped)return '';
   if (!task.repeat || task.repeat === 'none') return task.date || task.deadline || '';
   if (!task.date) return '';
   const first = new Date(`${task.date}T00:00:00`);
@@ -42,6 +43,7 @@ export function overdueTaskDate(task, now = new Date()) {
 }
 
 export function taskCompletionDate(task, preferred){
+  if(task.skipped)return null;
   if(!task.repeat||task.repeat==='none'||taskOccursOn(task,preferred))return preferred;
   const next=nextTaskDate(task,preferred,true);
   return next?new Date(next+'T12:00:00'):null;
@@ -55,6 +57,7 @@ export function focusPlanWork(tasks,queue,blocks,date){
   }
   const unscheduled=[], overdue=[], other=[];
   for(const task of tasks){
+    if(task.skipped)continue;
     if(!ready.has(task.id)&&taskStatus(task,date)==='done')continue;
     const next=nextTaskDate(task,date);
     const due=[overdueTaskDate(task,date),task.deadline<today?task.deadline:''].filter(Boolean).sort()[0];

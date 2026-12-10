@@ -1461,7 +1461,7 @@ function focusedTask(date=new Date()){
   if(state.timer.mistakeId)return state.tasks.find(task=>task.id===state.timer.taskSnapshot?.id);
   if(state.timer.block)return state.tasks.find(task=>task.id===state.timer.block.taskId&&!task.waitingFor);
   const plan=state.timer.taskPlan;
-  const planned=plan&&plan.stage!=='final'&&state.tasks.find(task=>task.id===plan.taskId&&!task.waitingFor&&!taskReminderHeld(task,+date)&&taskStatus(task,date)!=='done');
+  const planned=plan&&plan.stage!=='final'&&state.tasks.find(task=>task.id===plan.taskId&&!task.skipped&&!task.waitingFor&&!taskReminderHeld(task,+date)&&taskStatus(task,date)!=='done');
   if(planned)return planned;
   const queue=gardenFocusQueue(date);
   const sessionId=state.timer.mode==='focus'?state.timer.replay?.at(-1)?.taskId||state.timer.taskSnapshot?.id:null;
@@ -1517,7 +1517,7 @@ function requestTaskSelection(task,anchor){
   }
   return saveTaskSelection(task,undefined,{settleFirst:false});
 }
-function gardenTasks(){return state.tasks.filter(task=>!state.projects.some(project=>project.id===task.projectId&&project.archived));}
+function gardenTasks(){return state.tasks.filter(task=>!task.skipped&&!state.projects.some(project=>project.id===task.projectId&&project.archived));}
 
 function projectTimerLocked(){return Boolean(state.timer.block||state.timer.mode==='focus'&&state.timer.id);}
 function nextProjectTask(projectId){return gardenFocusQueue().find(task=>task.projectId===projectId);}
@@ -2291,7 +2291,7 @@ function promptMoveChoices(){
 }
 function promptSkipChoices(day){
   const date=new Date(day+'T00:00:00');
-  const tasks=gardenTasks().flatMap(task=>task.repeat&&task.repeat!=='none'&&taskOccursOn(task,date)?
+  const tasks=gardenTasks().flatMap(task=>repeats(task)&&taskStatus(task,date)==='todo'?
     [{kind:'task',id:task.id,title:task.text,context:'Recurring task'}]:[]);
   const series=state.calendarEvents.filter(event=>event.manual?event.repeat&&event.repeat!=='none':event.source);
   const events=calendarEventOccurrences(series,date).filter(item=>eventOccurrenceDay(item)===day).map(event=>({
@@ -2996,8 +2996,8 @@ function acknowledgeGardenTaskReminder(open){
 }
 $('#open-garden-task-reminder').onclick=()=>acknowledgeGardenTaskReminder(true);
 $('#dismiss-garden-task-reminder').onclick=()=>acknowledgeGardenTaskReminder(false);
-function focusTimerUsesTask(id){
-  const timer=state.timer,last=timer.replay?.at(-1);
+function focusTimerUsesTask(id,timer=state.timer){
+  const last=timer.replay?.at(-1);
   return timer.mode==='focus'&&timer.id&&[timer.block?.taskId||last?.taskId||timer.taskSnapshot?.id,last?.pairedTask?.id].includes(id);
 }
 function snoozeGardenTaskReminder(tomorrow=false){
@@ -5491,6 +5491,7 @@ function taskEditor(){
   const completion=task?taskCompletionButton(task,taskOccurrence(lastAnchor),'task-detail-complete'):'';
   const labels=[...new Set([...state.plannerLabels,...state.tasks.flatMap(item=>item.labels||[])])];
   return `${header(escape(projectName),task?'Edit task':'Add task')}
+    ${task?.skipped?'<p class="panel-subtle">Skipped · restore this task to put it back on your schedule.</p>':''}
     ${taskDraft?.seriesOccurrence?seriesEditLabel(taskDraft.seriesOccurrence,'series'):''}
     ${taskDraft?.seriesOccurrence&&task?.seriesSchedules?.length?'<p class="calendar-series-note">Changing the series schedule replaces earlier This and following settings. Skipped dates and booked blocks keep their dates.</p>':''}
     <form id="task-editor-form" class="workspace-editor-form">
@@ -5603,7 +5604,8 @@ function taskEditor(){
           </div>
         </div>
       </div>
-      <footer class="panel-actions workspace-editor-footer">${task?'<button type="button" class="text-button workspace-editor-danger" id="delete-task">Delete task</button>':''}${task&&workspace==='calendar'?'<button type="button" class="text-button" data-convert-calendar-task>Change entry type</button>':''}${completion}<button class="panel-primary" type="submit">Save task</button></footer>
+      <footer class="panel-actions workspace-editor-footer">${task?'<button type="button" class="text-button workspace-editor-danger" id="delete-task">Delete task</button>':''}${task&&workspace==='calendar'&&!task.skipped?'<button type="button" class="text-button" data-convert-calendar-task>Change entry type</button>':''}
+        ${task?taskSkipButton(task,taskOccurrence(lastAnchor)):''}${completion}<button class="panel-primary" type="submit">Save task</button></footer>
     </form>`;
 }
 function taskOccurrence(anchor){
@@ -5612,6 +5614,13 @@ function taskOccurrence(anchor){
   return key?new Date(`${key}T00:00:00`):new Date();
 }
 const finishLabel=done=>done?'Reopen task':'Finish task';
+function taskSkipButton(task,preferred){
+  const day=task.skipped?preferred:taskCompletionDate(task,preferred);
+  if(!day||taskStatus(task,day)==='done')return '';
+  const key=dayKey(day);
+  const label=task.skipped?'Restore skipped task':repeats(task)?`Skip this date · ${shortScheduleDate(key)}`:'Skip task';
+  return `<button type="button" class="text-button" data-skip-task="${escape(task.id)}" data-skip-day="${key}">${escape(label)}</button>`;
+}
 function taskCompletionButton(task,preferred,id='',compact=false){
   const day=taskCompletionDate(task,preferred);
   if(!day)return '';
@@ -5763,6 +5772,7 @@ function calendarBlockPreview(){
       <button type="button" class="text-button" id="start-full-block-focus" hidden>Use full booked time</button>
       <button type="button" class="text-button" id="pair-calendar-task" hidden>Pair with current task</button>
       ${task?taskCompletionButton(task,taskOccurrence(lastAnchor),'finish-calendar-task'):''}
+      ${task?taskSkipButton(task,taskOccurrence(lastAnchor)):''}
       <button type="button" class="text-button" id="edit-calendar-block">${blockId||slot?.pinned?'Edit block':'Edit task'}</button>
       ${slot?`<button type="button" class="text-button" id="toggle-study-block-pin">${slot.pinned?'Unpin block':'Pin block'}</button>`:''}
       ${lastAnchor.dataset.block?'<button type="button" class="text-button" id="edit-calendar-task">Edit task</button>':''}
@@ -7571,6 +7581,7 @@ function eventAttendanceMarkup(){
       <p class="event-error" role="alert" hidden></p>
       <div class="panel-actions">
         ${event&&lastAnchor?.dataset.calendarEvent?`<button type="button" class="text-button" id="open-attendance-event-edit">${event.manual?'Edit scheduled event':'Calendar details'}</button>`:''}
+        ${event?`<button type="button" class="text-button" data-cancel-calendar-date>${event.manual&&!repeats(event)?'Skip event':'Skip this date'}</button>`:''}
         ${saved?'<button type="button" class="text-button" id="clear-event-attendance">Clear attendance</button>':''}
         <button type="submit" class="panel-primary">Save attendance</button>
       </div>
@@ -8377,12 +8388,18 @@ function openTaskMenu(id,anchor,x,y){
   closeTaskMenu(false);
   menuTaskId=id;
   menuAnchor=anchor;
+  if(task.skipped){
+    showTaskMenu([['edit','Edit task'],['restore-skipped','Restore skipped task'],['delete','Delete task']],anchor,x,y);
+    return;
+  }
   const status=taskStatus(task,taskOccurrence(anchor));
   const actions=[['edit','Edit task'],['copy-title','Copy task title'],['color','Change color…'],['priority',task.priority?'Remove priority':'Prioritize'],['schedule','Add a block…']];
   actions.push(['duplicate','Duplicate task…']);
   if(anchor.classList.contains('calendar-block'))actions.unshift(['block-focus','Start focus…']);
   if(anchor.dataset.block)actions.push(['edit-block','Edit block'],['remove-block','Remove block']);
-  if(recurringTaskDate(task,anchor))actions.push(['skip-date','Skip this date']);
+  const skipDay=recurringTaskDate(task,anchor);
+  if(skipDay&&taskStatus(task,new Date(skipDay+'T12:00:00'))!=='done')actions.push(['skip-date','Skip this date']);
+  if(!repeats(task)&&!task.done)actions.push(['skip-task','Skip task']);
   if(taskCalendarDestination(task,anchor))actions.push(['show-calendar','Show on Calendar']);
   if(taskStatus(task)==='todo'&&!taskReminderHeld(task)&&!task.waitingFor&&!waitingOn(task).length&&!(task.snoozedUntil>dayKey()))actions.push(['focus',state.activeTask===id?'Clear focus':'Focus on this']);
   if(!task.waitingFor&&canPlanDeadline(task))actions.push(['plan-deadline','Plan to deadline…']);
@@ -8394,7 +8411,8 @@ function openTaskMenu(id,anchor,x,y){
 
 function recurringTaskDate(task,anchor){
   if(!task?.repeat||task.repeat==='none')return '';
-  const day=anchor.dataset.block?anchor.dataset.taskDay:anchor.dataset.occurrence;
+  const data=anchor.closest('[data-occurrence]')?.dataset;
+  const day=data?.block?data.taskDay:data?.occurrence;
   return day&&taskOccursOn(task,new Date(day+'T12:00:00'))?day:'';
 }
 
@@ -8429,14 +8447,34 @@ function skipCalendarDate(task,anchor){
   const event=state.calendarEvents.find(item=>item.id===anchor.dataset.calendarEvent);
   const day=event?anchor.dataset.eventDay:recurringTaskDate(task,anchor);
   if(!day)return;
-  if(event&&!calendarEventOccurrences([event],new Date(day+'T00:00:00')).some(item=>eventOccurrenceDay(item)===day))return;
+  if(!event){setTaskSkipped(task.id,day);return;}
+  if(!calendarEventOccurrences([event],new Date(day+'T00:00:00')).some(item=>eventOccurrenceDay(item)===day))return;
   const previousOpenings=state.calendarOpenings;
-  const undo=saveCalendarSkip(event||task,event?'calendarEvents':'tasks',day);
+  const undo=saveCalendarSkip(event,'calendarEvents',day);
   if(!undo)return;
-  const message=event?.manual&&!repeats(event)?'Event canceled.':`Skipped ${shortScheduleDate(day)}.`;
-  if(activePanel==='imported-event'||activePanel==='event-editor')finishCalendarEdit();
-  confirmChange(message+(previousOpenings!==state.calendarOpenings?' Review opening is available.':''),undo);
-  $('#planner-heading').focus({preventScroll:true});
+  const message=event.manual&&!repeats(event)?'Event skipped.':`Skipped ${shortScheduleDate(day)}.`;
+  const resume=takeTodayBlockReturn();
+  if(['imported-event','event-editor','event-attendance'].includes(activePanel))finishCalendarEdit();
+  confirmChange(message+(previousOpenings!==state.calendarOpenings?' Review opening is available.':''),undo,`Skipped ${event.title}`);
+  if(resume)resume();
+  else $('#planner-heading').focus({preventScroll:true});
+}
+
+function setTaskSkipped(id,day,skip=true){
+  const task=state.tasks.find(item=>item.id===id);
+  const date=new Date(day+'T12:00:00');
+  if(!task||taskStatus(task,date)==='done'||repeats(task)&&(!skip||!taskOccursOn(task,date)))return;
+  if(skip&&(focusTimerUsesTask(id)||state.courseSessions.some(item=>item.timer.courseContext.taskId===id))){
+    toast('End the focus session for this task before skipping it.');
+    return;
+  }
+  if(confirmTaskEditorLeave(false,()=>setTaskSkipped(id,day,skip)))return;
+  const undo=saveCalendarSkip(task,'tasks',day,skip);
+  if(!undo)return;
+  if(['task-editor','calendar-block'].includes(activePanel))closePanel();
+  else (inSchedule()?$('#planner-heading'):currentTaskButton).focus({preventScroll:true});
+  const message=skip?(repeats(task)?`Skipped ${shortScheduleDate(day)}.`:'Task skipped.'):'Task restored.';
+  confirmChange(message,undo,`${skip?'Skipped':'Restored'} ${task.text}`);
 }
 
 function upcomingCalendarOpenings(now=Date.now()){
@@ -8572,27 +8610,32 @@ for(const selector of ['#garden-opening-review','#calendar-opening-review']){
   button.onclick=()=>openPanel('schedule-opening',button);
 }
 
-function saveCalendarSkip(record,collection,day){
+function saveCalendarSkip(record,collection,day,skip=true){
   const event=collection==='calendarEvents';
-  const singleEvent=event&&(!record.manual||!repeats(record));
-  const field=singleEvent?'skippedOccurrence':'excludedDays',previous=record[field],previousOpenings=state.calendarOpenings;
+  const single=(event&&!record.manual)||!repeats(record);
+  const field=single?(event?'skippedOccurrence':'skipped'):'excludedDays';
+  const previous=record[field],previousOpenings=state.calendarOpenings;
   const opening=event?canceledEventOpening(record,day):null;
   const mark=(latest,skip)=>{
     const current=latest[collection].find(item=>item.id===record.id);
-    if(!current)return false;
-    const excluded=singleEvent?current.skippedOccurrence===true:Boolean(current.excludedDays?.includes(day));
+    if(!current||!event&&single&&(current.done||repeats(current)))return false;
+    if(!event&&skip&&(focusTimerUsesTask(current.id,latest.timer)||
+      latest.courseSessions.some(item=>item.timer.courseContext.taskId===current.id)))return false;
+    const excluded=single?current[field]===true:Boolean(current.excludedDays?.includes(day));
     if(excluded===skip)return false;
-    if(singleEvent){
-      if(skip)current.skippedOccurrence=true;
-      else delete current.skippedOccurrence;
+    if(single){
+      if(skip)current[field]=true;
+      else delete current[field];
     }else current.excludedDays=skip?[...(current.excludedDays||[]),day]:current.excludedDays.filter(date=>date!==day);
     return true;
   };
   const occurrence=event&&calendarEventOccurrences([record],new Date(day+'T12:00:00')).find(item=>eventOccurrenceDay(item)===day);
   const slot=!event&&calendarTaskBlock(record,null,day);
-  const undo=withUndoDetails(latest=>mark(latest,false),[{title:event?record.title:record.text,
-    before:occurrence?undoEventTime(occurrence):slot?undoSlot(day,timeMinutes(scheduledTaskTime(record,day)),slot.minutes):undoDate(day),after:'Occurrence skipped'}]);
-  undo.redo=latest=>mark(latest,true);
+  const scheduled=occurrence?undoEventTime(occurrence):slot?calendarBlockTimeLabel({},slot):single&&!event?'Open task':undoDate(day);
+  const skipped=single?(event?'Event skipped':'Task skipped'):'Occurrence skipped';
+  const undo=withUndoDetails(latest=>mark(latest,!skip),[{title:event?record.title:record.text,
+    before:skip?scheduled:skipped,after:skip?skipped:scheduled}]);
+  undo.redo=latest=>mark(latest,skip);
   if(!undo.redo(state)){state.calendarOpenings=previousOpenings;return null;}
   if(!persist()){
     if(previous===undefined)delete record[field];
@@ -8691,7 +8734,7 @@ function finishOnePairedTask(id,button){
 function finishTaskFromDetails(button){
   const task=state.tasks.find(item=>item.id===button.dataset.finishTask);
   const day=new Date(button.dataset.completionDay+'T12:00:00');
-  if(!task||repeats(task)&&!taskOccursOn(task,day))return;
+  if(!task||task.skipped||repeats(task)&&!taskOccursOn(task,day))return;
   const done=button.dataset.done!=='true';
   if((taskStatus(task,day)==='done')===done){
     if(activePanel==='focus-task')refreshPanel();
@@ -8787,6 +8830,11 @@ taskMenu.addEventListener('click',async event=>{
   const task=state.tasks.find(item=>item.id===menuTaskId);
   if(action==='skip-date'&&menuAnchor){const anchor=menuAnchor;closeTaskMenu(false);skipCalendarDate(task,anchor);return;}
   if(!action||!task)return;
+  if(action==='skip-task'||action==='restore-skipped'){
+    closeTaskMenu(false);
+    setTaskSkipped(task.id,task.date||dayKey(),action==='skip-task');
+    return;
+  }
   if(action==='copy-title'){
     closeTaskMenu();
     let message;
@@ -8864,7 +8912,7 @@ for(const surface of [taskSidebar,calendarPanel]){
       if(item&&(item.manual||item.source)){
         event.preventDefault();closeTaskMenu(false);menuAnchor=calendarItem;
         const keyboard=event.clientX===0&&event.clientY===0;
-        showTaskMenu([['skip-date',item.manual&&!repeats(item)?'Cancel this event':'Skip this date']],calendarItem,keyboard?undefined:event.clientX,keyboard?undefined:event.clientY);
+        showTaskMenu([['skip-date',item.manual&&!repeats(item)?'Skip event':'Skip this date']],calendarItem,keyboard?undefined:event.clientX,keyboard?undefined:event.clientY);
       }
       return;
     }
@@ -10251,10 +10299,11 @@ function defaultEventCalendar(){
 const calendarEditScope=$('#calendar-edit-scope');
 let applyCalendarEditScope;
 const repeats=item=>Boolean(item?.repeat&&item.repeat!=='none');
-function chooseCalendarEditScope(day,apply,rule){
+function chooseCalendarEditScope(day,apply,rule,canSkip=false){
   $('#calendar-edit-scope-date').textContent=`Editing the occurrence on ${shortScheduleDate(day)}. Which dates should change?`;
   const following=calendarEditScope.querySelector('[data-scope="following"]');
   following.hidden=!rule;
+  calendarEditScope.querySelector('[data-scope="skip"]').hidden=!canSkip;
   $('#calendar-edit-scope-dates').textContent=rule?`Current dates · ${nextSeriesDates(rule,day).map(shortScheduleDate).join(', ')}`:'';
   applyCalendarEditScope=apply;
   calendarEditScope.showModal();
@@ -10356,7 +10405,10 @@ function saveFollowingTask(form){
 function openCalendarEvent(anchor,draft=null){
   const day=anchor?.dataset.eventDay,series=state.calendarEvents.find(item=>item.id===anchor?.dataset.calendarEvent);
   if(!draft&&day&&series?.manual&&repeats(series)){
-    chooseCalendarEditScope(day,scope=>openCalendarEvent(anchor,{scope,occurrenceDay:day}),eventSeriesRule(series));
+    chooseCalendarEditScope(day,scope=>{
+      if(scope==='skip')skipCalendarDate(null,anchor);
+      else openCalendarEvent(anchor,{scope,occurrenceDay:day});
+    },eventSeriesRule(series),true);
     return;
   }
   eventDraft=draft;
@@ -10564,7 +10616,7 @@ function calendarEventEditor(){
       ${following?'<div class="series-preview" data-series-preview aria-live="polite"></div>':''}
       </div>
       <footer class="panel-actions workspace-editor-footer">
-        ${event&&!following&&lastAnchor?.dataset.eventDay?`<button type="button" class="text-button" data-cancel-calendar-date>${repeats(event)?'Cancel this date':'Cancel this event'}</button>`:''}
+        ${event&&!following&&lastAnchor?.dataset.eventDay?`<button type="button" class="text-button" data-cancel-calendar-date>${repeats(event)?'Skip this date':'Skip event'}</button>`:''}
         ${event&&!occurrenceOnly&&!following?`<button type="button" class="text-button workspace-editor-danger" id="delete-calendar-event">${repeats(event)?'Delete series':'Delete event'}</button>`:''}
         <button class="panel-primary" data-save-calendar-entry>${following?'Save this and following':`Save ${type}`}</button></footer>
     </form>`;
@@ -11440,6 +11492,11 @@ root.addEventListener('click',e=>{
     if(btn.id==='subscription-notifications'){toggleNotifications();return;}
   }
   if(btn.hasAttribute('data-finish-task')){finishTaskFromDetails(btn);return;}
+  if(btn.dataset.skipTask){
+    const task=state.tasks.find(item=>item.id===btn.dataset.skipTask);
+    if(task)setTaskSkipped(task.id,btn.dataset.skipDay,!task.skipped);
+    return;
+  }
   if(activePanel==='focus-task'){
     if(Object.hasOwn(focusPlanViews,btn.dataset.focusPlanView)){
       if(focusPlanView===btn.dataset.focusPlanView)return;
@@ -11456,8 +11513,10 @@ root.addEventListener('click',e=>{
   if(handleTaskCaptureClick(btn))return;
   if(btn.dataset.openingChoice&&activePanel==='schedule-opening'){applyOpeningChoice(btn.dataset.openingChoice);return;}
   if(activePanel==='day-canvas-gap'&&(btn.dataset.canvasFit||btn.dataset.canvasCreate)){useDayCanvasGap(btn);return;}
-  if(btn.hasAttribute('data-cancel-calendar-date')&&lastAnchor?.dataset.calendarEvent){
-    skipCalendarDate(null,lastAnchor);return;
+  if(btn.hasAttribute('data-cancel-calendar-date')){
+    const anchor=activePanel==='event-attendance'?{dataset:{calendarEvent:attendanceTarget.eventId,eventDay:attendanceTarget.day}}:lastAnchor;
+    if(anchor?.dataset.calendarEvent)skipCalendarDate(null,anchor);
+    return;
   }
   if(btn.id==='open-reading-shelf'){
     $('#workspace-tabs [data-workspace="reading"]').click();
@@ -12370,6 +12429,7 @@ root.addEventListener('submit',e=>{
       reminderPopupAt:existing?.reminderAt===reminderAt?existing.reminderPopupAt:null,
       reminderHold:Number.isFinite(reminderAt)&&fields.has('reminderHold'),
       subtasks,comments,done:repeat==='none'&&existing?.done===true,
+      ...(existing?.skipped?{skipped:repeat==='none'}:{}),
       completedOn:sameRepeatType?existing.completedOn||'':'',completions:sameRepeatType?existing.completions||[]:[]
     };
     if(existing&&(taskDraft?.seriesOccurrence?['date','repeat','repeatEvery']:['date','time','repeat','repeatEvery'])

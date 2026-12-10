@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {customCalendarColor,eventColorAttributes,calendarCatalog,calendarSlotMinute,calendarTheme,eventCalendarColor,loadCalendars,visibleCalendarEvents} from '../dist/calendar-layers.js';
 import {scheduledRituals} from '../dist/daily-rituals.js';
-import {calendarBlocks,calendarEventFromFields} from '../dist/calendar.js';
+import {calendarAllDayTasks,calendarBlocks,calendarEventFromFields,calendarTaskBlock,focusTaskQueue} from '../dist/calendar.js';
 import {captureCalendarDay,copyCalendarDay,loadDayTemplates,previewCalendarDay} from '../dist/calendar-day-templates.js';
 import {loadProjectResources} from '../dist/project-planning.js';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readi
 import {loadReadingPlan,readingDay,readingWeekPlan,updatePageBookmark} from '../dist/reading-progress.js';
 import {readingIndexKey,readingRoomLayout,updateReadingRoom} from '../dist/reading-rooms.js';
 import {youtubeContent,youtubeLinks} from '../dist/youtube-embed.js';
-import {dayKey,STORAGE_KEY,freshState,loadState,loadTaskTypeCatalog,taskPriority,taskTypeDefinition} from '../dist/state.js';
+import {dayKey,STORAGE_KEY,freshState,loadState,loadTaskTypeCatalog,taskPriority,taskStatus,taskTypeDefinition} from '../dist/state.js';
 import {weeklyTaskTypeTime} from '../dist/weekly-planning.js';
 import {matchCommands} from '../dist/command-palette.js';
 import {exportCalendar} from '../dist/calendar-export.js';
@@ -28,6 +28,27 @@ import {gardenPropBounds,gardenScenery,gardenSceneryObject,snapGardenPoint,loadG
 import {activityRecord,actualActivityBlocks,actualActivityGap} from '../dist/actual-activities.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from '../dist/actual-day-draft.js';
 import {attendanceBlocks,attendanceRecord} from '../dist/event-attendance.js';
+
+test('a skipped task survives reload without a completion, scheduled blocks, or a focus queue entry',()=>{
+  const day='2026-12-10',date=new Date(day+'T12:00:00');
+  const state=freshState();
+  state.tasks=[
+    {id:'optional',text:'Optional reading',done:false,skipped:true,date:day,time:'13:00',
+      blocks:[{id:'extra',date:day,time:'14:00',minutes:30}]},
+    {id:'errand',text:'Optional errand',done:false,skipped:true,deadline:day}
+  ];
+  state.activeTask='optional';
+  const saved=loadState({getItem:()=>JSON.stringify(state)});
+  assert.equal(taskStatus(saved.tasks[0],date),'skipped');
+  assert.equal(saved.tasks[0].done,false);
+  assert.equal(saved.activeTask,null);
+  assert.deepEqual(focusTaskQueue(saved.tasks,date),[]);
+  assert.deepEqual(calendarBlocks(saved.tasks,date),[]);
+  assert.deepEqual(calendarAllDayTasks(saved.tasks,date,true),[]);
+  assert.equal(calendarTaskBlock(saved.tasks[0],'extra',day),null);
+  delete saved.tasks[0].skipped;
+  assert.equal(calendarBlocks(saved.tasks,date).length,2);
+});
 
 test('task type defaults upgrade older catalogs and preserve explicit clearing',()=>{
   const old=[{id:'reading',label:'Read',color:'#548e8d'},{id:'exam',label:'Exam prep',color:'rose'}];

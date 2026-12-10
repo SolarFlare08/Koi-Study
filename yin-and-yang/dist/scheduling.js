@@ -450,7 +450,7 @@ export function projectHealth(state,now=new Date()){
 }
 
 export function canPlanDeadline(task) {
-  return !task.done && Number.isInteger(task.estimate) && task.estimate > 0 && Boolean(task.deadline);
+  return !task.done && !task.skipped && Number.isInteger(task.estimate) && task.estimate > 0 && Boolean(task.deadline);
 }
 
 function bookedTaskTime(task, now, through, occurrence){

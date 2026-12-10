@@ -135,6 +135,7 @@ export function scheduledTaskTime(task,occurrence){
 const scheduledTaskMinutes=(task,occurrence)=>task.occurrenceMinutes?.[occurrence]??(taskScheduleOn(task,occurrence).minutes||task.estimate||defaultBlockMinutes);
 
 export function calendarTaskBlock(task,blockId,occurrence){
+  if(task.skipped)return null;
   const date = new Date(`${occurrence}T00:00:00`);
   const entry = blockId
     ? task.blocks?.find(block => block.id === blockId && block.date === occurrence)
@@ -476,6 +477,7 @@ export function calendarBlocks(tasks, date, events=[]) {
   const today = dayKey(date);
   const yesterday = dayKey(previous);
   for (const task of tasks) {
+    if(task.skipped)continue;
     for (const day of [today,yesterday]) {
       const schedules=(task.blocks||[]).filter(entry=>entry.date===day&&(!entry.taskDay||!task.excludedDays?.includes(entry.taskDay)));
       const time=scheduledTaskTime(task,day);
@@ -499,12 +501,12 @@ export function calendarBlocks(tasks, date, events=[]) {
 }
 
 export function openFocusBlock({task,occurrence,taskDay=occurrence}){
-  return !task.done&&task.completedOn!==taskDay&&!task.completions?.includes(taskDay);
+  return !task.done&&!task.skipped&&task.completedOn!==taskDay&&!task.completions?.includes(taskDay);
 }
 
 export function calendarAllDayTasks(tasks,date,showCompleted){
   const day=dayKey(date);
-  return tasks.filter(task=>!taskScheduleOn(task,day).time&&(taskOccursOn(task,date)||!task.date&&task.deadline===day)&&
+  return tasks.filter(task=>!task.skipped&&!taskScheduleOn(task,day).time&&(taskOccursOn(task,date)||!task.date&&task.deadline===day)&&
     (showCompleted||taskStatus(task,date)!=='done'));
 }
 
@@ -526,6 +528,7 @@ export function nextCalendarWorkDay(from,{tasks,events,showCompleted=false,hasFo
     if(+first<+end)windows.push({first,end});
   };
   for(const task of tasks){
+    if(task.skipped)continue;
     for(const block of task.blocks||[]){
       const start=parse(block.date);
       add(start,shiftDay(start,timeMinutes(block.time)+block.minutes>minutesPerDay?2:1));

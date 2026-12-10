@@ -57,6 +57,7 @@ export function taskScheduleOn(task,day){
 }
 
 export function taskOccursOn(task, date) {
+  if(task.skipped)return false;
   const day = dayKey(date);
   const rule=taskScheduleOn(task,day);
   if (!rule.date || rule.date > day || rule.repeatBefore&&day>=rule.repeatBefore ||
@@ -80,6 +81,7 @@ export function normalizeSeriesSchedule(value){
 }
 
 export function taskStatus(task, date = new Date()) {
+  if(task.skipped)return 'skipped';
   const today = dayKey(date);
   if (task.repeat === 'none' || !task.repeat) {
     if (task.done) return 'done';
@@ -194,6 +196,7 @@ function loadTask(task) {
   const repeat = Object.hasOwn(taskFrequencies,task.repeat) ? task.repeat : 'none';
   return {
     id:task.id, text:task.text, done:task.done,
+    ...(repeat==='none'&&!task.done&&task.skipped===true?{skipped:true}:{}),
     description:typeof task.description === 'string' ? task.description : '',
     ...(Array.isArray(task.journalEntryIds)?{journalEntryIds:[...new Set(task.journalEntryIds.filter(id=>typeof id==='string'&&id))]}:{}),
     resumeNote:typeof task.resumeNote==='string'?task.resumeNote.slice(0,500):'',
@@ -473,7 +476,7 @@ export function loadState(storage) {
       .map(filter=>({...filter,pinned:filter.pinned===true}));
     if (Array.isArray(raw.plannerLabels)) base.plannerLabels=raw.plannerLabels.filter(label=>typeof label==='string'&&label.length>0&&label.length<=40);
     if (Array.isArray(raw.taskActivity)) base.taskActivity=raw.taskActivity.filter(event=>event&&typeof event.id==='string'&&typeof event.taskId==='string'&&typeof event.text==='string'&&Number.isFinite(event.at));
-    base.activeTask=base.tasks.some(t=>t.id===raw.activeTask&&!t.done)?raw.activeTask:null;
+    base.activeTask=base.tasks.some(t=>t.id===raw.activeTask&&!t.done&&!t.skipped)?raw.activeTask:null;
     if(base.activeTask&&isDay(raw.activeTaskDay))base.activeTaskDay=raw.activeTaskDay;
     const plan=raw.tomorrowPlan;
     const pin=raw.tomorrowPin;
@@ -798,7 +801,7 @@ export function pendingTaskCompletion(state){
     if(!session.completionDay||!isDay(session.completionDay))continue;
     const taskId=focusCompletionTaskId(session);
     const task=state.tasks.find(item=>item.id===taskId),day=new Date(session.completionDay+'T12:00:00');
-    if(task&&!task.done&&(!task.repeat||task.repeat==='none'||taskStatus(task,day)==='todo'))return {session,task,day};
+    if(task&&!task.done&&!task.skipped&&(!task.repeat||task.repeat==='none'||taskStatus(task,day)==='todo'))return {session,task,day};
   }
   return null;
 }
