@@ -1,4 +1,10 @@
 export const releases = [
+  {version:'7.0.0',date:'2026-12-09',title:'Today brings the day together',changes:[
+    'Open Today from the toolbar or search for a plan with the current task, schedule, ready work, and due reminders. Start the timer or jump straight to planning and capture tools.',
+    'Browse earlier dates in Day review. Compare booked and recorded focus and see logged activity, attendance, and Stitchbook sessions together. Open that date in Calendar’s Actual time.',
+    'Turn the day into an editable Journal recap with actual time, completions, and saved handoffs. The draft can be reopened from Today.',
+    'Timer finish alerts can be acknowledged inside Today. Web and Windows builds check for missing app modules before packaging. Existing local data and backups remain compatible.'
+  ]},
   {version:'6.4.23',date:'2026-12-09',title:'Stitchbook timers in Actual time',changes:[
     'Start a timer on a crochet project, then stop and save it to the project’s time history and Calendar’s Actual time. Timers keep running through refreshes.'
   ]},

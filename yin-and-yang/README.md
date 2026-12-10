@@ -2,7 +2,9 @@
 
 A silent, fullscreen study garden built with HTML, CSS, and native JavaScript modules. No dependencies or backend. Spotify is optional and uses its official embedded player; the app cannot control other applications on the computer.
 
-Run `npm run dev` and open http://localhost:5173. Run `npm test` for timer and persistence checks, or `npm run build` for module syntax checks. The `dist` directory is the deployable app and can be served by any static web host.
+Run `npm run dev` and open http://localhost:5173. Run `npm test` for app checks, or `npm run build` to check syntax, browser imports, and local assets. The `dist` directory is the deployable app and can be served by any static web host.
+
+In 7.0, open **Today** to see your schedule, current task, ready work, and reminders. **Review** compares booked and recorded focus, brings in logged activities and Stitchbook sessions, and opens the selected date in Calendar. **Write journal recap** creates an editable draft from that day’s work. Existing profiles and backups continue to load.
 
 For system-wide capture on Windows, run `npm run capture-hotkey -- 5178` in a second terminal from this folder. Substitute the port printed by your dev server. If the server was running before the update, restart it first. The helper uses the Windows .NET Framework compiler and stays in the tray until you quit it. **Ctrl+Alt+N** opens a note near the pointer, **Ctrl+Enter** saves it, and **Esc** hides the window with the draft intact. Saved notes appear under **Captured thoughts** in the app. The browser capture shortcut also works while the helper is closed.
 

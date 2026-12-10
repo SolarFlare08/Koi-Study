@@ -461,7 +461,7 @@ internal sealed class Desktop : Form
         })()");
         await VerifyScript(@"document.activeElement.name==='description' && document.activeElement.value==='Bring the sketches' &&
             document.activeElement.selectionStart===2", "The detailed task editor did not restore its draft and selection.");
-        await view.ExecuteScriptAsync("document.querySelector('#task-editor-form .task-detail-footer .panel-primary').click()");
+        await view.ExecuteScriptAsync("document.querySelector('#task-editor-form .workspace-editor-footer .panel-primary').click()");
         await VerifyScript(@"JSON.parse(localStorage.getItem('yin-and-yang.v1')).tasks.some(task=>task.text==='Planner draft' &&
             task.description==='Bring the sketches')", "The resumed Planner task could not be saved.");
     }
@@ -496,20 +496,29 @@ internal sealed class Desktop : Form
             dispatchEvent(new StorageEvent('storage',{key:'yin-and-yang.v1'}));
             window.sawResumeVerification=false;
             window.chrome.webview.addEventListener('message',e=>{if(e.data?.type==='system-resume')window.sawResumeVerification=true;});
-            const clock=Date.now;Date.now=()=>clock()+90000;
+            window.recoveryVerifyClock=Date.now;Date.now=()=>window.recoveryVerifyClock()+90000;
         })()");
         SendMessage(Handle, PowerBroadcast, (IntPtr)ResumeAutomatic, IntPtr.Zero);
         await VerifyScript(@"window.sawResumeVerification && (function(){
             const state=JSON.parse(localStorage.getItem('yin-and-yang.v1'));
             return state.timer.mode==='break' && state.history.filter(h=>h.id==='sleep-verification').length===1;
         })()", "Windows resume did not recover the expired timer.");
-        await VerifyScript(@"!document.querySelector('#timer-recovery').hidden &&
-            document.querySelector('#open-recovered-session').dataset.replaySession==='sleep-verification' &&
-            document.querySelector('#timer-recovery-message').textContent.endsWith('Break ready')",
+        await VerifyScript(@"!document.querySelector('#timer-finish-notice').hidden &&
+            document.querySelector('#open-timer-finish-session').dataset.replaySession==='sleep-verification' &&
+            document.querySelector('#timer-finish-message').textContent.startsWith('Ended at ') &&
+            document.querySelector('#timer-finish-message').textContent.includes('Your break is ready')",
             "Windows resume did not show the recovery summary.");
-        await view.ExecuteScriptAsync("document.querySelector('#open-recovered-session').click()");
+        await view.ExecuteScriptAsync("document.querySelector('#open-timer-finish-session').click()");
         await VerifyScript("Boolean(document.querySelector('.replay-summary'))", "The recovery summary did not open the recorded session.");
         await VerifyKey("Escape", "Escape", 27);
+        await view.ExecuteScriptAsync(@"document.querySelector('#garden-today').click();
+            document.querySelector('[data-today-view=review]').click()");
+        await VerifyScript(@"document.querySelector('#today-dashboard').open &&
+            document.querySelector('#today-dashboard-title').textContent==='Day review' &&
+            document.querySelector('.today-review-totals').textContent.includes('1 min')",
+            "Today did not show the recovered session in Day review.");
+        await view.ExecuteScriptAsync(@"document.querySelector('[data-today-close]').click();
+            Date.now=window.recoveryVerifyClock;delete window.recoveryVerifyClock;");
 
         var inbox = Path.Combine(profile, "Capture");
         Directory.CreateDirectory(inbox);

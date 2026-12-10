@@ -1,5 +1,15 @@
 // Keep feature instructions separate from the guide UI so they can be updated together with the app.
 export const helpTopics = [
+  {id:'today-dashboard',group:'Start here',title:'Plan and review the day with Today',
+    summary:'See your schedule, next work, reminders, and actual time in one place.',
+    steps:['Choose `Today` in Garden’s toolbar or beside Help in another workspace. You can also find `Today dashboard` with Ctrl+K. Use `Plan` to see the current task, today’s commitments, ready tasks, overdue deadlines, and due reminders.',
+      'Select a scheduled item to find it in Calendar. Open any ready task to review or edit it. Use `Start timer` or `Continue timer` to work with the current Garden timer.',
+      'Use `Quick add`, `Replan today`, `Plan tomorrow`, or `Note inbox` below the plan. These open the existing tools with your current data.',
+      'Switch to `Review` and use the date picker or arrows to browse earlier dates. Compare the focus that is currently booked on that date with actual recorded focus. Overlapping focus bookings count once.',
+      'Recorded work includes saved focus sessions, manually logged activities, confirmed attendance, and Stitchbook timer sessions. Choose `Actual time` for the detailed Calendar timeline.',
+      'Choose `Write journal recap` to open an editable draft with the date’s totals, completions, and saved session handoffs. Open it again from Today to resume that recap draft.'],
+    action:'today-dashboard',actionLabel:'Open Today',related:['garden-home','focus-replay','day-recap','journal'],
+    keywords:'dashboard daily plan review work log booked actual reflection write journal recap'},
   {id:'timer-recovery',group:'Focus & rest',title:'Resume the timer after sleep',
     summary:'See what happens to a running or paused timer when the device wakes.',
     steps:['A running timer follows its saved end time. Return to Garden after sleep to see the remaining time or the next phase. A paused timer keeps the same time left.',
@@ -1185,11 +1195,12 @@ export const helpTopics = [
     steps:['Open Journal → `New entry`, or click a date’s Journal ritual in Calendar.',
       'Start blank or choose a template and select `Insert template`. Use `Save as template` to reuse the current draft text in another entry.',
       'To write about real work, set the entry date and open `Reflect on a work session`. Choose a recorded focus session and select `Insert reflection`. Its task names, focused time for that date, and any saved handoffs are added below your writing. Edit the inserted text like any other part of the entry.',
+      'For a full-day reflection, open `Today → Review → Write journal recap`. This creates a separate draft for the selected date and keeps any other journal drafts.',
       'Add a title and write your entry. Choose the date, optional mood, and an optional crochet project above the writing area. Add comma-separated tags and themes to make entries easier to find.',
       'Your draft saves as you type. Look for `Draft saved` below the word count after an edit. It clears after a moment. Reopen a draft from the library to restore your cursor or selection. Choose `Mark complete` when you want it to count toward that date’s Journal ritual.',
       'Search the journal library or Ctrl+K to find an entry. Click its title to edit it. Deleting asks for confirmation and offers Undo after deletion.'],
     tip:'Drafts and completed entries are saved locally and included in backups.',
-    action:'journal', actionLabel:'Open Journal', related:['journal-two-page','journal-commitments','daily-rituals','journal-patterns','journal-anniversaries','backup']
+    action:'journal', actionLabel:'Open Journal', related:['today-dashboard','journal-two-page','journal-commitments','daily-rituals','journal-patterns','journal-anniversaries','backup']
   },
   {
     id:'journal-patterns', group:'Reading & journal', title:'Find journal patterns and write weekly reflections',

@@ -364,7 +364,8 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       const form=event.currentTarget,data=new FormData(form);
       const record={id:draftId,draft:true,draftFor:entryId||'',title:data.get('title'),body:body.value,cursor:readCursor(),
         date:data.get('date')||form.dataset.date,mood:data.get('mood'),projectId:data.get('projectId'),
-        tags:journalLabels(data.get('tags')),themes:journalLabels(data.get('themes')),updatedAt:Date.now()};
+        tags:journalLabels(data.get('tags')),themes:journalLabels(data.get('themes')),updatedAt:Date.now(),
+        ...(item?.digestDay?{digestDay:item.digestDay}:{})};
       const next=loadJournal(storage).filter(entry=>entry.id!==draftId);
       next.push(record);
       clearTimeout(statusTimer);
@@ -619,6 +620,15 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     openAnniversaries(){setView('anniversaries');$('#journal-anniversaries-title').focus();},
     openPatterns(){setView('patterns');$('[data-journal-view="patterns"]').focus();},
     refresh:render,
+    openDigest(date,body){
+      entries=loadJournal(storage);
+      let draft=entries.find(item=>item.draft&&item.digestDay===date);
+      if(!draft){
+        draft={id:crypto.randomUUID(),draft:true,digestDay:date,date,title:'Day review',body,updatedAt:Date.now()};
+        save([...entries,draft],false);
+      }
+      open(draft,add,date);
+    },
     openEntry(id){
       entries=loadJournal(storage);
       const item=entries.find(entry=>entry.id===id);

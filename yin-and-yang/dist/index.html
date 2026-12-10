@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="./release-five.css">
   <link rel="stylesheet" href="./command-prompt.css">
   <link rel="stylesheet" href="./workspace-ui.css">
+  <link rel="stylesheet" href="./today-dashboard.css">
 </head>
 <body>
   <main id="app" data-workspace="focus" aria-label="Yin and Yang study garden">
@@ -27,7 +28,7 @@
     <aside id="garden-snapshot" hidden><span id="garden-snapshot-date"></span><button type="button" data-open-postcard>Export view</button><button id="garden-snapshot-close" type="button">Return to today</button></aside>
     <header class="topbar">
       <nav id="objects" aria-label="Garden shortcuts">
-        <button class="garden-action" type="button" data-panel="progress" aria-label="Today’s focus" title="Today’s focus" aria-haspopup="dialog" aria-expanded="false"><span data-icon="sprout" aria-hidden="true"></span>Today</button>
+        <button id="garden-today" class="garden-action" type="button" data-panel="progress" title="Today’s plan and review" aria-haspopup="dialog" aria-expanded="false"><span data-icon="sprout" aria-hidden="true"></span>Today</button>
         <button id="edit-current-landscape" class="garden-action" type="button" data-panel="garden-studio" aria-label="Edit landscape" title="Edit landscape" aria-haspopup="dialog" aria-expanded="false"><span data-icon="mountain" aria-hidden="true"></span>Landscape</button>
         <button id="garden-appearance-shortcut" class="garden-action garden-quick-setting" type="button" data-panel="appearance" aria-label="Appearance" title="Appearance" aria-haspopup="dialog" aria-expanded="false"><span data-icon="appearance" aria-hidden="true"></span></button>
         <button id="garden-music-shortcut" class="garden-action garden-quick-setting" type="button" data-panel="music" aria-label="Music &amp; video" title="Music &amp; video" aria-haspopup="dialog" aria-expanded="false"><span data-icon="music" aria-hidden="true"></span></button>
@@ -345,6 +346,7 @@
       </div>
     </nav>
     <div class="help-dock secondary">
+      <button id="workspace-today" class="help-launch" type="button" aria-haspopup="dialog" aria-expanded="false" hidden><span data-icon="sprout" aria-hidden="true"></span><span>Today</span></button>
       <button class="help-launch sandbox-launch" type="button" data-open-admin aria-label="Open Admin sandbox controls" aria-haspopup="dialog" aria-expanded="false" hidden><span data-icon="sliders" aria-hidden="true"></span><span>Sandbox</span></button>
       <button id="open-recent-undo" class="help-launch" type="button" aria-haspopup="dialog" aria-controls="recent-undo" hidden><span data-icon="reset" aria-hidden="true"></span><span>Recent undo</span></button>
       <button id="open-help" class="help-launch" type="button" aria-label="Open Help" aria-haspopup="dialog" aria-controls="help-guide" aria-keyshortcuts="F1" title="Help and how-to guides (F1)"><span data-icon="help"></span><span>Help</span></button>
@@ -400,6 +402,27 @@
     <dialog id="backup-dialog" class="workspace-dialog" aria-labelledby="backup-title"></dialog>
     <dialog id="command-palette" class="workspace-dialog" aria-labelledby="command-title"></dialog>
     <footer class="sr-only"><span id="saved-status">Saved on this device</span></footer>
+    <dialog id="today-dashboard" class="workspace-dialog" aria-labelledby="today-dashboard-title">
+      <header class="today-heading">
+        <div><p data-today-date-label></p><h2 id="today-dashboard-title" tabindex="-1">Today</h2></div>
+        <div class="today-view-control" role="group" aria-label="Today view">
+          <button type="button" data-today-view="plan" aria-pressed="true">Plan</button>
+          <button type="button" data-today-view="review" aria-pressed="false">Review</button>
+        </div>
+        <button type="button" class="today-close icon-button" data-today-close aria-label="Close Today"><span data-icon="close" aria-hidden="true"></span></button>
+      </header>
+      <div class="today-date-tools" hidden>
+        <button type="button" data-today-prev aria-label="Previous day"><span data-icon="left" aria-hidden="true"></span></button>
+        <label><span class="sr-only">Review date</span><input type="date" data-today-date required></label>
+        <button type="button" data-today-next aria-label="Next day"><span data-icon="right" aria-hidden="true"></span></button>
+      </div>
+      <section class="today-timer-notice" aria-labelledby="today-notice-title" hidden>
+        <div><strong id="today-notice-title"></strong><p data-today-notice-message></p></div>
+        <button type="button" data-today-action="timer-details">Session details</button>
+        <button type="button" data-today-action="timer-ack">Acknowledge</button>
+      </section>
+      <div data-today-body></div>
+    </dialog>
     <div id="panel-root"></div>
     <dialog id="mistake-dialog" class="workspace-dialog" aria-labelledby="mistake-title"></dialog>
     <dialog id="bundle-dialog" class="workspace-dialog" aria-labelledby="bundle-editor-title"></dialog>

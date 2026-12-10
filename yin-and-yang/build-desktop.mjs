@@ -48,7 +48,7 @@ async function build(){
   if(flag&&(flag!=='--sdk-bin'||!localBin||extra.length))throw new Error('Usage: npm run desktop:build -- --sdk-bin "path to SDK DLLs"');
   const compiler=join(process.env.WINDIR||'C:/Windows','Microsoft.NET','Framework64','v4.0.30319','csc.exe');
   if(!existsSync(compiler))throw new Error('The Windows .NET Framework compiler is required.');
-  if(!existsSync(join(repository,'dist','reading-bookends.js')))throw new Error('The Garden files are incomplete. Include dist/reading-bookends.js.');
+  run(process.execPath,['--experimental-vm-modules',join(repository,'check-syntax.mjs'),'--browser-only']);
   mkdirSync(release,{recursive:true});
   const [core,forms,loader]=await sdkLibraries(localBin);
   for(const file of [core,forms,loader])if(!existsSync(file))throw new Error('Missing WebView2 dependency '+file);

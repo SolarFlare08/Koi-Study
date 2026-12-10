@@ -27,6 +27,8 @@ import {comparisonPostcardPng,postcardPng,weeklyPostcardPng} from './garden-post
 import {crochetCountChangeLabel,crochetResumeDetails,installCrochet,loadCrochet} from './crochet.js';
 import {installJournal,loadJournal} from './journal.js';
 import {journalWorkSessions} from './journal-work.js';
+import {installTodayDashboard} from './today-dashboard.js';
+import {todayOverview,todayReflection} from './today-overview.js';
 import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId,stickyPinIds} from './sticky-notes.js';
 import {loadNoteAreas} from './notes-board.js';
 import {currentPageBookmark,ratingTier,radiantRatingLabels} from './reading-progress.js';
@@ -667,6 +669,9 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
   fileSelection:fileJournalSelection,
   onChange:()=>{if(inSchedule())renderCalendar();}
 });
+const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan:todayPlan,runAction:runTodayAction,
+  getOverview:date=>todayOverview(state,{date,now:new Date(),tasks:gardenTasks(),
+    events:visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),crochet:crochet.sessionBlocks(date)})});
 const stickyBoard=installStickyNotes({root:$('#notes-workspace'),getNotes:()=>state.stickyNotes,getTasks:gardenTasks,getRelated:relatedNoteTargets,saveNotes:saveStickyNotes,
   getAreas:()=>state.noteAreas,saveAreas:saveStickyAreas,
   getPins:()=>state.notePins,savePins:saveStickyPins,
@@ -1007,6 +1012,7 @@ function showWorkspace(next){
   if(next==='reading')reading.render();
   focusNotes.update(next==='focus'?focusedTask():null,next==='focus');
   $('#objects').hidden=next!=='focus';
+  $('#workspace-today').hidden=next==='focus';
   $('#garden-tools').hidden=next!=='focus';
   $('#garden-settings').hidden=next!=='focus';
   taskToggle.hidden=next!=='focus';
@@ -1059,8 +1065,81 @@ function visitWorkspace(name){
   try{button.click();}finally{internalWorkspaceVisit=previous;}
   return button;
 }
+function todayPlan(){
+  const now=new Date(),day=dayKey(now),timer=state.timer;
+  const tasks=gardenTasks(),current=focusedTask(now),next=nextGardenCommitment(now,tasks);
+  const due=tasks.filter(task=>taskStatus(task,now)!=='done'&&task.deadline&&task.deadline<=day)
+    .sort((a,b)=>a.deadline.localeCompare(b.deadline));
+  const reminders=reminderTasks(now).filter(task=>reminderDue(task,now)&&!due.some(item=>item.id===task.id));
+  return {current,timerTitle:timer.mode==='break'?'Rest timer':'',...todayTimerStatus(),
+    next:next?`${next.title} · ${commitmentTime(new Date(next.start),now)}`:'',
+    queue:gardenFocusQueue(now,tasks).filter(task=>task.id!==current?.id).slice(0,4).map(task=>({task,minutes:task.estimate})),
+    attention:[...due.map(task=>({task,reason:task.deadline<day?'Overdue':'Due today'})),
+      ...reminders.map(task=>({task,reason:'Reminder due'}))].slice(0,5),
+    inboxCount:availableCaptures().length};
+}
+function todayTimerStatus(){
+  const {status}=state.timer;
+  return {timerStatus:status==='overtime'?'Overtime':status==='running'?'Timer running':status==='paused'?'Timer paused':'Timer ready',
+    timerLabel:['overtime','running'].includes(status)?'Open timer':status==='paused'?'Continue timer':'Start timer',
+    notice:state.timerFinishNotice};
+}
+function todayButton(){
+  return $(workspace==='focus'?'#garden-today':'#workspace-today');
+}
+function openToday(anchor=todayButton(),view){
+  if(closePanel(false)===false)return;
+  closeTaskMenu(false);
+  checkCompletion();
+  todayDashboard.open(anchor,view);
+  todayDashboard.updateTimer(todayTimerStatus());
+}
+function runTodayAction(action,fields,model,origin){
+  if(action==='timer-ack'){$('#dismiss-timer-finish-notice').click();return;}
+  if(action==='timer-details'){$('#open-timer-finish-session').click();return;}
+  if(action==='journal'){
+    visitWorkspace('journal');
+    if(workspace==='journal')journal.openDigest(model.day,todayReflection(model));
+    return;
+  }
+  if(action==='planned'||action==='actual'){
+    if(openSchedule('calendar',origin,model.date)){
+      const layer=action==='planned'?'planned':'actual';
+      if(scheduleLayer!==layer)$('[data-calendar-activity="'+layer+'"]').click();
+      else if(!planner.calendarVisible())planner.setCalendarLayout('day',model.date);
+    }
+    return;
+  }
+  if(action==='block'){
+    const block=JSON.parse(fields.destination);
+    if(block.eventId||block.start!==undefined){showScheduledBlock(block,true);return;}
+    action='task';
+    fields={taskId:block.taskId};
+  }
+  if(action==='task'){
+    if(!state.tasks.some(task=>task.id===fields.taskId)){
+      toast('This task is no longer in Planner.');origin.focus({preventScroll:true});return;
+    }
+    visitWorkspace('planner');
+    if(workspace==='planner')openTaskEditor(fields.taskId,$('#planner-heading'));
+    return;
+  }
+  if(action==='timer'||action==='queue'||action==='quick-add'){
+    visitWorkspace('focus');
+    if(workspace!=='focus')return;
+    if(action==='queue'){openPanel('focus-task',currentTaskButton);return;}
+    if(action==='quick-add'){openPanel('quick-task',currentTaskButton);return;}
+    checkCompletion();
+    if(!['running','overtime'].includes(state.timer.status))timerButton.click();
+    timerButton.focus({preventScroll:true});
+    return;
+  }
+  const routes={planner:'planner',replan:'replan',tomorrow:'tomorrow',inbox:'capture-inbox',recap:'day-recap','focus-history':'progress'};
+  if(routes[action])runHelpAction(routes[action]);
+}
 function relatedNoteTargets(){
   return [
+    action('Today dashboard','Open the plan and day review','agenda today review journal recap work log',()=>openToday()),
     ...readingShelf(state.dailyRituals,state.readingNotes,state.finishedBooks,state.libraryBooks).map(book=>({kind:'book',id:book.id,title:book.author?`${book.title} · ${book.author}`:book.title})),
     ...state.projects.map(project=>({kind:'project',id:project.id,title:project.name})),
     ...loadJournal(storage).map(entry=>({kind:'journal',id:entry.id,title:`${entry.title} · ${entry.date}`}))
@@ -1176,6 +1255,7 @@ function commandEntries(includeArchived=false){
 }
 
 function runHelpAction(action){
+  if(action==='today-dashboard'){openToday();return;}
   if(action==='admin-sandbox'){
     openPanel('admin-sandbox',adminSandbox?$('[data-open-admin]'):$('#open-help'));return;
   }
@@ -2760,6 +2840,7 @@ function stopTimerFinish(){
 function renderTimerFinishNotice(){
   const notice=state.timerFinishNotice,panel=$('#timer-finish-notice');
   if(ringingTimerId&&(notice?.id!==ringingTimerId||notice.acknowledged))stopTimerFinish();
+  todayDashboard.updateTimer(todayTimerStatus());
   panel.hidden=!notice;
   if(!notice)return;
   const title=$('#timer-finish-title'),message=$('#timer-finish-message');
@@ -3367,6 +3448,7 @@ taskBoardToggle.onclick=()=>{
 };
 $('#close-task-sidebar').onclick=()=>{setTaskSidebar(false);taskToggle.focus();};
 document.querySelectorAll('[data-panel]').forEach(el=>el.onclick=()=>{
+  if(el.id==='garden-today'){openToday(el);return;}
   if(el===taskToggle){
     if(!desktopTasks.matches&&inSchedule()){closeCalendar();setTaskSidebar(true);taskToggle.focus();}
     else setTaskSidebar(taskSidebar.hidden);
@@ -3375,6 +3457,7 @@ document.querySelectorAll('[data-panel]').forEach(el=>el.onclick=()=>{
   if(el.id==='garden-tools'){gardenToolQuery='';lastGardenTool='';}
   if(activePanel===el.dataset.panel&&lastAnchor===el)closePanel();else openPanel(el.dataset.panel,el);
 });
+$('#workspace-today').onclick=event=>openToday(event.currentTarget);
 function syncFocusMode(){
   const enabled=state.focusMode;
   if(app.classList.contains('focus-view')===enabled)return;
