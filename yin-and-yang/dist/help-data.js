@@ -1184,6 +1184,7 @@ export const helpTopics = [
     summary:'Use a spacious editor with visible date, mood, and project fields.',
     steps:['Open Journal → `New entry`, or click a date’s Journal ritual in Calendar.',
       'Start blank or choose a template and select `Insert template`. Use `Save as template` to reuse the current draft text in another entry.',
+      'To write about real work, set the entry date and open `Reflect on a work session`. Choose a recorded focus session and select `Insert reflection`. Its task names, focused time for that date, and any saved handoffs are added below your writing. Edit the inserted text like any other part of the entry.',
       'Add a title and write your entry. Choose the date, optional mood, and an optional crochet project above the writing area. Add comma-separated tags and themes to make entries easier to find.',
       'Your draft saves as you type. Look for `Draft saved` below the word count after an edit. It clears after a moment. Reopen a draft from the library to restore your cursor or selection. Choose `Mark complete` when you want it to count toward that date’s Journal ritual.',
       'Search the journal library or Ctrl+K to find an entry. Click its title to edit it. Deleting asks for confirmation and offers Undo after deletion.'],

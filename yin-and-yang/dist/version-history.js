@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.22',date:'2026-12-09',title:'Journal reflections from recorded work',changes:[
+    'Choose a focus session from the entry’s date and insert an editable reflection with its task names, actual time, and saved handoffs.'
+  ]},
   {version:'6.4.21',date:'2026-12-09',title:'Quick reading logs from the shelf',changes:[
     'Use the plus button on any book spine to save a page, chapter, or short note without opening the book.'
   ]},

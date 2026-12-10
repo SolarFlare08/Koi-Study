@@ -6,6 +6,7 @@ import {calendarFocusKey,calendarFocusTotals} from '../dist/calendar.js';
 import {createBackup,readBackup} from '../dist/backup.js';
 import {examPlan} from '../dist/exam-plans.js';
 import {handoffLink,saveSessionHandoff,sessionTaskHandoffs} from '../dist/session-handoff.js';
+import {journalWorkReflection,journalWorkSessions} from '../dist/journal-work.js';
 
 test('paired tasks credit both bookings without counting elapsed time twice',()=>{
   let state=freshState();
@@ -98,6 +99,27 @@ test('paired handoffs preserve a prior solo handoff and survive recording and ba
   ]);
   const cleared={...saved,...saveSessionHandoff(saved,first,null)};
   assert.deepEqual(sessionTaskHandoffs(cleared).map(item=>item.taskId),[second.id]);
+});
+
+test('Journal reflects the selected day’s actual focus once and keeps both task handoffs',()=>{
+  const state=freshState(),day='2026-12-09';
+  const start=+new Date('2026-12-08T23:56'),at=mins=>start+mins*60000;
+  const first={id:'first',text:'Lecture'},second={id:'second',text:'Notes'};
+  state.tasks=[first,second];
+  startPause(state,start,first.id);
+  assert.ok(setPairedFocusTask(state.timer,{id:second.id,title:second.text},at(2)));
+  startPause(state,at(5));
+  startPause(state,at(8));
+  Object.assign(state.timer,saveSessionHandoff(state.timer,first,{resumeLocation:'31:20'}));
+  Object.assign(state.timer,saveSessionHandoff(state.timer,second,{resumeNote:'Finish the diagram'}));
+  record(state,'completed',at(11),{early:true});
+  const [session]=journalWorkSessions(state.history,day);
+  assert.equal(session.duration,4*60000);
+  assert.equal(session.title,'Lecture + Notes');
+  assert.match(journalWorkReflection(session),/Time worked: 4 min/);
+  assert.match(journalWorkReflection(session),/Handoff for Lecture:\nStopping point: 31:20/);
+  assert.match(journalWorkReflection(session),/Handoff for Notes:\nNext step: Finish the diagram/);
+  assert.equal(journalWorkSessions(state.history,'2026-12-10').length,0);
 });
 
 test('replay preserves pauses and task switches after reload and ends at the actual early stop',()=>{

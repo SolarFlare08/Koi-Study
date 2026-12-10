@@ -26,6 +26,7 @@ import {gardenViewport,gardenActivityLayout,loadGardenActivityLayouts} from './g
 import {comparisonPostcardPng,postcardPng,weeklyPostcardPng} from './garden-postcard.js';
 import {crochetCountChangeLabel,crochetResumeDetails,installCrochet,loadCrochet} from './crochet.js';
 import {installJournal,loadJournal} from './journal.js';
+import {journalWorkSessions} from './journal-work.js';
 import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId,stickyPinIds} from './sticky-notes.js';
 import {loadNoteAreas} from './notes-board.js';
 import {currentPageBookmark,ratingTier,radiantRatingLabels} from './reading-progress.js';
@@ -650,6 +651,7 @@ $('#garden-snapshot-close').onclick=()=>{
 $('#garden-snapshot [data-open-postcard]').onclick=event=>openGardenPostcard(undefined,event.currentTarget);
 const crochet=installCrochet({root:$('#crochet-workspace'),storage,storageEvent:key=>workspaceStorageEvent(key,adminSandbox),notify:message=>{toast(message);announce(message);}});
 const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:key=>workspaceStorageEvent(key,adminSandbox),projects:()=>loadCrochet(storage).projects,notify:confirmChange,
+  getWorkSessions:day=>journalWorkSessions(state.history,day),
   getTemplates:()=>state.journalTemplates,saveTemplates:templates=>{
     const previous=state.journalTemplates;state.journalTemplates=templates;
     if(persist())return true;

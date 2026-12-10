@@ -894,6 +894,14 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .journal-template-controls summary { cursor: pointer; padding: 5px 0; }
 .journal-template-controls button { border: 1px solid var(--surface-line); border-radius: 6px; padding: 5px 8px; font-size: 12px; }
 .journal-template-controls button:disabled { opacity: .5; }
+.journal-work-prompt { grid-column: 1/-1; border-top: 1px solid var(--journal-line); padding-top: 5px; }
+.journal-work-prompt summary { cursor: pointer; padding: 5px 0; font-size: 13px; }
+.journal-work-prompt > div { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 4px 0; }
+.journal-work-prompt > div label { flex: 1 1 240px; min-width: 0; }
+.journal-work-prompt select { width: 100%; text-overflow: ellipsis; }
+.journal-work-prompt button { padding: 7px 10px; border: 1px solid var(--journal-line); border-radius: 6px; font-size: 12px; }
+.journal-work-prompt p { margin: 4px 0; font-size: 12px; }
+.journal-work-prompt p:empty { display: none; }
 .related-sticky-notes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; padding: 7px 0; font-size: 12px; }
 .related-sticky-notes button { border: 1px solid var(--surface-line); border-radius: 6px; padding: 4px 7px; text-align: left; overflow-wrap: anywhere; }
 .related-sticky-notes button:hover { background: var(--surface-raised); }

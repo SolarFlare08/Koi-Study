@@ -1,10 +1,12 @@
 import {dayKey} from './state.js';
 import {validReadingDay} from './reading-progress.js';
 import {entriesInWeek,journalAnniversaries,journalFacets,journalLabels,journalWeek,matchingJournal,weeklyReflection} from './journal-patterns.js';
+import {journalWorkDuration,journalWorkReflection} from './journal-work.js';
 export const JOURNAL_KEY='yin-and-yang.journal.v1';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const moods=['Calm','Energized','Steady','Tired','Overwhelmed'];
 const journalDate=day=>new Date(day+'T12:00:00').toLocaleDateString([],{dateStyle:'medium'});
+const sessionClock=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
 const marginNotesMarkup=notes=>notes.map(note=>`<article><time datetime="${esc(note.day)}">${esc(journalDate(note.day))}</time>
   <blockquote>${esc(note.quote)}</blockquote>${note.question?`<strong>${esc(note.question)}</strong>`:''}<p>${esc(note.reply)}</p></article>`).join('');
 const builtInTemplates=[
@@ -29,7 +31,7 @@ export function loadJournal(storage){
         ...(item.tags===undefined?{}:{tags:journalLabels(item.tags)}),...(item.themes===undefined?{}:{themes:journalLabels(item.themes)})})):[];
   }catch{return [];}
 }
-export function installJournal({root,storage,storageEvent=key=>key,projects,notify,onChange,getTemplates=()=>[],saveTemplates=()=>false,linkedNotes=()=>'',getReflections,saveReflection,fileSelection}){
+export function installJournal({root,storage,storageEvent=key=>key,projects,notify,onChange,getTemplates=()=>[],saveTemplates=()=>false,linkedNotes=()=>'',getReflections,saveReflection,fileSelection,getWorkSessions}){
   let entries=loadJournal(storage),query='',view='entries',week=journalWeek(dayKey()),editingReflection=false;
   const filters={mood:'',tags:'',themes:''}, facetTitles={mood:'Mood',tags:'Tag',themes:'Theme'};
   root.innerHTML=`<div class="journal-wrap"><header class="journal-hero"><div><span class="journal-kicker">THE QUIET COAST</span><h2 id="journal-heading">Journal</h2><p>Daily reflections, study notes, and crochet progress.</p></div><button id="journal-add" type="button"><span aria-hidden="true">+</span> New entry</button></header>
@@ -266,7 +268,12 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
         <button type="button" data-journal-template="apply" disabled>Insert template</button>
         <button type="button" data-journal-template="remove" hidden>Remove template</button>
         <details><summary>Save as template</summary><label>Template name<input id="journal-template-name" maxlength="80"></label>
-          <button type="button" data-journal-template="save">Save current text as template</button></details></div>`}</div>
+          <button type="button" data-journal-template="save">Save current text as template</button></details></div>`}
+      <details class="journal-work-prompt"><summary>Reflect on a work session</summary>
+        <div><label>Recorded session<select data-journal-work-session></select></label>
+          <button type="button" data-journal-insert-work disabled>Insert reflection</button></div>
+        <p data-journal-work-status role="status"></p>
+      </details></div>
       <label class="journal-writing"><span class="sr-only">Entry</span><textarea name="body" placeholder="What stayed with you today?" required></textarea></label>
       <div><p id="journal-error" role="alert" hidden></p><footer>
         <div class="journal-editor-status"><span id="journal-word-count"></span><span id="journal-draft-status" role="status"></span><span id="journal-copy-status" role="status"></span></div>
@@ -279,6 +286,34 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     const {body}=form.elements;
     const status=dialog.querySelector('#journal-draft-status');
     body.value=item?.body??'';
+    const workPrompt=form.querySelector('.journal-work-prompt');
+    const workPicker=workPrompt.querySelector('select'),insertWork=workPrompt.querySelector('button');
+    const workStatus=workPrompt.querySelector('[data-journal-work-status]');
+    function showSessions(){
+      if(!workPrompt.open)return;
+      const prior=workPicker.value,day=form.elements.date.value;
+      const sessions=getWorkSessions(day);
+      workPicker.innerHTML='<option value="">Choose a session</option>'+sessions.map(session=>
+        `<option value="${esc(session.id)}">${esc(`${sessionClock.format(session.startedAt)} · ${session.title} · ${journalWorkDuration(session.duration)}`)}</option>`).join('');
+      workPicker.value=sessions.some(session=>session.id===prior)?prior:'';
+      workPicker.disabled=!sessions.length;
+      insertWork.disabled=!workPicker.value;
+      workStatus.textContent=!day?'Choose an entry date to see recorded sessions.':
+        sessions.length?'':'No recorded focus sessions for this date.';
+    }
+    workPrompt.addEventListener('toggle',showSessions);
+    form.elements.date.addEventListener('change',showSessions);
+    workPicker.addEventListener('change',()=>{insertWork.disabled=!workPicker.value;});
+    insertWork.onclick=()=>{
+      const session=getWorkSessions(form.elements.date.value).find(item=>item.id===workPicker.value);
+      if(!session){showSessions();workStatus.textContent='This session is no longer available. Choose another session.';return;}
+      if(!form.elements.title.value.trim())form.elements.title.value=`Reflection on ${session.title}`.slice(0,120);
+      const prompt=journalWorkReflection(session);
+      body.value=body.value.trim()?body.value.trimEnd()+'\n\n'+prompt:prompt;
+      body.focus();body.setSelectionRange(body.value.length,body.value.length);
+      body.dispatchEvent(new Event('input',{bubbles:true}));
+      workPrompt.open=false;
+    };
     const copyStatus=dialog.querySelector('#journal-copy-status');
     form.querySelector('[data-journal-copy]').onclick=async()=>{
       const passage=body.value.slice(body.selectionStart,body.selectionEnd);
