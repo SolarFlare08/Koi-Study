@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.4',date:'2026-12-10',title:'Start tomorrow from Today',changes:[
+    'See tomorrow’s pinned task, saved handoff, booked focus time, and following commitment in Today’s Plan.',
+    'Open the task, book or review its first focus block, or choose a first task from the Tomorrow card.'
+  ]},
   {version:'7.0.3',date:'2026-12-10',title:'Skip optional tasks and events',changes:[
     'Skip a task to remove it from the schedule and focus queue without recording a completion. Restore it from its Planner details or action menu.',
     'Skip an event or one date in a repeating series. Undo the change from the confirmation and keep any Actual time already recorded.'

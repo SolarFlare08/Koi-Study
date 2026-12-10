@@ -1075,10 +1075,18 @@ function todayPlan(){
   const reminders=reminderTasks(now).filter(task=>reminderDue(task,now)&&!due.some(item=>item.id===task.id));
   return {current,timerTitle:timer.mode==='break'?'Rest timer':'',...todayTimerStatus(),
     next:next?`${next.title} · ${commitmentTime(new Date(next.start),now)}`:'',
+    tomorrow:todayTomorrow(now,tasks),
     queue:gardenFocusQueue(now,tasks).filter(task=>task.id!==current?.id).slice(0,4).map(task=>({task,minutes:task.estimate})),
     attention:[...due.map(task=>({task,reason:task.deadline<day?'Overdue':'Due today'})),
       ...reminders.map(task=>({task,reason:'Reminder due'}))].slice(0,5),
     inboxCount:availableCaptures().length};
+}
+function todayTomorrow(now,tasks){
+  const date=shiftDay(now,1),day=dayKey(date),pin=tomorrowPinFor(day);
+  const task=pin&&tomorrowChoices(date,tasks).choices.find(item=>item.id===pin.taskId);
+  if(!task)return {date};
+  const {booked,following}=firstTaskMorning(task,date,tasks,state.calendarEvents,state.tomorrowPlan);
+  return {date,task,handoff:sessionHandoff(task),booked:booked&&calendarBlockTimeLabel({},booked),following};
 }
 function todayTimerStatus(){
   const {status}=state.timer;
@@ -2157,7 +2165,7 @@ function promptStitchResume(id){
 }
 function tomorrowFirstTask(date,tasks){
   const queue=gardenFocusQueue(date,tasks),day=dayKey(date);
-  const pin=[state.tomorrowPin,state.tomorrowPlan].find(item=>item?.day===day);
+  const pin=tomorrowPinFor(day);
   return queue.find(task=>task.id===pin?.taskId)||queue[0];
 }
 function completedRecapRituals(today,entries){
@@ -9984,8 +9992,11 @@ function applyReplan(form){
   ($('[data-replan-today]')||$('#planner-heading')).focus({preventScroll:true});
   confirmChange(selected.length===1?'Moved 1 block.':`Moved ${selected.length} blocks.`,undo);
 }
-function tomorrowChoices(date){
-  const tasks=gardenTasks(),tasksById=taskIndex();
+function tomorrowPinFor(day){
+  return [state.tomorrowPin,state.tomorrowPlan].find(item=>item?.day===day);
+}
+function tomorrowChoices(date,tasks=gardenTasks()){
+  const tasksById=taskIndex();
   const unfinished=focusTaskQueue(tasks,new Date(),[],tasksById);
   const next=focusTaskQueue(tasks,date,[],tasksById);
   const available=new Set(next.map(task=>task.id));
@@ -10016,7 +10027,7 @@ function tomorrowBlockDefaults(task,date){
 }
 function planTomorrowMarkup(){
   const date=shiftDay(new Date(),1),day=dayKey(date),{unfinished,choices}=tomorrowChoices(date);
-  const pin=state.tomorrowPin?.day===day?state.tomorrowPin:state.tomorrowPlan?.day===day?state.tomorrowPlan:null;
+  const pin=tomorrowPinFor(day);
   const selected=choices.find(task=>task.id===pin?.taskId)||choices[0];
   const {start,minutes}=tomorrowBlockDefaults(selected,date);
   return `${header(escape(date.toLocaleDateString([],{dateStyle:'full'})),'Plan tomorrow')}
@@ -10074,7 +10085,7 @@ function updateTomorrowSlot(form,useDefaults){
 }
 function syncTomorrowPinStatus(form){
   if(!form)return;
-  const pin=[state.tomorrowPin,state.tomorrowPlan].find(item=>item?.day===form.dataset.day);
+  const pin=tomorrowPinFor(form.dataset.day);
   $('#tomorrow-pin-status').hidden=pin?.taskId!==form.elements.taskId.value;
 }
 function saveTomorrowPlan(form){

@@ -82,6 +82,15 @@
 .today-card header { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 5px; }
 .today-card h3 { margin: 0; font-size: 15px; }
 .today-card header p, .today-quiet { margin: 4px 0; color: var(--surface-muted); font-size: 12px; }
+.today-tomorrow { margin-top: 12px; }
+.today-tomorrow-main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; }
+.today-tomorrow-main > div, .today-tomorrow-main dl { padding: 10px 12px; background: var(--surface-raised); border-radius: 8px; overflow-wrap: anywhere; }
+.today-tomorrow-main h4 { margin: 2px 0 6px; font-size: 15px; }
+.today-tomorrow-main p { margin: 4px 0 0; font-size: 12px; white-space: pre-wrap; }
+.today-tomorrow-main dl { margin: 0; font-size: 12px; }
+.today-tomorrow-main dl > div + div { margin-top: 7px; }
+.today-tomorrow-main dt { color: var(--surface-muted); }
+.today-tomorrow-main dd { margin: 2px 0 0; }
 .today-list { margin: 0; padding: 0; list-style: none; }
 .today-list li {
   display: grid;
@@ -111,7 +120,7 @@
 .today-breakdown { padding: 0; margin: 8px 0 12px; list-style: none; }
 .today-breakdown li { font-size: 11px; padding: 4px 7px; border: 1px solid var(--surface-line); border-radius: 6px; }
 @media (max-width: 590px) {
-  .today-columns { grid-template-columns: 1fr; }
+  .today-columns, .today-tomorrow-main { grid-template-columns: 1fr; }
   .today-heading { gap: 6px; }
   .today-view-control button { padding-inline: 9px; }
   .today-review-totals article, .today-card { padding: 9px; }

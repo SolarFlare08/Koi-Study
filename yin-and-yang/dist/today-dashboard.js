@@ -10,6 +10,30 @@ const action=(name,label,extra='')=>`<button type="button" data-today-action="${
 const taskButton=task=>action('task',escape(task.text),`data-task-id="${escape(task.id)}" class="today-text"`);
 const list=(items,render,empty)=>items.length?`<ul class="today-list">${items.map(render).join('')}</ul>`:`<p class="today-quiet">${empty}</p>`;
 
+function tomorrowMarkup({date,task,handoff,booked,following}){
+  return `<section class="today-card today-tomorrow" aria-labelledby="today-tomorrow-title">
+    <header><div><h3 id="today-tomorrow-title">Tomorrow</h3><p>${dateLabel.format(date)}</p></div></header>
+    ${task?`<div class="today-tomorrow-main">
+      <div><p class="today-kicker">Pinned first task</p><h4>${escape(task.text)}</h4>
+        ${handoff?.resumeLocation?`<p><strong>Stopped at</strong> ${escape(handoff.resumeLocation)}</p>`:''}
+        ${handoff?.resumeNote?`<p><strong>Next step</strong> ${escape(handoff.resumeNote)}</p>`:''}
+        ${handoff?.resumeResource?`<p><a href="${escape(handoff.resumeResource)}" target="_blank" rel="noopener noreferrer">Open handoff resource</a></p>`:''}
+        ${handoff?'':'<p>No handoff saved.</p>'}
+      </div>
+      <dl>
+        <div><dt>First focus block</dt><dd>${booked?escape(booked):'No time booked.'}</dd></div>
+        <div><dt>${booked?'Following commitment':'First timed commitment'}</dt>
+          <dd>${following?`<time>${clock.format(following.start)}</time> · ${escape(following.title)}`:booked?'No later timed commitment.':'No timed commitments.'}</dd></div>
+      </dl>
+    </div>
+    <div class="today-actions" aria-label="Tomorrow’s first task actions">
+      ${action('task','Open task',`data-task-id="${escape(task.id)}"`)}
+      ${action('tomorrow',booked?'Review booking':'Book focus block','class="today-primary"')}
+    </div>`:`<p class="today-quiet">No first task pinned for tomorrow.</p>
+      <div class="today-actions">${action('tomorrow','Plan tomorrow')}</div>`}
+  </section>`;
+}
+
 function planMarkup(model,plan){
   const {current,queue,attention,timerLabel,next,inboxCount}=plan;
   const currentTitle=plan.timerTitle||current?.text||'Choose your next focus';
@@ -39,8 +63,9 @@ function planMarkup(model,plan){
       </section>
     </div>
   </div>
+  ${tomorrowMarkup(plan.tomorrow)}
   <nav class="today-actions" aria-label="Planning actions">
-    ${action('quick-add','Quick add')}${action('replan','Replan today')}${action('tomorrow','Plan tomorrow')}
+    ${action('quick-add','Quick add')}${action('replan','Replan today')}
     ${action('inbox',`Note inbox${inboxCount?` · ${inboxCount}`:''}`)}
   </nav>`;
 }
