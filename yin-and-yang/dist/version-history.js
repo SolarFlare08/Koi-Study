@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.5',date:'2026-12-10',title:'See how the day’s plan changed',changes:[
+    'Day review shows when a block was added, moved, resized, or canceled, with its before and after times. Moves across dates appear in both reviews.',
+    'Calendar backups include plan history. Recording starts with edits made in this version.'
+  ]},
   {version:'7.0.4',date:'2026-12-10',title:'Start tomorrow from Today',changes:[
     'See tomorrow’s pinned task, saved handoff, booked focus time, and following commitment in Today’s Plan.',
     'Open the task, book or review its first focus block, or choose a first task from the Tomorrow card.'

@@ -4,6 +4,7 @@ import {attendanceBlocks} from './event-attendance.js';
 import {actualScheduleSessions,actualScheduleTotals,replayBlocks} from './focus-replay.js';
 import {journalWorkDuration,journalWorkSessions} from './journal-work.js';
 import {dayKey,taskStatus} from './state.js';
+import {planChangesOn} from './plan-history.js';
 
 // Count overlapping bookings once. Calendar can intentionally schedule two tasks together.
 function bookedMinutes(blocks){
@@ -15,7 +16,7 @@ function bookedMinutes(blocks){
   return minutes;
 }
 
-export function todayOverview(state,{date,now,tasks,events,crochet=[]}){
+export function todayOverview(state,{date,now,tasks,events,crochet=[],includePlanChanges=true}){
   const day=dayKey(date),start=+shiftDay(date,0),end=+shiftDay(date,1);
   const planned=calendarBlocks(tasks,date,events);
   const schedule=[
@@ -45,7 +46,8 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[]}){
     }))
   ].sort((a,b)=>(a.at??start+a.minute*60000)-(b.at??start+b.minute*60000));
   const totalByKind=kind=>strip.reduce((total,item)=>total+(item.kind===kind?item.elapsed:0),0);
-  return {day,date,schedule,finished,strip,focus:totals.focus,rest:totals.break,booked:bookedMinutes(planned)*60000,
+  return {day,date,schedule,finished,strip,planChanges:includePlanChanges?planChangesOn(state.planHistory,date):[],
+    focus:totals.focus,rest:totals.break,booked:bookedMinutes(planned)*60000,
     crochet:totalByKind('Crochet'),logged:totalByKind('Logged'),attended:totalByKind('Attended')};
 }
 

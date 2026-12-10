@@ -119,6 +119,17 @@
 .today-review-totals article:nth-child(2) .today-meter i { opacity: .55; }
 .today-breakdown { padding: 0; margin: 8px 0 12px; list-style: none; }
 .today-breakdown li { font-size: 11px; padding: 4px 7px; border: 1px solid var(--surface-line); border-radius: 6px; }
+.today-plan-history { margin-top: 12px; }
+.today-history-list { margin: 0; padding: 0; list-style: none; }
+.today-history-list li { padding-block: 9px; border-top: 1px solid var(--surface-line); overflow-wrap: anywhere; }
+.today-history-list li:last-child { padding-bottom: 0; }
+.today-history-list header { align-items: start; }
+.today-history-list strong { font-size: 13px; }
+.today-history-list time { flex: none; font-size: 11px; color: var(--surface-muted); }
+.today-history-list dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin: 0; font-size: 12px; }
+.today-history-list dl div { padding: 5px 8px; background: var(--surface-raised); border-radius: 6px; }
+.today-history-list dt { color: var(--surface-muted); font-size: 11px; }
+.today-history-list dd { margin: 2px 0 0; }
 @media (max-width: 590px) {
   .today-columns, .today-tomorrow-main { grid-template-columns: 1fr; }
   .today-heading { gap: 6px; }

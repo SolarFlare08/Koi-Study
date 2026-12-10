@@ -206,6 +206,7 @@ export function planBackupRestore(storage,current,incoming,sections){
     }
     stateList(apply,'calendars','Calendars');stateList(apply,'hiddenCalendars','Hidden calendars',id=>id);
     stateList(apply,'calendarEvents','Events');stateList(apply,'actualActivities','Logged activities');stateList(apply,'eventAttendance','Event attendance');stateList(apply,'calendarDayTemplates','Day templates');stateList(apply,'availability','Availability rules');
+    stateList(apply,'planHistory','Plan history');
     if(incoming.state.actualTomorrowDraft&&comparable(current.actualTomorrowDraft)!==comparable(incoming.state.actualTomorrowDraft)){
       details.push({label:'Actual time draft',added:current.actualTomorrowDraft?0:1,replaced:current.actualTomorrowDraft?1:0,unchanged:0,
         changes:[backupConflict('Actual time draft',current.actualTomorrowDraft,incoming.state.actualTomorrowDraft)]});
@@ -290,7 +291,7 @@ const plainRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(v
 const rehearsalSections={
   planner:{lists:['tasks','projects','taskTemplates','taskTypeCatalog','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles'],
     fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone']},
-  calendar:{lists:['calendars','hiddenCalendars','calendarEvents','actualActivities','eventAttendance','subscriptions','calendarDayTemplates','availability','calendarOpenings','calendarImports'],fields:['calendarTheme','ritualSchedules','actualTomorrowDraft']},
+  calendar:{lists:['calendars','hiddenCalendars','calendarEvents','actualActivities','eventAttendance','subscriptions','calendarDayTemplates','availability','calendarOpenings','calendarImports','planHistory'],fields:['calendarTheme','ritualSchedules','actualTomorrowDraft']},
   notes:{lists:['stickyNotes','captureArchive','processedCaptures','notePins','noteAreas'],fields:['notes']},
   reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections'],fields:['readingShelfRows'],ritual:'annotate'},
   journal:{lists:['journalTemplates','weeklyReflections'],ritual:'journal'},

@@ -18,6 +18,7 @@ import {installMistakeNotebook,mistakeSource,needsRetry} from './mistake-noteboo
 import {bundleProgress,installBundleEditor} from './task-bundles.js';
 import {CAPTURE_PREFIX, bindCaptureDraft, cleanCaptureContext, readCaptures, saveCapture, storeCapture} from './capture.js';
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskBlock,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from './day-recap.js';
+import {recordPlanChanges,snapshotPlan} from './plan-history.js';
 import {installPlanner} from './planner.js';
 import {preserveTaskCheckFocus} from './task-list-focus.js';
 import {gardenPalettes,lightingOptions,seasonOptions,sceneryMotionOptions,weatherBySeason,gardenWeather,loadAppearance,loadGardenLooks,loadGardenSchedule,scheduledAppearance} from './garden-appearance.js';
@@ -172,6 +173,7 @@ const blockExtensionMinutes=10;
 let extensionPreview=null;
 let renderedBundle='';
 let savedSchedule=snapshotSchedule(state), captureInboxTab='inbox', returnToCaptureInbox=false, captureInboxIndex=0;
+let savedPlan=snapshotPlan(state);
 const gardenAudio=createGardenAudio();
 let ringingTimerId=null;
 let mediaPlayback='idle';
@@ -197,14 +199,17 @@ const weekdayFormat=new Intl.DateTimeFormat('en-US',{weekday:'short'});
 function persist(){
   commitmentPreview=null;
   const previous=state.scheduleMoves, schedule=snapshotSchedule(state);
+  const previousPlanHistory=state.planHistory,plan=snapshotPlan(state);
   const replay=state.timer.replay;
   if(state.timer.mode==='focus'&&state.timer.replay?.length)replayTaskSwitch(state.timer,focusedTask(),Date.now());
   state.scheduleMoves=recordScheduleMoves(previous,savedSchedule,schedule);
+  state.planHistory=recordPlanChanges(previousPlanHistory,savedPlan,plan);
   try{
-    storage.setItem(STORAGE_KEY,JSON.stringify(state));savedSchedule=schedule;
+    storage.setItem(STORAGE_KEY,JSON.stringify(state));savedSchedule=schedule;savedPlan=plan;
     $('#saved-status').innerHTML='<span class="tiny-dot"></span>'+(adminSandbox?'Saved in sandbox':'Saved on this device');return true;
   }catch{
     state.scheduleMoves=previous;
+    state.planHistory=previousPlanHistory;
     if(replay)state.timer.replay=replay;
     $('#saved-status').textContent='Storage unavailable — keep this tab open';
     toast('Your browser could not save changes. Keep this tab open.');return false;
@@ -671,7 +676,7 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
   onChange:()=>{if(inSchedule())renderCalendar();}
 });
 const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan:todayPlan,runAction:runTodayAction,
-  getOverview:date=>todayOverview(state,{date,now:new Date(),tasks:gardenTasks(),
+  getOverview:(date,view)=>todayOverview(state,{date,now:new Date(),tasks:gardenTasks(),includePlanChanges:view==='review',
     events:visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),crochet:crochet.sessionBlocks(date)})});
 const stickyBoard=installStickyNotes({root:$('#notes-workspace'),getNotes:()=>state.stickyNotes,getTasks:gardenTasks,getRelated:relatedNoteTargets,saveNotes:saveStickyNotes,
   getAreas:()=>state.noteAreas,saveAreas:saveStickyAreas,
@@ -10744,14 +10749,19 @@ function saveCalendarEntry(form,submitter){
     if(flexibility)event.flexibility=flexibility;
     if(color)event.color=color;
     event.calendarId=state.calendars.some(item=>item.id===fields.calendarId)?fields.calendarId:personalCalendarId;
+    if(existingEvent?.planSeriesId)event.planSeriesId=existingEvent.planSeriesId;
+    if(existingEvent?.planOccurrenceDay)event.planOccurrenceDay=existingEvent.planOccurrenceDay;
     if(followingDay){
-      const split=existingEvent&&splitFollowingEvent(existingEvent,{...event,id:'manual:'+crypto.randomUUID()},followingDay);
+      const split=existingEvent&&splitFollowingEvent(existingEvent,{...event,id:'manual:'+crypto.randomUUID(),
+        planSeriesId:existingEvent.planSeriesId||existingEvent.id,...(!repeats(event)?{planOccurrenceDay:followingDay}:{})},followingDay);
       if(!split){reject('Choose a start on or after the selected occurrence, within this repeating section and outside saved skips for a one-time event.');return;}
       revisedSeries=split.earlier;event=split.following;
       state.calendarEvents=[...previousEvents.map(item=>item===existingEvent?revisedSeries:item),event];
     }else if(occurrenceDay){
       delete event.repeat;delete event.repeatEvery;
       event.id='manual:'+crypto.randomUUID();
+      event.planSeriesId=existingEvent.planSeriesId||existingEvent.id;
+      event.planOccurrenceDay=occurrenceDay;
       revisedSeries={...existingEvent,excludedDays:[...(existingEvent.excludedDays||[]),occurrenceDay]};
       state.calendarEvents=[...previousEvents.map(item=>item===existingEvent?revisedSeries:item),event];
     }else{
@@ -12679,7 +12689,7 @@ window.addEventListener('storage',e=>{
   const key=workspaceStorageEvent(e.key,adminSandbox);
   if(key===undefined)return;
   if(key===STORAGE_KEY){
-    state=loadState(storage);savedSchedule=snapshotSchedule(state);syncSound();checkCompletion();refreshTasks();stickyBoard.render();renderCaptures();
+    state=loadState(storage);savedSchedule=snapshotSchedule(state);savedPlan=snapshotPlan(state);syncSound();checkCompletion();refreshTasks();stickyBoard.render();renderCaptures();
     if(workspace==='reading')reading.refreshFromStorage();
     if(workspace==='journal')journal.refresh();
     if(activePanel&&!['daily-ritual','task-types'].includes(activePanel)&&!visiblePanel()?.contains(document.activeElement))refreshPanel();

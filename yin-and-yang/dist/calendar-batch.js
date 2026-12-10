@@ -53,7 +53,7 @@ export function applyBatch(tasks,events,source,target,moves){
       let event=events.find(e=>e.id===move.eventId);
       if(event.repeat&&event.repeat!=='none'){
         event.excludedDays=[...new Set([...(event.excludedDays||[]),source])];
-        event={...event,id:'manual:'+crypto.randomUUID(),repeat:'none'};
+        event={...event,id:'manual:'+crypto.randomUUID(),repeat:'none',planSeriesId:event.planSeriesId||event.id,planOccurrenceDay:source};
         delete event.excludedDays;events.push(event);
       }
       event.start=move.startAt;event.end=move.startAt+move.minutes*60000;

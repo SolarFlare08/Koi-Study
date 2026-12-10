@@ -5,6 +5,7 @@ import {dayKey} from './state.js';
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dateLabel=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric'});
 const clock=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+const shortDate=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'});
 const duration=ms=>ms?journalWorkDuration(ms):'0 min';
 const action=(name,label,extra='')=>`<button type="button" data-today-action="${name}" ${extra}>${label}</button>`;
 const taskButton=task=>action('task',escape(task.text),`data-task-id="${escape(task.id)}" class="today-text"`);
@@ -70,6 +71,33 @@ function planMarkup(model,plan){
   </nav>`;
 }
 
+function planPosition(slot,day){
+  if(!slot)return '—';
+  const start=new Date(slot.start),end=new Date(slot.end);
+  const caption=date=>dayKey(date)===day?'':shortDate.format(date)+' · ';
+  if(slot.allDay){
+    const last=shiftDay(end,-1);
+    return dayKey(start)===dayKey(last)?caption(start)+'All day':
+      `${shortDate.format(start)}–${shortDate.format(last)} · All day`;
+  }
+  return `${caption(start)}${clock.format(start)}–${dayKey(start)===dayKey(end)?'':shortDate.format(end)+' · '}${clock.format(end)}`;
+}
+
+function planHistoryMarkup(model){
+  return `<section class="today-card today-plan-history" aria-labelledby="today-plan-history-title">
+    <header><h3 id="today-plan-history-title">Plan changes</h3></header>
+    ${model.planChanges.length?`<ol class="today-history-list">${model.planChanges.map(change=>`
+      <li>
+        <header><div><strong>${escape(change.title)}</strong><p>${change.labels.join(' · ')}</p></div>
+          <time datetime="${new Date(change.at).toISOString()}">${shortDate.format(change.at)} · ${clock.format(change.at)}</time></header>
+        <dl>
+          <div><dt>Before</dt><dd>${escape(planPosition(change.before,model.day))}</dd></div>
+          <div><dt>After</dt><dd>${escape(planPosition(change.after,model.day))}</dd></div>
+        </dl>
+      </li>`).join('')}</ol>`:'<p class="today-quiet">No recorded plan changes for this date.</p>'}
+  </section>`;
+}
+
 function reviewMarkup(model){
   const max=Math.max(1,model.booked,model.focus);
   const summary=[['Focus recorded',duration(model.focus)],['Focus booked',duration(model.booked)],['Tasks completed',model.finished.length]];
@@ -89,6 +117,7 @@ function reviewMarkup(model){
       ${list(model.finished,item=>`<li>${action('task',escape(item.text),`data-task-id="${escape(item.taskId)}" class="today-text"`)}<small>${clock.format(item.at)}</small></li>`,'No task completions for this date.')}
     </section>
   </div>
+  ${planHistoryMarkup(model)}
   <nav class="today-actions" aria-label="Review actions">
     ${action('journal','Write journal recap','class="today-primary"')}
     ${model.day===dayKey()?action('recap','End-of-day recap')+action('focus-history','Focus history'):''}
@@ -103,7 +132,7 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction}){
   function render(){
     const today=dayKey();
     if(view==='plan')day=today;
-    model=getOverview(new Date(day+'T12:00:00'));
+    model=getOverview(new Date(day+'T12:00:00'),view);
     heading.textContent=view==='plan'?'Today':'Day review';
     dateInput.value=day;dateInput.max=today;
     dialog.querySelector('[data-today-next]').disabled=day>=today;

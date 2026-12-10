@@ -79,7 +79,7 @@ export function resizedCalendarItem(state,source,{start,end}){
     let replacement={...before,start:from,end:to},copy;
     if(repeating(before)){
       const {excludedDays,repeat,repeatEvery,...fields}=replacement;
-      copy={...fields,id:'manual:'+crypto.randomUUID()};
+      copy={...fields,id:'manual:'+crypto.randomUUID(),planSeriesId:before.planSeriesId||before.id,planOccurrenceDay:source.date};
       replacement={...before,excludedDays:[...new Set([...(before.excludedDays||[]),source.date])]};
     }
     const updated=state.calendarEvents.map(event=>event===before?replacement:event);
@@ -102,8 +102,9 @@ export function resizedCalendarItem(state,source,{start,end}){
     addTaskBlock(task,source.date,timeValue(start),minutes).taskDay=source.date;
   }else{
     task.time=timeValue(start);task.estimate=minutes;
+    if(task.occurrenceMinutes?.[source.date])task.occurrenceMinutes[source.date]=minutes;
   }
-  const keys=['time','estimate','occurrenceTimes','blocks'].filter(key=>JSON.stringify(before[key])!==JSON.stringify(task[key]));
+  const keys=['time','estimate','occurrenceTimes','occurrenceMinutes','blocks'].filter(key=>JSON.stringify(before[key])!==JSON.stringify(task[key]));
   return resizeChange({tasks:state.tasks.map(item=>item===before?task:item)},latest=>{
     const current=latest.tasks.find(item=>item.id===before.id);
     if(!current||keys.some(key=>JSON.stringify(current[key])!==JSON.stringify(task[key])))return false;
