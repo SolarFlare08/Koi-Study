@@ -1244,6 +1244,7 @@ button.project-context-item:hover { color: var(--planner-accent); }
 }
 .actual-day-totals [data-kind="rest"]::before { background: #6b94c5; }
 .actual-day-totals [data-kind="activity"]::before { background: var(--overlay-activity); }
+.actual-day-totals [data-kind="crochet"]::before { background: #be7971; }
 .actual-day-totals [data-kind="attendance"]::before { background: var(--overlay-attendance); }
 #app #calendar-panel .event-attendance-block {
   background: color-mix(in srgb,var(--overlay-attendance) 24%,var(--surface-paper));
@@ -1278,6 +1279,10 @@ button.project-context-item:hover { color: var(--planner-accent); }
 #app #calendar-panel .actual-activity-block {
   background: color-mix(in srgb,var(--overlay-activity) 24%,var(--surface-paper));
   border-inline-start-color: var(--overlay-activity);
+}
+#app #calendar-panel .crochet-session-block {
+  background: color-mix(in srgb,#be7971 24%,var(--surface-paper));
+  border-inline-start-color: #be7971;
 }
 .actual-activity-panel { max-width: min(480px,calc(100vw - 24px)); }
 #actual-activity-form { display: grid; gap: 10px; }
@@ -1796,6 +1801,7 @@ button.project-context-item:hover { color: var(--planner-accent); }
 #app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .replay-block[data-replay-kind="rest"] { --overlay-recording: var(--overlay-rest); }
 #app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .replay-block[data-replay-status="overtime"] { --overlay-recording: var(--overlay-overtime); }
 #app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .actual-activity-block { --overlay-recording: var(--overlay-activity); }
+#app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .crochet-session-block { --overlay-recording: #be7971; }
 #app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .event-attendance-block { --overlay-recording: var(--overlay-attendance); }
 #calendar-grid .calendar-create-preview[data-log-activity] {
   border-color: var(--overlay-activity);

@@ -122,6 +122,10 @@
 .crochet-worked,.crochet-time-history li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .crochet-worked { padding: 7px 0; font-size: 12px; }
 .crochet-worked strong { margin-left: 5px; font-variant-numeric: tabular-nums; }
+.crochet-worked { flex-wrap: wrap; }
+.crochet-timer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.crochet-timer-actions button { white-space: nowrap; }
+.crochet-timer-actions output { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .crochet-time-history h4 { margin: 0 0 5px; font-size: 13px; }
 .crochet-time-history ul { padding: 0; margin: 0; list-style: none; }
 .crochet-time-history li { padding-block: 3px; font-size: 12px; }

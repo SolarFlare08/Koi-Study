@@ -6080,7 +6080,7 @@ function openActualDayDraft(anchor){
   const date=new Date(),source=dayKey(date),target=dayKey(shiftDay(date,1));
   const saved=state.actualTomorrowDraft?.target>=source?state.actualTomorrowDraft:null;
   actualDayDraft=saved?structuredClone(saved):
-    loadActualDayDraft({source,target,rows:captureActualDay(state,date),selected:[]});
+    loadActualDayDraft({source,target,rows:captureActualDay(state,date,crochet.sessionBlocks(date)),selected:[]});
   if(actualDayDraft&&!saved){
     for(const item of tomorrowActualPreview(actualDayDraft)){
       if(!item.unavailable&&!item.conflicts.length&&!item.overlaps.some(index=>actualDayDraft.selected.includes(index))){
@@ -6351,6 +6351,7 @@ function panelContent(id){
   if(id==='reminder-slot')return reminderSlotMarkup();
   if(id==='task-types')return taskTypesMarkup();
   if(id==='actual-activity')return actualActivityMarkup();
+  if(id==='crochet-session')return crochetSessionMarkup();
   if(id==='event-attendance')return eventAttendanceMarkup();
   if(id==='duplicate-task')return duplicateTaskMarkup();
   if(id==='course-sessions')return courseSessionsMarkup();
@@ -7255,7 +7256,7 @@ function calendarStartMinute(date,visibleDays){
     const blocks=layer==='actual'?[]:calendarBlocks(tasks,day,events);
     if(sessions){
       blocks.push(...replayBlocks(sessions,day,$('#calendar-project').value));
-      if($('#calendar-project').value==='all')blocks.push(...actualActivityBlocks(state.actualActivities,dayKey(day)),...attendanceBlocks(visibleAttendance(),day));
+      if($('#calendar-project').value==='all')blocks.push(...actualActivityBlocks(state.actualActivities,dayKey(day)),...attendanceBlocks(visibleAttendance(),day),...crochet.sessionBlocks(day));
     }
     for(const block of blocks){
       minute=Math.min(minute,Math.max(0,block.start-30));
@@ -7267,7 +7268,7 @@ function calendarStartMinute(date,visibleDays){
 function showPlannerCalendar(date,visibleDays,enteringTimeline){
   const focused=calendarGrid.contains(document.activeElement)&&document.activeElement.closest('button');
   const focusDate=focused&&focused.closest('[data-date]')?.dataset.date;
-  const focusKeys=['eventAttendance','actualActivity','replaySession','replaySegment','task','block','occurrence','calendarEvent','eventDay','calendarDay','calendarAllDayCreate','ritualOpen','ritualCheck'];
+  const focusKeys=['eventAttendance','actualActivity','crochetSession','replaySession','replaySegment','task','block','occurrence','calendarEvent','eventDay','calendarDay','calendarAllDayCreate','ritualOpen','ritualCheck'];
   const switchingTimedView=workspace==='calendar'&&!enteringTimeline&&calendarLayoutDay&&
     Number(calendarPanel.dataset.visibleDays)!==visibleDays;
   // Use minutes so the same time stays under the sticky date header in the new view.
@@ -7352,6 +7353,14 @@ function focusReplayMarkup(){
     ${session.goal?`<p>Outcome · ${escape(session.goal)}</p>`:''}`;
 }
 function actualBlockMarkup(block){
+  if(block.crochetSession){
+    const {crochetSession:session,start,end,lane,lanes,elapsed}=block;
+    const detail=`${replayClock(session.from)}–${replayClock(session.to)} · ${durationWords(elapsed)} crochet`;
+    return `<button type="button" class="calendar-block replay-block crochet-session-block" data-crochet-session="${escape(session.id)}"
+      ${timelineBlockAttributes(end-start,session.title,detail)} aria-haspopup="dialog" aria-label="${escape(session.title+', '+detail)}"
+      title="${escape(session.title+' · '+detail)}" style="--start:${start};--length:${end-start};--lane:${lane};--lanes:${lanes}">
+      <strong>${escape(session.title)}</strong><span class="calendar-block-time">${escape(detail)}</span></button>`;
+  }
   if(block.activity||block.attendance){
     const {activity,attendance,start,end,lane,lanes}=block,entry=attendance||activity;
     const time=`${timeLabel(start)} – ${timeLabel(end)}`,kind=attendance?attendanceStatuses[entry.status]:activityKinds[entry.kind];
@@ -7375,7 +7384,21 @@ function actualBlockMarkup(block){
 }
 function actualReplayKey(now){
   const t=state.timer;
-  return JSON.stringify([state.history.length,state.history.at(-1)?.id,t.id,t.status,t.replay?.length,t.replay?.at(-1)?.at,['running','overtime'].includes(t.status)?Math.floor(+now/60000):null]);
+  return JSON.stringify([state.history.length,state.history.at(-1)?.id,t.id,t.status,t.replay?.length,t.replay?.at(-1)?.at,
+    crochet.sessionRevision(),['running','overtime'].includes(t.status)?Math.floor(+now/60000):null]);
+}
+function selectedCrochetSession(){
+  const day=lastAnchor?.closest('[data-date]')?.dataset.date;
+  if(!day)return null;
+  return crochet.sessionBlocks(new Date(day+'T12:00:00')).find(block=>block.crochetSession.id===lastAnchor.dataset.crochetSession);
+}
+function crochetSessionMarkup(){
+  const block=selectedCrochetSession();
+  if(!block)return header('STITCHBOOK','Session unavailable');
+  const {crochetSession:session,elapsed}=block;
+  return `${header('STITCHBOOK',escape(session.title))}
+    <p class="replay-summary"><strong>${durationWords(elapsed)} crocheting</strong><span>${escape(replayClock(session.from))}–${escape(replayClock(session.to))}</span></p>
+    <button type="button" class="panel-primary" id="open-crochet-session-project">Open project</button>`;
 }
 let attendanceTarget=null;
 function eventAtOccurrence(event,day){
@@ -7461,6 +7484,7 @@ function occupiedActualTime(day,except,now){
   const sessions=actualScheduleSessions(state.history,state.timer,now);
   return [...replayBlocks(sessions,date).filter(block=>block.segment.end>block.segment.at),
     ...attendanceBlocks(state.eventAttendance,date),
+    ...crochet.sessionBlocks(date),
     ...actualActivityBlocks(state.actualActivities,day).filter(block=>block.activity.id!==except)];
 }
 function openActualActivity(anchor,draft){
@@ -7528,7 +7552,7 @@ function updateActualCalendar(now){
     calendarCreateDrag||calendarGrid.querySelector('.calendar-resizing,.task-dragging')||calendarGrid.classList.contains('brush-active'))return;
   const focused=document.activeElement.closest('button.calendar-block,button.calendar-day-heading');
   const date=focused&&calendarGrid.contains(focused)?focused.closest('[data-date]')?.dataset.date:null;
-  const keys=['eventAttendance','actualActivity','replaySession','replaySegment','task','block','occurrence','calendarEvent','eventDay','calendarDay'];
+  const keys=['eventAttendance','actualActivity','crochetSession','replaySession','replaySegment','task','block','occurrence','calendarEvent','eventDay','calendarDay'];
   const minute=canvasScale?.minute(calendarScroll.scrollTop);
   renderPlannerDays(now);
   updatePlannerViewport();
@@ -7601,11 +7625,13 @@ function renderPlannerDays(now=new Date()){
     const project=$('#calendar-project').value;
     const actualBlocks=sessions?replayBlocks(sessions,date,project):[];
     const activities=sessions&&project==='all'?actualActivityBlocks(state.actualActivities,key):[];
+    const crochetBlocks=sessions&&project==='all'?crochet.sessionBlocks(date):[];
     const attended=attendanceBlocks(attendance,date);
     const totals=sessions?actualScheduleTotals(actualBlocks,date):null;
     const activityMinutes=activities.reduce((sum,block)=>sum+block.end-block.start,0);
+    const crochetTime=crochetBlocks.reduce((sum,block)=>sum+block.elapsed,0);
     const attendanceTime=attended.reduce((sum,block)=>sum+block.elapsed,0);
-    const dailyTotals=totals?`<div class="actual-day-totals">${totals.focus?`<span data-kind="focus">${durationWords(totals.focus)} focus</span>`:''}${totals.break?`<span data-kind="rest">${durationWords(totals.break)} rest</span>`:''}${activityMinutes?`<span data-kind="activity">${minutesLabel(activityMinutes)} logged</span>`:''}${attendanceTime?`<span data-kind="attendance">${durationWords(attendanceTime)} attended</span>`:''}${!totals.focus&&!totals.break&&!activityMinutes&&!attendanceTime?'<span>No time recorded</span>':''}</div>`:'';
+    const dailyTotals=totals?`<div class="actual-day-totals">${totals.focus?`<span data-kind="focus">${durationWords(totals.focus)} focus</span>`:''}${totals.break?`<span data-kind="rest">${durationWords(totals.break)} rest</span>`:''}${activityMinutes?`<span data-kind="activity">${minutesLabel(activityMinutes)} logged</span>`:''}${attendanceTime?`<span data-kind="attendance">${durationWords(attendanceTime)} attended</span>`:''}${crochetTime?`<span data-kind="crochet">${durationWords(crochetTime)} crochet</span>`:''}${!totals.focus&&!totals.break&&!activityMinutes&&!attendanceTime&&!crochetTime?'<span>No time recorded</span>':''}</div>`:'';
     const header=`${heading}${dailyTotals}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create?subscriptionRenewalsMarkup(date):''}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
       ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>{
         const links=taskLinks?.get(task.id);
@@ -7613,7 +7639,7 @@ function renderPlannerDays(now=new Date()){
       }).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
     const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>calendarBlockIsVisible(block,showCompleted,item=>progressForBlock(item).focusMs));
     const plannedLayout=actual?[]:layoutBlocks([...planned,...timedCalendarRituals(date)]);
-    const actualLayout=layoutBlocks([...actualBlocks,...activities,...attended]);
+    const actualLayout=layoutBlocks([...actualBlocks,...activities,...attended,...crochetBlocks]);
     const blocks=plannedLayout.map(block=>calendarBlockMarkup(block,date,undefined,undefined,false,0,taskLinks,timingRecords)).join('')+
       actualLayout.map(actualBlockMarkup).join('');
     const bufferedEvents=create?nearbyEvents.filter(event=>event.bufferBefore||event.bufferAfter):[];
@@ -10698,6 +10724,8 @@ calendarPanel.addEventListener('click',event=>{
   }
   if(scheduleLayer!=='planned'&&event.target.closest('[data-calendar-layout]'))returnToCalendarMonth=false;
   const activityBlock=event.target.closest('[data-actual-activity]');
+  const crochetBlock=event.target.closest('[data-crochet-session]');
+  if(crochetBlock){openPanel('crochet-session',crochetBlock);return;}
   if(activityBlock){
     const activity=state.actualActivities.find(item=>item.id===activityBlock.dataset.actualActivity);
     if(activity)openActualActivity(activityBlock,activity);
@@ -10970,6 +10998,14 @@ root.addEventListener('click',e=>{
     return;
   }
   if(e.target.closest('#delete-actual-activity')){deleteActualActivity();return;}
+  if(e.target.closest('#open-crochet-session-project')){
+    const block=selectedCrochetSession();
+    if(block){
+      visitWorkspace('crochet');
+      if(workspace==='crochet')crochet.focusProject(block.crochetSession.projectId);
+    }
+    return;
+  }
   if(activePanel==='task-reminders'){
     const edit=e.target.closest('[data-edit-reminded-task]');
     if(edit){openTaskEditor(edit.dataset.editRemindedTask,lastAnchor);return;}

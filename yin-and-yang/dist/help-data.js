@@ -1227,6 +1227,8 @@ export const helpTopics = [
       'Choose `Reset` beside a counter, then `Reset to 0` to confirm, or `Cancel` to keep the current count. Saved checkpoints keep their recorded counts.',
       'Use `Edit` on a counter, or edit the project for its main Rows counter. Under Next row instruction, enter what to do and optionally set the row number. A blank row number uses the count plus one. The card shows the instruction and marks it Done once you count that row.',
       'Choose `Log time` on a project, enter the date and minutes worked, and save. The project shows its total hours and minutes and the time dialog shows recent sessions.',
+      'Choose `Start timer` on a project to record a sitting. The timer keeps running if you change tabs or refresh. Choose `Stop & save` to add it to the project’s recent sessions and to `Calendar → Actual time` under All projects. Use `Discard` to cancel an unsaved sitting.',
+      'Open a crochet block in Actual time to see its recorded times or go back to the project. Sessions that cross midnight appear on both dates in Calendar. Saved sessions are included in Stitchbook backups.',
       'Choose `Log pattern change` to record a date, row, and change. Open the same dialog to see earlier changes.'],
     tip:'Link a project from Calendar’s daily Crochet item for quick access. Time logs, row counts, and yarn use are separate, so you can update just what changed.',
     action:'crochet', actionLabel:'Open Stitchbook', related:['yarn','shopping-list','journal','daily-rituals'], keywords:'stitchbook crochet hours duration log time pattern hook rows'

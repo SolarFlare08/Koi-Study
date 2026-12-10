@@ -18,7 +18,7 @@ const preferences=['settings','appearance','gardenSchedule','gardenDesign','gard
 export function createBackup(state,storage,captures,now=new Date()){
   return {
     format,version,exportedAt:now.toISOString(),
-    data:{state,journal:loadJournal(storage),crochet:loadCrochet(storage),captures}
+    data:{state,journal:loadJournal(storage),crochet:loadCrochet(storage,{includeTimer:false}),captures}
   };
 }
 
@@ -47,7 +47,7 @@ function backupEnvelope(text){
 function decodeBackup(data,exportedAt){
   const parts=new Map([[STORAGE_KEY,data.state],[JOURNAL_KEY,data.journal],[CROCHET_KEY,data.crochet]]);
   const source={getItem:key=>parts.has(key)?JSON.stringify(parts.get(key)):null};
-  const state=loadState(source),journal=loadJournal(source),crochet=loadCrochet(source);
+  const state=loadState(source),journal=loadJournal(source),crochet=loadCrochet(source,{includeTimer:false});
   reset(state,state.timer.mode);
   const captures=new Map();
   for(const {key,text,createdAt,context} of data.captures){
@@ -259,7 +259,10 @@ export function planBackupRestore(storage,current,incoming,sections){
     const fields={projects:'Projects',yarn:'Yarn',usage:'Yarn usage',timeLog:'Time logs'};
     const records=Object.fromEntries(Object.entries(fields).map(([key,label])=>[key,merge(label,local[key],incoming.crochet[key])]));
     rituals(apply,'crochet','Crochet check-ins');
-    if(apply)writes.set(CROCHET_KEY,JSON.stringify(records));
+    if(apply){
+      const active=local.timer&&records.projects.some(project=>project.id===local.timer.projectId);
+      writes.set(CROCHET_KEY,JSON.stringify(active?{...records,timer:local.timer}:records));
+    }
   });
   section('garden','Garden & focus','Focus history, landscape, and preferences.',apply=>{
     stateList(apply,'history','Focus and rest sessions');stateList(apply,'breakIdeas','Break ideas');stateList(apply,'routines','Timer routines');

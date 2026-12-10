@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'6.4.23',date:'2026-12-09',title:'Stitchbook timers in Actual time',changes:[
+    'Start a timer on a crochet project, then stop and save it to the project’s time history and Calendar’s Actual time. Timers keep running through refreshes.'
+  ]},
   {version:'6.4.22',date:'2026-12-09',title:'Journal reflections from recorded work',changes:[
     'Choose a focus session from the entry’s date and insert an editable reflection with its task names, actual time, and saved handoffs.'
   ]},

@@ -7,7 +7,7 @@ import {loadProjectResources} from '../dist/project-planning.js';
 import assert from 'node:assert/strict';
 import {applyBackupRestore,applyProtectedBackupRestore,createBackup,loadRestorePoints,planBackupRestore,readBackup,rehearseBackup,restoreBackup,restorePreviousImport,saveRestorePoint} from '../dist/backup.js';
 import {CAPTURE_PREFIX,readCaptures} from '../dist/capture.js';
-import {CROCHET_KEY,loadCrochet,logCrochetTime} from '../dist/crochet.js';
+import {CROCHET_KEY,crochetSessionBlocks,crochetTimerChange,loadCrochet,logCrochetTime} from '../dist/crochet.js';
 import {JOURNAL_KEY,loadJournal} from '../dist/journal.js';
 import {boardMapProjection,loadNoteAreas} from '../dist/notes-board.js';
 import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readingForecast,readingShelf,saveLibraryBook} from '../dist/reading-shelf.js';
@@ -560,6 +560,27 @@ test('quick shelf logs save page and chapter independently and keep the note wit
   let bookmark=updatePageBookmark(lake.bookmark,'start',72,180,Date.now());
   bookmark=updatePageBookmark(bookmark,'finish',90,180,Date.now());
   assert.equal(bookmark.chapter,'Chapter 8');
+});
+
+test('a Stitchbook stopwatch survives reload and makes one saved session across two Actual dates',()=>{
+  const storage=memoryStorage(),data={projects:[{id:'socks',name:'Socks'}],timeLog:[],usage:[],yarn:[]};
+  const midnight=+new Date(2026,11,9);
+  assert.ok(crochetTimerChange(data,'start','socks',null,midnight-52000).message);
+  assert.ok(crochetTimerChange(data,'start','socks',null,midnight-50000).error);
+  storage.setItem(CROCHET_KEY,JSON.stringify(data));
+  const reloaded=loadCrochet(storage);
+  assert.equal(reloaded.timer.startedAt,midnight-52000);
+  assert.equal(createBackup(freshState(),storage,[]).data.crochet.timer,undefined);
+  assert.ok(crochetTimerChange(reloaded,'save','socks',data.timer.id,midnight+19000).message);
+  assert.ok(crochetTimerChange(reloaded,'save','socks',data.timer.id,midnight+20000).error);
+  assert.equal(reloaded.timeLog.length,1);
+  storage.setItem(CROCHET_KEY,JSON.stringify(reloaded));
+  const backup=readBackup(JSON.stringify(createBackup(freshState(),storage,[])));
+  const yesterday=crochetSessionBlocks(backup.crochet,new Date(midnight-1000));
+  const today=crochetSessionBlocks(backup.crochet,new Date(midnight));
+  assert.deepEqual([...yesterday,...today].map(({start,end,elapsed})=>[start,end,elapsed]),[[1439,1440,52000],[0,1,19000]]);
+  assert.equal(yesterday[0].crochetSession.id,today[0].crochetSession.id);
+  assert.equal(today[0].crochetSession.title,'Socks');
 });
 
 test('reading plans and bookmark pace survive a Reading-only backup and avoid counting the same log twice',()=>{

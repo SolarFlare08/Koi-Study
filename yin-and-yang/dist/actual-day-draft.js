@@ -5,7 +5,7 @@ import {actualScheduleSessions,replayBlocks} from './focus-replay.js';
 import {dayKey} from './state.js';
 import {attendanceBlocks} from './event-attendance.js';
 
-export function captureActualDay(state,date){
+export function captureActualDay(state,date,crochetBlocks=[]){
   const sessions=actualScheduleSessions(state.history,null,0),day=dayKey(date);
   const tasks=new Map(state.tasks.map(task=>[task.id,task]));
   const recorded=replayBlocks(sessions,date).filter(({segment})=>segment.end>segment.at).map(({session,segment,start,end})=>{
@@ -23,7 +23,10 @@ export function captureActualDay(state,date){
   const attendance=attendanceBlocks(state.eventAttendance,date).map(({attendance,start,end})=>({
     kind:'event',title:attendance.title,calendarId:attendance.calendarId,start,minutes:end-start
   }));
-  return [...recorded,...activities,...attendance].sort((a,b)=>a.start-b.start);
+  const crochet=crochetBlocks.map(({crochetSession,start,end})=>({
+    kind:'event',title:crochetSession.title,color:'rose',start,minutes:end-start
+  }));
+  return [...recorded,...activities,...attendance,...crochet].sort((a,b)=>a.start-b.start);
 }
 
 export function loadActualDayDraft(value){

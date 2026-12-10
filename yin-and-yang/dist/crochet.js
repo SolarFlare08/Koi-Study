@@ -1,4 +1,4 @@
-import {dayKey} from './state.js';
+import {dayKey,formatDuration} from './state.js';
 import {checkpointPhotoLimit,encodeCheckpointPhoto,loadCheckpointPhotos,loadCheckpointPins} from './checkpoint-photos.js';
 
 export const CROCHET_KEY='yin-and-yang.crochet.v1';
@@ -80,7 +80,14 @@ export function crochetResumeDetails(project){
 }
 const validTimeLog=({date,minutes})=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&dayKey(new Date(date+'T12:00:00'))===date&&
   Number.isInteger(minutes)&&minutes>=1&&minutes<=1440;
-const formatTime=minutes=>[minutes>=60?`${number(Math.floor(minutes/60))} h`:'',minutes%60||!minutes?`${minutes%60} min`:''].filter(Boolean).join(' ');
+const timedLog=item=>validStamp(item?.startedAt)&&validStamp(item?.endedAt)&&item.endedAt>item.startedAt;
+const loggedTime=item=>timedLog(item)?item.endedAt-item.startedAt:item.minutes*60000;
+const formatTime=ms=>{
+  const seconds=Math.round(ms/1000),minutes=Math.floor(seconds/60);
+  if(!seconds)return ms?'Less than 1 sec':'0 min';
+  return [minutes>=60?`${number(Math.floor(minutes/60))} h`:'',minutes%60?`${minutes%60} min`:'',
+    seconds%60?`${seconds%60} sec`:''].filter(Boolean).join(' ');
+};
 const patternUrl=value=>{
   try {
     const url=new URL(value);
@@ -131,7 +138,7 @@ function cleanYarn(item){
   return {id:item.id,name:clean(item.name,100),colorway:clean(item.colorway,75),color:color(item.color),
     grams:whole(item.grams,1000000),weight:weights.includes(item.weight)?item.weight:'',fiber:clean(item.fiber,80),lot:clean(item.lot,45),...(skeinYards&&{skeinYards}),...(skeinGrams&&{skeinGrams})};
 }
-export function loadCrochet(storage){
+export function loadCrochet(storage,{includeTimer=true}={}){
   try {
     const data=JSON.parse(storage.getItem(CROCHET_KEY));
     const records=key=>Array.isArray(data?.[key])?data[key].filter(item=>typeof item?.id==='string'):[];
@@ -145,15 +152,51 @@ export function loadCrochet(storage){
         return {id,yarnId,projectId,grams,at,...(measured?{sample:measured}:{})};
       });
     const projectIds=new Set(projects.map(item=>item.id));
-    const timeLog=records('timeLog').filter(item=>projectIds.has(item.projectId)&&validTimeLog(item))
-      .map(({id,projectId,date,minutes})=>({id,projectId,date,minutes}));
-    return {projects,yarn,usage,timeLog};
+    const timeLog=records('timeLog').filter(item=>projectIds.has(item.projectId)&&(timedLog(item)||validTimeLog(item)))
+      .map(({id,projectId,date,minutes,startedAt,endedAt})=>timedLog({startedAt,endedAt})?
+        {id,projectId,date:dayKey(new Date(startedAt)),minutes:Math.ceil((endedAt-startedAt)/60000),startedAt,endedAt}:{id,projectId,date,minutes});
+    const timer=data?.timer;
+    const active=includeTimer&&typeof timer?.id==='string'&&timer.id&&projectIds.has(timer.projectId)&&validStamp(timer.startedAt);
+    return {projects,yarn,usage,timeLog,...(active?{timer:{id:timer.id,projectId:timer.projectId,startedAt:timer.startedAt}}:{})};
   } catch { return {projects:[],yarn:[],usage:[],timeLog:[]}; }
 }
 export function logCrochetTime(data,{projectId,date,minutes}){
   if(!data.projects.some(item=>item.id===projectId)||!validTimeLog({date,minutes})||date>dayKey())return false;
   (data.timeLog??=[]).unshift({id:crypto.randomUUID(),projectId,date,minutes});
   return true;
+}
+export function crochetTimerChange(data,action,projectId,timerId,now=Date.now()){
+  const project=data.projects.find(item=>item.id===projectId);
+  if(!project)return {error:'This project is no longer available.'};
+  const timer=data.timer;
+  if(action==='start'){
+    if(timer)return {error:'A Stitchbook timer is already running. Stop it before starting another.'};
+    data.timer={id:crypto.randomUUID(),projectId,startedAt:now};
+    return {message:'Crochet timer started.'};
+  }
+  if(!timer||timer.id!==timerId||timer.projectId!==projectId)return {error:'This timer has already changed.'};
+  if(action==='save'){
+    if(now<=timer.startedAt)return {error:'Let the timer run for a moment before saving.'};
+    data.timeLog.unshift({...timer,date:dayKey(new Date(timer.startedAt)),minutes:Math.ceil((now-timer.startedAt)/60000),endedAt:now});
+  }
+  delete data.timer;
+  return {message:action==='save'?'Crochet session saved in Stitchbook and Actual time.':'Crochet timer discarded.'};
+}
+
+export function crochetSessionBlocks(data,date){
+  const first=new Date(date.getFullYear(),date.getMonth(),date.getDate());
+  const next=new Date(date.getFullYear(),date.getMonth(),date.getDate()+1);
+  const names=new Map(data.projects.map(project=>[project.id,project.name]));
+  const wallMinutes=timestamp=>{
+    const time=new Date(timestamp);
+    return time.getHours()*60+time.getMinutes()+time.getSeconds()/60+time.getMilliseconds()/60000;
+  };
+  return data.timeLog.flatMap(item=>{
+    if(!timedLog(item)||item.endedAt<=+first||item.startedAt>=+next)return [];
+    const from=Math.max(+first,item.startedAt),to=Math.min(+next,item.endedAt);
+    const start=Math.floor(wallMinutes(from)),end=to===+next?1440:Math.max(start+1,Math.ceil(wallMinutes(to)));
+    return [{start,end,elapsed:to-from,crochetSession:{...item,title:names.get(item.projectId)||'Crochet project',from,to}}];
+  });
 }
 export function logYarnUse(data,{yarnId,projectId='',grams,sample},now=Date.now()){
   const yarn=data.yarn.find(item=>item.id===yarnId);
@@ -265,6 +308,7 @@ const yarnIllustration=`<svg viewBox="0 0 230 125" fill="none" aria-hidden="true
 
 export function installCrochet({root,storage,storageEvent=key=>key,notify}){
   let data=loadCrochet(storage),view='projects',statusFilter='all',editor=null,anchor=null,patternBoard;
+  let sessionRevision=0;
   const $=selector=>root.querySelector(selector);
   root.innerHTML=`<div class="crochet-wrap">
     <header class="crochet-hero"><div><span>THE CRAFT ROOM</span><h2 id="crochet-heading">Stitchbook</h2><p>Keep your projects, time, row counts, and yarn in one place.</p></div>${yarnIllustration}</header>
@@ -279,6 +323,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     try { storage.setItem(CROCHET_KEY,JSON.stringify(next)); }
     catch { notify('Could not save your crochet changes on this device.'); return false; }
     data=next;
+    sessionRevision++;
     return true;
   }
   function editCounterCount(projectId,counterId,apply){
@@ -344,7 +389,8 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
   function projectCard(project){
     const yarn=project.yarnIds.flatMap(id=>data.yarn.find(item=>item.id===id)||[]);
     const used=data.usage.filter(item=>item.projectId===project.id).reduce((sum,item)=>sum+item.grams,0);
-    const worked=data.timeLog.filter(item=>item.projectId===project.id).reduce((sum,item)=>sum+item.minutes,0);
+    const worked=data.timeLog.filter(item=>item.projectId===project.id).reduce((sum,item)=>sum+loggedTime(item),0);
+    const timer=data.timer?.projectId===project.id?data.timer:null;
     const percent=project.goal?Math.min(100,Math.floor(project.rows/project.goal*100)):null;
     const checkpoint=project.checkpoints.at(-1);
     const change=project.patternChanges.at(-1);
@@ -367,7 +413,13 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
         <button type="button" class="crochet-link" data-crochet-checkpoint>${checkpoint?'Checkpoints':'Save checkpoint'}</button>
         <button type="button" class="crochet-link" data-pattern-board aria-haspopup="dialog">Pattern board</button></div>
       ${checkpoint?.photos?.length?`<div class="crochet-resume"><details class="crochet-photo-details"><summary>Latest checkpoint photos (${checkpoint.photos.length})</summary>${checkpointGallery(checkpoint.photos)}</details></div>`:''}
-      <div class="crochet-worked"><span>Time worked <strong>${formatTime(worked)}</strong></span><button type="button" class="crochet-link" data-crochet-time aria-label="Log time for ${escape(project.name)}">Log time</button></div>
+      <div class="crochet-worked"><span>Time worked <strong>${formatTime(worked)}</strong></span><div class="crochet-timer-actions">
+        <button type="button" class="crochet-link" data-crochet-time aria-label="Log time for ${escape(project.name)}">Log time</button>
+        ${timer?`<output data-crochet-elapsed aria-label="Crochet timer" aria-live="off">${formatDuration(Math.max(0,Date.now()-timer.startedAt))}</output>
+          <button type="button" class="crochet-primary" data-crochet-timer="save" data-timer-id="${escape(timer.id)}">Stop &amp; save</button>
+          <button type="button" class="crochet-link" data-crochet-timer="discard" data-timer-id="${escape(timer.id)}">Discard</button>`:
+          `<button type="button" class="crochet-link" data-crochet-timer="start" aria-label="Start timer for ${escape(project.name)}">Start timer</button>`}
+      </div></div>
       <div class="crochet-worked"><span>Pattern changes <strong>${project.patternChanges.length}</strong></span>
         <button type="button" class="crochet-link" data-crochet-pattern>Log pattern change</button></div>
       ${change?`<p class="crochet-pattern-latest"><strong>Row ${number(change.row)}</strong> · ${escape(change.note)}</p>`:''}
@@ -561,10 +613,10 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
   function timeFields(project){
     const today=dayKey();
     const sessions=data.timeLog.filter(item=>item.projectId===project.id).sort((a,b)=>b.date.localeCompare(a.date));
-    return `<p class="crochet-use-context">${escape(project.name)} · ${formatTime(sessions.reduce((sum,item)=>sum+item.minutes,0))} logged</p>
+    return `<p class="crochet-use-context">${escape(project.name)} · ${formatTime(sessions.reduce((sum,item)=>sum+loggedTime(item),0))} logged</p>
       <div class="crochet-fields"><label>Date<input name="date" type="date" required max="${today}" value="${today}"></label>
       <label>Minutes worked<input name="minutes" type="number" min="1" max="1440" step="1" required placeholder="e.g. 45"></label></div>
-      ${sessions.length?`<div class="crochet-time-history"><h4>Recent sessions</h4><ul>${sessions.slice(0,5).map(item=>`<li><time datetime="${item.date}">${escape(new Date(item.date+'T12:00:00').toLocaleDateString([],{dateStyle:'medium'}))}</time><span>${formatTime(item.minutes)}</span></li>`).join('')}</ul></div>`:''}`;
+      ${sessions.length?`<div class="crochet-time-history"><h4>Recent sessions</h4><ul>${sessions.slice(0,5).map(item=>`<li><time datetime="${item.date}">${escape(new Date(item.date+'T12:00:00').toLocaleDateString([],{dateStyle:'medium'}))}</time><span>${formatTime(loggedTime(item))}${timedLog(item)?' · Timer':''}</span></li>`).join('')}</ul></div>`:''}`;
   }
   function checkpointGallery(photos,editable=false){
     return `<div class="crochet-photo-gallery">${photos.map((photo,index)=>`<figure>
@@ -664,7 +716,7 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
 
   function saveEditor(form,remove,photos=[],fields=new FormData(form)){
     const {kind,id,counterId,checkpointId,usageProject,initialPhotos,openedCount,openedChange}=editor;
-    const next=['use','counter','projects','checkpoint'].includes(kind)?loadCrochet(storage):structuredClone(data);
+    const next=loadCrochet(storage);
     const readInstruction=count=>rowInstruction({text:fields.get('instructionText'),row:fields.get('instructionRow')},count);
     const error=$('#crochet-form-error');
     const fail=message=>{error.hidden=false;error.textContent=message;};
@@ -719,7 +771,10 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     } else if (remove) {
       next[kind]=next[kind].filter(item=>item.id!==id);
       if (kind==='yarn') for (const project of next.projects) project.yarnIds=project.yarnIds.filter(yarnId=>yarnId!==id);
-      if (kind==='projects')next.timeLog=next.timeLog.filter(item=>item.projectId!==id);
+      if (kind==='projects'){
+        next.timeLog=next.timeLog.filter(item=>item.projectId!==id);
+        if(next.timer?.projectId===id)delete next.timer;
+      }
     } else {
       const name=String(fields.get('name')).trim();
       if (!name) return fail('Enter a name.');
@@ -856,6 +911,20 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     if (action.crochetEdit) openEditor(action.crochetEdit,id,button);
     if ('crochetUse' in action) openEditor('use',action.crochetUse||id,button,undefined,action.crochetUse?id:'');
     if ('crochetTime' in action) openEditor('time',id,button);
+    if(action.crochetTimer){
+      if(action.crochetTimer==='discard'&&!button.dataset.confirm){
+        button.dataset.confirm='true';button.textContent='Confirm discard';return;
+      }
+      const next=loadCrochet(storage),result=crochetTimerChange(next,action.crochetTimer,id,action.timerId);
+      if(result.error){notify(result.error);return;}
+      if(commit(next)){
+        render();
+        const nextAction=action.crochetTimer==='start'?'save':'start';
+        content.querySelector(`[data-crochet-id="${CSS.escape(id)}"] [data-crochet-timer="${nextAction}"]`)?.focus({preventScroll:true});
+        notify(result.message);
+      }
+      return;
+    }
     if ('crochetCounter' in action) openEditor('counter',id,button);
     if ('counterReset' in action) return openCounterReset(id,button);
     if ('crochetCheckpoint' in action) openEditor('checkpoint',id,button);
@@ -920,9 +989,22 @@ export function installCrochet({root,storage,storageEvent=key=>key,notify}){
     }
   });
   dialog.addEventListener('close',()=>{(anchor?.isConnected?anchor:add).focus({preventScroll:true});editor=null;});
-  window.addEventListener('storage',event=>{const key=storageEvent(event.key);if(key===CROCHET_KEY||key===null){data=loadCrochet(storage);render();}});
+  window.addEventListener('storage',event=>{
+    const key=storageEvent(event.key);
+    if(key===CROCHET_KEY||key===null){data=loadCrochet(storage);sessionRevision++;render();}
+  });
+  function updateTimerClock(){
+    const clock=!root.hidden&&data.timer&&content.querySelector('[data-crochet-elapsed]');
+    if(!clock)return;
+    const elapsed=formatDuration(Math.max(0,Date.now()-data.timer.startedAt));
+    if(clock.value!==elapsed)clock.value=elapsed;
+  }
+  setInterval(updateTimerClock,1000);
+  new MutationObserver(updateTimerClock).observe(root,{attributes:true,attributeFilter:['hidden']});
   render();
   return {
+    sessionRevision:()=>sessionRevision,
+    sessionBlocks:date=>crochetSessionBlocks(data,date),
     counterStatus(projectId,counterId){
       const project=loadCrochet(storage).projects.find(item=>item.id===projectId);
       const counter=project?.counters.find(item=>item.id===counterId);
