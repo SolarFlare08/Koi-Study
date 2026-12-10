@@ -1,7 +1,8 @@
 import {calendarProgressLabel,calendarAllDayTasks,calendarBlockIsVisible,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
-import {summarizeWeek,weeklyPlannedTime,weeklyProjectProgress,weeklyStudySummary,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
+import {summarizeWeek,weeklyPlannedTime,weeklyProjectProgress,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
+import {installWeeklyReviewPrint} from './weekly-review-print.js';
 import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
 import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
@@ -58,9 +59,10 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   const sidebarToggle=$('#planner-toggle-sidebar'), smallScreen=matchMedia('(max-width: 680px)');
   const layoutSelect=$('#planner-layout'), completed=$('#planner-completed'), sort=$('#planner-sort');
   const state=()=>getState();
+  const openWeeklyPrint=installWeeklyReviewPrint({dialog:$('#weekly-print-dialog'),storage,getState,getTasks:activeTasks});
   let view='today', selection='', layout='list', query='', date=new Date(), quick=null, expanded=new Set(), dialogAnchor=null;
   let parkedPlanner=null, calendarLayout='calendar', calendarProject='all';
-  let reviewWeek=new Date(),includeWeeklyHandoffs=false,hideZeroFocusDays=false;
+  let reviewWeek=new Date();
   let reviewTimeKind='';
   let reviewVisualPoints=new Map(),reviewVisualSelection='';
   let calendarImportDraft;
@@ -678,11 +680,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const hours=minutes=>`${Math.round(minutes/6)/10} h`;
     const header=`<div class="week-tools"><strong>${plainDate(week.first)} – ${plainDate(week.last)}</strong><nav aria-label="Review week">
       <button type="button" data-review-step="-7" aria-label="Previous review week">‹</button><button type="button" data-review-step="0">This week</button><button type="button" data-review-step="7" aria-label="Next review week">›</button></nav>
-      ${view==='review'?`<div class="weekly-print-controls">
-        <label><input type="checkbox" id="weekly-include-handoffs" ${includeWeeklyHandoffs?'checked':''}> Include handoff notes</label>
-        <label><input type="checkbox" id="weekly-hide-zero-focus" ${hideZeroFocusDays?'checked':''}> Hide zero-focus days</label>
-        <button type="button" class="planner-primary" data-print-week>Print summary</button>
-      </div>`:''}</div>`;
+      ${view==='review'?'<button type="button" class="planner-primary" data-print-week aria-haspopup="dialog">Print summary</button>':''}</div>`;
     if(view==='workload'){
       const capacity=state().studyCapacity;
       const now=new Date(),today=dayKey(now),review=reviewDayCapacity(state(),activeTasks(),now);
@@ -706,32 +704,6 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       ${listGroup('review-unfinished','Open this week',rows(week.unfinished),{count:week.unfinished.length})}
       ${listGroup('review-next','Next week',rows(week.next),{count:week.next.length})}`;
   }
-  function printWeeklySummary(){
-    const week=summarizeWeek(state(),activeTasks(),reviewWeek);
-    const data=weeklyStudySummary(state(),week,{includeHandoffs:includeWeeklyHandoffs,hideZeroFocus:hideZeroFocusDays});
-    const minutes=ms=>Math.round(ms/6000)/10;
-    const fullDate=key=>new Date(key+'T00:00:00').toLocaleDateString([],{dateStyle:'long'});
-    const page=document.createElement('article');
-    page.id='weekly-study-print';
-    page.innerHTML=`<header><h1>Weekly study summary</h1><p>${escape(fullDate(week.first))} – ${escape(fullDate(week.last))}</p></header>
-      <section><h2>Focus time</h2><p><strong>${minutes(data.focusMs)} minutes</strong> across ${week.focus.length} completed focus sessions.</p>
-      ${data.focusByDay.length?`<table><thead><tr><th scope="col">Day</th><th scope="col">Focus minutes</th></tr></thead><tbody>
-      ${data.focusByDay.map(([day,ms])=>`<tr><th scope="row">${escape(reportDate(day))}</th><td>${minutes(ms)}</td></tr>`).join('')}
-      </tbody></table>`:'<p>No focus time recorded this week.</p>'}</section>
-      <section><h2>Completed tasks <small>(${data.completed.length})</small></h2>
-      ${data.completed.length?`<ul>${data.completed.map(task=>`<li>${escape(task.text)} <small>· ${escape(reportProjectName(task.projectId))} · ${escape(plainDate(task.day))}</small></li>`).join('')}</ul>`:'<p>No tasks completed this week.</p>'}</section>
-      ${includeWeeklyHandoffs?`<section><h2>Next steps</h2>
-      ${data.nextSteps.length?`<ul class="weekly-saved-steps">${data.nextSteps.map(item=>`<li><strong>${escape(item.title)}</strong>
-        <small> · ${escape(reportProjectName(item.projectId))}</small>
-        ${item.location?`<small class="weekly-handoff-location">${escape(item.location)}</small>`:''}${item.next?`<p>${escape(item.next)}</p>`:''}</li>`).join('')}</ul>`:'<p>No handoffs or next steps saved this week.</p>'}
-      </section>`:''}
-      ${data.upcoming.length?`<section><h2>Open work to carry forward</h2><ul>${data.upcoming.map(item=>`<li>${escape(item.title)} <small>· ${escape(plainDate(item.day))}</small></li>`).join('')}</ul></section>`:''}`;
-    document.getElementById(page.id)?.remove();
-    document.body.append(page);
-    window.addEventListener('afterprint',()=>page.remove(),{once:true});
-    window.print();
-  }
-
   function healthMarkup(){
     const rows=projectHealth(state()).sort((a,b)=>Number(Boolean(b.risks.length))-Number(Boolean(a.risks.length))||
       Number(Boolean(b.stalled.length))-Number(Boolean(a.stalled.length))||a.project.name.localeCompare(b.project.name));
@@ -1655,7 +1627,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       renderContent();
       $(`[data-review-time-kind="${data.reviewTimeKind}"]`)?.focus({preventScroll:true});return;
     }
-    if(Object.hasOwn(data,'printWeek')&&view==='review'){printWeeklySummary();return;}
+    if(Object.hasOwn(data,'printWeek')&&view==='review'){openWeeklyPrint(reviewWeek,button);return;}
     if(data.reviewCarry){
       const task=state().tasks.find(item=>item.id===data.reviewCarry);
       if(!task)return;
@@ -1797,8 +1769,6 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       return;
     }
     const input=event.target;
-    if(input.id==='weekly-include-handoffs'){includeWeeklyHandoffs=input.checked;return;}
-    if(input.id==='weekly-hide-zero-focus'){hideZeroFocusDays=input.checked;return;}
     if(input.name==='scope'&&input.form?.dataset.manageForm==='calendar-export'){
       const project=input.value==='project';
       for(const field of input.form.querySelectorAll('[data-export-project]')){

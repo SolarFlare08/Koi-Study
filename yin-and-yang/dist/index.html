@@ -338,6 +338,27 @@
         </div>
       </div>
       <dialog id="planner-dialog"></dialog>
+      <dialog id="weekly-print-dialog" class="workspace-dialog" aria-labelledby="weekly-print-title">
+        <header><h2 id="weekly-print-title">Print weekly review</h2><button type="button" data-close-week-print aria-label="Close print preview">×</button></header>
+        <div class="weekly-print-layout">
+          <form class="weekly-print-controls">
+            <label class="weekly-print-date">Date within the week<input type="date" name="weekDate" required></label>
+            <fieldset><legend>Sections</legend>
+              <label><input type="checkbox" name="section" value="focus" checked> Focus time</label>
+              <label><input type="checkbox" name="section" value="completed" checked> Completed tasks</label>
+              <label><input type="checkbox" name="section" value="reading" checked> Reading</label>
+              <label><input type="checkbox" name="section" value="crochet" checked> Crochet</label>
+              <label><input type="checkbox" name="section" value="upcoming"> Open work to carry forward</label>
+            </fieldset>
+            <label><input type="checkbox" name="hideZero"> Hide zero-focus days</label>
+            <details><summary>Private notes to include</summary>
+              <div data-week-print-notes role="group" aria-label="Private notes"></div>
+            </details>
+            <button class="workspace-primary" type="submit">Print / Save PDF</button>
+          </form>
+          <article class="weekly-print-preview" aria-label="Print preview" data-week-print-preview></article>
+        </div>
+      </dialog>
       <dialog id="exam-dialog" class="workspace-dialog" aria-labelledby="exam-dialog-title"></dialog>
     </section>
     <section id="crochet-workspace" aria-labelledby="crochet-heading" hidden></section>

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.11',date:'2026-12-10',title:'Print a combined weekly review',changes:[
+    'Pick a week and preview a printable review of recorded focus, completed tasks, reading, and crochet. Choose which sections to include or add open work.',
+    'Private handoffs, book reviews, and crochet notes are off by default. Select individual notes before printing or saving as PDF.'
+  ]},
   {version:'7.0.10',date:'2026-12-10',title:'Reminders with clear next actions',changes:[
     'Today and Garden label deadlines, follow-ups, and subscription renewals separately. Open the task, record a reply, or review the renewal directly.',
     'A recorded reply becomes a task comment. Clear the waiting hold or set another follow-up, and use Undo to restore the previous state.'
