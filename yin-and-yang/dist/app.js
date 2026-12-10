@@ -152,6 +152,7 @@ window.addEventListener('pagehide',()=>captureDraft?.save());
 let reopenTasksAfterCalendar=false;
 let effectiveAppearance=state.appearance, resumeTaskId=null, captureActionKey=null;
 let renderedGardenGrowth, renderedGardenProjects, selectedLandmark=null, gardenHistoryFilter='all', recapOrigin=null, recapMove=null, recapReturn=null;
+let todayCalendarReturn=null;
 let gardenFrom='',gardenThrough='',snapshotThrough='',selectedCourse='',gardenDuskPreview=false;
 let seasonPreview='',comparisonDates=null,snapshotLayoutId='',paintedGardenDesign;
 let renderedGardenDesign;
@@ -992,6 +993,7 @@ setTaskSidebar(sidebarBeforeFocus);
 desktopTasks.addEventListener('change',()=>setTaskSidebar(workspace==='focus'&&desktopTasks.matches));
 
 function showWorkspace(next){
+  if(next!=='calendar')todayCalendarReturn=null;
   if(workspace==='planner'&&next!=='planner')planner.leaveProjectVisit();
   if(workspace==='notes'&&next!=='notes')stickyBoard.flushText();
   if(next!=='focus'&&gardenDuskPreview){
@@ -1094,25 +1096,37 @@ function openToday(anchor=todayButton(),view){
   todayDashboard.open(anchor,view);
   todayDashboard.updateTimer(todayTimerStatus());
 }
-function runTodayAction(action,fields,model,origin){
+function runTodayAction(action,fields,model,origin,restore){
+  const resume=()=>{
+    restore(todayButton());
+    todayDashboard.updateTimer(todayTimerStatus());
+  };
   if(action==='timer-ack'){$('#dismiss-timer-finish-notice').click();return;}
   if(action==='timer-details'){$('#open-timer-finish-session').click();return;}
   if(action==='journal'){
     visitWorkspace('journal');
-    if(workspace==='journal')journal.openDigest(model.day,todayReflection(model));
+    if(workspace==='journal')journal.openDigest(model.day,todayReflection(model),resume);
     return;
   }
-  if(action==='planned'||action==='actual'){
+  if(['planned','actual','recorded-block'].includes(action)){
     if(openSchedule('calendar',origin,model.date)){
       const layer=action==='planned'?'planned':'actual';
       if(scheduleLayer!==layer)$('[data-calendar-activity="'+layer+'"]').click();
       else if(!planner.calendarVisible())planner.setCalendarLayout('day',model.date);
+      if(action!=='planned')todayCalendarReturn={resume};
+      if(action==='recorded-block')openTodayRecordedBlock(fields,model);
     }
     return;
   }
   if(action==='block'){
     const block=JSON.parse(fields.destination);
-    if(block.eventId||block.start!==undefined){showScheduledBlock(block,true);return;}
+    if(block.eventId||block.start!==undefined){
+      showScheduledBlock(block,true,target=>{
+        target?.click();
+        todayCalendarReturn={resume,panel:target&&activePanel};
+      });
+      return;
+    }
     action='task';
     fields={taskId:block.taskId};
   }
@@ -1136,6 +1150,35 @@ function runTodayAction(action,fields,model,origin){
   }
   const routes={planner:'planner',replan:'replan',tomorrow:'tomorrow',inbox:'capture-inbox',recap:'day-recap','focus-history':'progress'};
   if(routes[action])runHelpAction(routes[action]);
+}
+function openTodayRecordedBlock({recordKind,recordId},model){
+  const item=model.strip.find(item=>item.kind===recordKind&&item.id===recordId);
+  if(!item)return;
+  const attribute={Focus:'data-replay-session',Logged:'data-actual-activity',Attended:'data-event-attendance',Crochet:'data-crochet-session'}[recordKind];
+  const moment=new Date(item.at);
+  const minute=item.minute??moment.getHours()*60+moment.getMinutes();
+  const findBlock=()=>calendarGrid.querySelector(`[data-date="${model.day}"] button[${attribute}="${CSS.escape(recordId)}"]`);
+  scrollCalendarTo(model.date,Math.max(0,minute-30));
+  let target=findBlock();
+  if(!target&&$('#calendar-project').value!=='all'){
+    planner.setCalendarProject('all');
+    scrollCalendarTo(model.date,Math.max(0,minute-30));
+    target=findBlock();
+  }
+  if(target){
+    target.click();
+  }else{
+    const attendance=recordKind==='Attended'&&state.eventAttendance.find(item=>item.id===recordId);
+    if(attendance)openEventAttendance(todayButton(),attendance.eventId,attendance.day);
+    else toast('This record is hidden in the current Calendar view.');
+  }
+  todayCalendarReturn.panel=activePanel;
+}
+function takeTodayBlockReturn(){
+  if(!activePanel||todayCalendarReturn?.panel!==activePanel)return;
+  const {resume}=todayCalendarReturn;
+  todayCalendarReturn=null;
+  return resume;
 }
 function relatedNoteTargets(){
   return [
@@ -3420,7 +3463,7 @@ miniCalendar.addEventListener('click',event=>{
   const block=event.target.closest('.calendar-block');
   if(block)openCalendarBlock(block);
 });
-$('#close-calendar').onclick=()=>closeCalendar();
+$('#close-calendar').onclick=()=>closeCalendar(true);
 $('#calendar-theme').onchange=event=>{
   const previous=state.calendarTheme;
   state.calendarTheme=calendarTheme(event.target.value);
@@ -6991,6 +7034,8 @@ function closePanel(restore=true,taskEditsResolved=false){
     returnToCaptureInbox=false;openCaptureInbox(false);return;
   }
   const closed=activePanel,wasEvening=closed==='evening-lights';
+  const resumeToday=restore&&takeTodayBlockReturn();
+  if(!restore&&closed&&todayCalendarReturn?.panel===closed)todayCalendarReturn.panel=null;
   const returnToSearch=closed==='task-editor'&&taskDraft?.returnToSearch;
   if(closed==='task-editor'){taskEditorBaseline=undefined;taskEditorOriginal=null;reviewedTaskEdit=null;}
   if(closed==='event-editor')eventEditorBaseline=undefined;
@@ -7009,7 +7054,8 @@ function closePanel(restore=true,taskEditsResolved=false){
   renderGardenTaskReminder();
   if(wasEvening)render();
   restoreScroll?.();
-  if(restore&&returnToSearch)returnToSearch();
+  if(resumeToday)resumeToday();
+  else if(restore&&returnToSearch)returnToSearch();
   else if(restore&&lastAnchor&&!returnToRecap(place)){
     if(returnSlot&&canUseCalendarCursor()){
       returnToCalendarSlot(returnSlot);
@@ -7550,10 +7596,12 @@ function saveEventAttendance(form){
   finishAttendanceEdit(status==='missed'?'Marked missed for this date.':'Attendance saved to Actual time.');
 }
 function finishAttendanceEdit(message){
+  const resumeToday=takeTodayBlockReturn();
   closePanel(false);
   if(inSchedule())renderCalendar();else renderAgenda();
   (inSchedule()?$('#planner-heading'):currentTaskButton)?.focus({preventScroll:true});
   toast(message);
+  resumeToday?.();
 }
 function clearEventAttendance(){
   const previous=state.eventAttendance;
@@ -7612,23 +7660,27 @@ function saveActualActivity(form){
   if(actualActivityDraft.id&&!previous.some(item=>item.id===id))return fail('This activity was removed in another window.');
   state.actualActivities=actualActivityDraft.id?previous.map(item=>item.id===id?activity:item):[...previous,activity];
   if(!persist()){state.actualActivities=previous;return fail('The activity could not be saved.');}
+  const resumeToday=takeTodayBlockReturn();
   closePanel(false);
   if($('#calendar-project').value!=='all')planner.setCalendarProject('all');
   else renderCalendar();
   scrollCalendarTo(new Date(day+'T12:00:00'),Math.max(0,activity.start-20));
   (calendarGrid.querySelector(`[data-actual-activity="${CSS.escape(id)}"]`)||calendarScroll).focus({preventScroll:true});
   toast('Activity saved to Actual time.');
+  resumeToday?.();
 }
 function deleteActualActivity(){
   const previous=state.actualActivities,activity=previous.find(item=>item.id===actualActivityDraft.id);
   if(!activity)return;
   state.actualActivities=previous.filter(item=>item!==activity);
   if(!persist()){state.actualActivities=previous;return;}
+  const resumeToday=takeTodayBlockReturn();
   closePanel(false);renderCalendar();calendarScroll.focus({preventScroll:true});
   confirmChange('Activity deleted.',latest=>{
     if(latest.actualActivities.some(item=>item.id===activity.id))return false;
     latest.actualActivities=[...latest.actualActivities,activity];return true;
   },`Deleted ${activity.title}`);
+  resumeToday?.();
 }
 function updateActualCalendar(now){
   if(!planner.calendarVisible()||!plannerDays.length||actualReplayKey(now)===replayRenderKey||activePanel||
@@ -7925,7 +7977,7 @@ function explainHiddenCalendarBlock(destination,name,filters,error=''){
   calendarReveal.showModal();
 }
 
-function showScheduledBlock(destination,reveal=false){
+function showScheduledBlock(destination,reveal=false,onOpen){
   const {eventId,taskId,blockId,date}=destination;
   const record=eventId&&state.calendarEvents.find(item=>item.id===eventId);
   const event=record&&date&&eventOccurrenceDay(record)!==date?
@@ -7976,6 +8028,7 @@ function showScheduledBlock(destination,reveal=false){
     const message='This block is hidden in the current Calendar view.';
     toast(message);announce(message);
   }
+  onOpen?.(target);
   return true;
 }
 
@@ -8190,6 +8243,7 @@ new ResizeObserver(updatePlannerViewport).observe(calendarScroll);
 
 function openSchedule(destination,anchor,date=new Date(),minute){
   if(closePanel(false)===false)return false;
+  todayCalendarReturn=null;
   closeTaskMenu(false);
   if(!inSchedule()){
     reopenTasksAfterCalendar=workspace==='focus'?!taskSidebar.hidden:desktopTasks.matches;
@@ -8214,9 +8268,10 @@ function openSchedule(destination,anchor,date=new Date(),minute){
   return true;
 }
 
-function closeCalendar(){
-  if(confirmTaskEditorLeave(false,closeCalendar))return;
+function closeCalendar(restoreToday=false){
+  if(confirmTaskEditorLeave(false,()=>closeCalendar(restoreToday)))return;
   if(activePanel==='task-editor'&&closePanel(false)===false)return;
+  const resumeToday=restoreToday&&todayCalendarReturn?.resume;
   closeTaskMenu(false);
   showWorkspace('focus');
   setTaskSidebar(reopenTasksAfterCalendar);
@@ -8236,6 +8291,7 @@ function closeCalendar(){
     };
   }
   wake();
+  if(resumeToday)resumeToday();
 }
 
 function toggleCalendar(anchor){
@@ -12512,7 +12568,7 @@ document.addEventListener('keydown',e=>{
       syncCalendarRail();
       calendarRailToggle.focus({preventScroll:true});
     }
-    else if(inSchedule())closeCalendar();
+    else if(inSchedule())closeCalendar(true);
     else if(state.focusMode)toggleFocusMode();
     else return;
     e.preventDefault();

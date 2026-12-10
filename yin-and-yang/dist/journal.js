@@ -603,7 +603,9 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     flushDraftCursor?.();
     flushDraftCursor=null;
     render();
-    if(returnFocus)returnFocus();
+    const restore=returnFocus;
+    returnFocus=null;
+    if(restore)restore();
     else (anchor?.isConnected?anchor:add).focus({preventScroll:true});
   });
   window.addEventListener('pagehide',()=>{if(dialog.open)flushDraftCursor?.();});
@@ -620,14 +622,14 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
     openAnniversaries(){setView('anniversaries');$('#journal-anniversaries-title').focus();},
     openPatterns(){setView('patterns');$('[data-journal-view="patterns"]').focus();},
     refresh:render,
-    openDigest(date,body){
+    openDigest(date,body,restore){
       entries=loadJournal(storage);
       let draft=entries.find(item=>item.draft&&item.digestDay===date);
       if(!draft){
         draft={id:crypto.randomUUID(),draft:true,digestDay:date,date,title:'Day review',body,updatedAt:Date.now()};
         save([...entries,draft],false);
       }
-      open(draft,add,date);
+      open(draft,add,date,restore);
     },
     openEntry(id){
       entries=loadJournal(storage);

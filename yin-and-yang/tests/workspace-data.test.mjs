@@ -213,13 +213,14 @@ test('Today combines real activity with unioned booked time and generates a day-
       {taskId:'lecture',title:'Lecture',action:'finish',at:start+12*minute}]}];
   state.actualActivities=[{id:'offline',day,title:'Read notes',start:14*60,end:14*60+10,kind:'study'}];
   state.taskActivity=[{id:'done',text:'Submit assignment',at:start+8*minute},{id:'later',text:'Tomorrow',at:start+24*60*minute}];
-  const crochet=[{crochetSession:{title:'Scarf',from:start+90*minute},elapsed:75000}];
+  const crochet=[{crochetSession:{id:'scarf',title:'Scarf',from:start+90*minute},elapsed:75000}];
   const overview=todayOverview(state,{date,now:new Date(start+4*60*minute),tasks:state.tasks,events:[],crochet});
   assert.equal(overview.booked,45*minute);
   assert.equal(overview.focus,12*minute);
   assert.equal(overview.logged,10*minute);
   assert.equal(overview.crochet,75000);
   assert.deepEqual(overview.strip.map(item=>item.kind),['Focus','Logged','Crochet']);
+  assert.deepEqual(overview.strip.map(item=>item.id),['focus','offline','scarf']);
   const reflection=todayReflection(overview);
   assert.match(reflection,/Tasks completed: 1/);
   assert.match(reflection,/Lecture: Review the diagram/);

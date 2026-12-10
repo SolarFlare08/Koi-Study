@@ -24,8 +24,9 @@ function planMarkup(model,plan){
     <section class="today-card"><header><div><h3>Schedule</h3>${next?`<p>Next · ${escape(next)}</p>`:''}</div>${action('planned','Calendar')}</header>
       ${list(schedule,item=>{
         const timing=item.detail||`${timeLabel(item.start)}–${timeLabel(item.end%1440)}`;
+        const key=JSON.stringify([item.eventId,item.taskId,item.blockId,item.date]);
         return `<li data-done="${item.done}"><span class="today-list-time">${escape(timing)}</span>${action('block',escape(item.title),
-          `class="today-text" data-destination="${escape(JSON.stringify(item))}"`)}${item.done?'<small>Done</small>':''}</li>`;
+          `class="today-text" data-block-key="${escape(key)}" data-destination="${escape(JSON.stringify(item))}"`)}${item.done?'<small>Done</small>':''}</li>`;
       },'Nothing scheduled for today.')}
       ${model.schedule.length>schedule.length?action('planned',`Show all ${model.schedule.length} in Calendar`,'class="today-text today-more"'):''}
     </section>
@@ -56,7 +57,8 @@ function reviewMarkup(model){
   <div class="today-columns">
     <section class="today-card"><header><h3>Recorded work</h3>${action('actual','Actual time')}</header>
       ${list(model.strip,item=>`<li><span class="today-list-time">${item.at!==undefined?clock.format(item.at):timeLabel(item.minute)}</span>
-        <div><strong>${escape(item.title)}</strong><small>${item.kind} · ${duration(item.elapsed)}</small></div></li>`,'No saved sessions or timed activity for this date.')}
+        ${action('recorded-block',`<strong>${escape(item.title)}</strong><small>${item.kind} · ${duration(item.elapsed)}</small>`,
+          `class="today-text" data-record-kind="${item.kind}" data-record-id="${escape(item.id)}"`)}</li>`,'No saved sessions or timed activity for this date.')}
     </section>
     <section class="today-card"><header><h3>Completed</h3></header>
       ${list(model.finished,item=>`<li>${action('task',escape(item.text),`data-task-id="${escape(item.taskId)}" class="today-text"`)}<small>${clock.format(item.at)}</small></li>`,'No task completions for this date.')}
@@ -102,18 +104,36 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction}){
       runAction('timer-ack',button.dataset,model,origin);
       heading.focus();return;
     }
+    const {todayAction,blockKey,recordKind,recordId}=button.dataset;
+    const place={view,day,scrollTop:body.scrollTop};
+    const resume=anchor=>{
+      ({view,day}=place);
+      show(anchor);
+      const trigger=[...body.querySelectorAll('[data-today-action]')].find(({dataset})=>
+        dataset.todayAction===todayAction&&dataset.blockKey===blockKey&&dataset.recordKind===recordKind&&dataset.recordId===recordId);
+      body.scrollTop=place.scrollTop;
+      (trigger||heading).focus({preventScroll:true});
+    };
     restoreFocus=false;
+    origin?.setAttribute('aria-expanded','false');
     dialog.close();
-    runAction(button.dataset.todayAction,button.dataset,model,origin);
+    runAction(todayAction,button.dataset,model,origin,resume);
   });
   dateInput.addEventListener('change',()=>{
     if(!dateInput.value||!dateInput.validity.valid){dateInput.value=day;return;}
     day=dateInput.value;render();
   });
   dialog.addEventListener('close',()=>{
+    if(dialog.open)return;
     origin?.setAttribute('aria-expanded','false');
     if(restoreFocus&&origin?.isConnected)origin.focus({preventScroll:true});
   });
+  function show(anchor){
+    origin=anchor;restoreFocus=true;
+    render();
+    if(!dialog.open)dialog.showModal();
+    origin?.setAttribute('aria-expanded','true');
+  }
   return {
     updateTimer({timerStatus,timerLabel,notice}){
       if(!dialog.open)return;
@@ -127,10 +147,8 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction}){
       text(body.querySelector('[data-today-action="timer"]'),timerLabel);
     },
     open(anchor,initialView='plan'){
-      origin=anchor;restoreFocus=true;view=initialView;day=dayKey();
-      render();
-      if(!dialog.open)dialog.showModal();
-      origin?.setAttribute('aria-expanded','true');
+      view=initialView;day=dayKey();
+      show(anchor);
       heading.focus();
     }
   };

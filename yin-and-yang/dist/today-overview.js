@@ -31,17 +31,17 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[]}){
   const totals=actualScheduleTotals(replayBlocks(sessions,date),date);
   const strip=[
     ...journalWorkSessions(state.history,day).map(item=>({
-      title:item.title,at:item.startedAt,elapsed:item.duration,kind:'Focus',
+      id:item.id,title:item.title,at:item.startedAt,elapsed:item.duration,kind:'Focus',
       handoffs:item.handoffs.map(({title,handoff})=>({title,text:[handoff.resumeLocation,handoff.resumeNote].filter(Boolean).join(' · ')||handoff.resumeResource}))
     })),
     ...actualActivityBlocks(state.actualActivities,day).map(({activity,start,end})=>({
-      title:activity.title,minute:start,elapsed:(end-start)*60000,kind:'Logged'
+      id:activity.id,title:activity.title,minute:start,elapsed:(end-start)*60000,kind:'Logged'
     })),
     ...attendanceBlocks(state.eventAttendance,date).map(({attendance,start,elapsed})=>({
-      title:attendance.title,minute:start,elapsed,kind:'Attended'
+      id:attendance.id,title:attendance.title,minute:start,elapsed,kind:'Attended'
     })),
     ...crochet.map(({crochetSession,elapsed})=>({
-      title:crochetSession.title,at:crochetSession.from,elapsed,kind:'Crochet'
+      id:crochetSession.id,title:crochetSession.title,at:crochetSession.from,elapsed,kind:'Crochet'
     }))
   ].sort((a,b)=>(a.at??start+a.minute*60000)-(b.at??start+b.minute*60000));
   const totalByKind=kind=>strip.reduce((total,item)=>total+(item.kind===kind?item.elapsed:0),0);

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.2',date:'2026-12-10',title:'Keep your place in Day review',changes:[
+    'Open a recorded block from Day review or write its Journal recap. Closing either returns to the selected date, scroll position, and action.',
+    'Calendar’s Actual time timeline and scheduled blocks opened from Today also return to the view you came from.'
+  ]},
   {version:'7.0.1',date:'2026-12-10',title:'Clearer contrast in Day, Dusk, and Night',changes:[
     'Use clearer text, icons, selected controls, and keyboard focus across workspaces. Garden timer controls use stable backgrounds over the landscape.',
     'Keep completed tasks and short calendar blocks visible with stronger edges and full-contrast labels. Completed Calendar blocks have a checkmark and dashed outline, including in independent Calendar themes.'
