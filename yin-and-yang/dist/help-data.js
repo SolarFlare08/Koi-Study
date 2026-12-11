@@ -27,7 +27,8 @@ export const helpTopics = [
       'When a focus or break timer ends, a popup stays visible across tabs until you dismiss it. If the timer ended while you were away, it shows the finish time when you return. Choose Session details to see the recording. To get a system alert too, enable browser notifications in Timer settings.'],
     related:['timer','block-focus','windows-app']},
   {id:'garden-home',group:'Start here',title:'Find your place in Garden',summary:'See your timer, current task, and what’s next on the calendar.',steps:[
-    'The Garden brief below the timer shows Current task, Up next, and Fits before next. Choose Current task to change what you’re working on, or use its Start, Pause, or Resume button.',
+    'When Garden reloads, the clock and restored countdown appear together. The saved timer status sits under the digits. Use the main timer button to pause or resume. On a short window, scroll the center controls to reach Session tools.',
+    'The Garden brief below the timer shows Current task, Up next, and Fits before next. Choose Current task to change what you’re working on. Use Start in the brief when a session is ready.',
     'Up next shows the next timed Calendar commitment. Choose Open to jump to its block. Within an hour, the brief counts down the minutes to its start.',
     'Fits before next suggests a ready task that fits both today’s capacity and the time before your next commitment, including preparation and any required timer break. With no later commitment, look for Fits today. Use Start to begin or Find by time to choose your own window.',
     'Choose Deskscape below the current task to show its reference, checklist, and last handoff beside the timer. Collapse the drawer with Escape or its arrow.'

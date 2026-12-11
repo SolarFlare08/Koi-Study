@@ -1,5 +1,22 @@
 /* 5.0: calm, readable controls with crisp vector details. */
-.sky { text-shadow:none; top:max(120px,calc(50% - var(--readout-height) / 2 - clamp(25px,9vh,72px))); }
+.sky {
+  --garden-timer-top: 74px;
+  --garden-timer-bottom: 70px;
+  text-shadow: none;
+  top: calc((100% + var(--garden-timer-top) - var(--garden-timer-bottom)) / 2);
+  transform: translate(-50%,-50%);
+  width: min(430px,100%);
+  max-height: calc(100% - var(--garden-timer-top) - var(--garden-timer-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  pointer-events: auto;
+  padding-block: 3px 5px;
+}
+.sky > * { flex-shrink: 0; }
+@media (max-width: 700px) {
+  .sky { --garden-timer-top: 104px; }
+}
 #countdown,#typed-duration { font-family:Manrope,'Segoe UI Variable','Segoe UI',sans-serif; }
 .local-clock { font-family:Manrope,'Segoe UI Variable','Segoe UI',sans-serif; }
 .focus-compass { order:0; display:flex; align-items:center; justify-content:center; gap:8px; margin:8px 0 5px; min-height:30px; color:var(--scene-ink); font-size:11px; letter-spacing:.025em; }
@@ -14,7 +31,7 @@
 .sky .mode-tabs button[aria-pressed=true] { background:color-mix(in srgb,var(--scene-ink) 12%,transparent); }
 .sky .start-button { min-height:40px; min-width:142px; box-shadow:none; }
 .garden-session-overview {
-  order:4; display:grid; width:min(350px,100%); margin-top:10px; padding:5px;
+  order:4; display:grid; width:min(390px,100%); margin-top:10px; padding:5px;
   border:1px solid var(--scene-line,var(--surface-line)); border-radius:14px;
   background:var(--scene-paper); color:var(--scene-ink); text-align:left;
 }
@@ -22,7 +39,10 @@
 .garden-session-overview #current-task { flex:1; padding:7px 9px; border-color:transparent; background:transparent; }
 .garden-session-overview #current-task:hover, .garden-session-overview #current-task[aria-expanded=true] { background:color-mix(in srgb,currentColor 8%,transparent); }
 .garden-session-overview .current-task-copy { flex:1; }
-.garden-session-overview #current-task-name { font-weight:700; font-size:13px; }
+.garden-session-overview #current-task-name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  white-space: normal; overflow-wrap: anywhere; font-weight: 700; font-size: 13px;
+}
 .garden-session-overview #finish-current-task, .garden-session-overview #stuck-now { flex:none; padding-inline:6px; }
 .garden-session-overview .brief-action {
   flex:none; padding:4px 7px; border:1px solid var(--scene-line,var(--surface-line)); border-radius:6px;
@@ -77,6 +97,9 @@
 @media(max-width:370px) { #next-calendar-commitment { grid-template-columns:auto auto minmax(0,1fr); } #next-calendar-commitment [data-commitment-time] { grid-column:3; } }
 .sky .session-tools-toggle { order:8; font-size:11px; padding:7px 14px; margin-top:6px; border-radius:16px; background:var(--scene-paper); color:var(--scene-ink); border:1px solid color-mix(in srgb,var(--scene-ink) 22%,transparent); }
 .sky .session-tools { order:9; position:absolute; bottom:63px; width:min(350px,calc(100vw - 36px)); max-height:230px; overflow:auto; padding:12px; margin-top:7px; border:1px solid color-mix(in srgb,var(--scene-ink) 25%,transparent); border-radius:12px; background:var(--scene-paper); color:var(--scene-ink); box-shadow:0 8px 24px #10273340; z-index:5; }
+@media (max-height: 760px), (max-width: 700px) {
+  .sky .session-tools { position: static; }
+}
 .sky .session-tools .resume-task { border:0; background:transparent; color:inherit; padding:7px 9px; border-radius:7px; }
 .sky .session-tools .resume-task:hover { background:color-mix(in srgb,currentColor 10%,transparent); }
 .daily-focus-goal { order:10; font-size:10px; letter-spacing:.04em; padding:8px 2px; margin-top:7px; color:var(--scene-ink); border-bottom:2px solid transparent; border-image:linear-gradient(to right,currentColor var(--goal-progress),transparent var(--goal-progress)) 1; }
@@ -204,7 +227,7 @@
 #deskscape-checklist .focus-subtask-list label { padding:5px 0; cursor:pointer; font-size:12px; }
 #deskscape-edit-task { margin-top:5px; }
 @media(max-width:980px) {
-  #app:has(#focus-pick-up:not([hidden])) .sky { translate:0 clamp(-106px,-14svh,-75px); }
+  #app:has(#focus-pick-up:not([hidden])) .sky { --garden-timer-bottom: calc(72px + min(300px,32svh)); }
   #focus-pick-up {
     inset:auto 12px 66px; width:auto; max-width:360px; margin-inline:auto;
     max-height:min(300px,32svh);

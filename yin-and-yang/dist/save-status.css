@@ -24,13 +24,13 @@
   border-radius: .45rem;
   padding: .4rem .55rem;
 }
+#timer-save-status { min-width: 0; max-width: 100%; }
+#timer-save-status:has(.save-status[hidden]) { display: none; }
 #timer-save-status .save-status {
-  display: inline-flex;
-  margin: .15rem auto .45rem;
-  border-radius: .6rem;
-  padding: .3rem .6rem;
-  background: #e9f3ee;
-  color: #173e38;
+  justify-content: center;
+  margin: 0;
+  padding: 2px 5px;
+  color: var(--scene-muted);
+  font-size: 11px;
 }
-#timer-save-status .save-status[hidden] { display: none; }
-#timer-save-status .save-status[data-tone="warning"] { background: #fff1d9; color: #633705; }
+#timer-save-status .save-status[data-tone="warning"] { background: #fff1d9; color: #633705; padding: .35rem .5rem; }

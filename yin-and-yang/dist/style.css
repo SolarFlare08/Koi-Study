@@ -60,25 +60,25 @@ button:focus-visible,a:focus-visible{outline-color:#8b6d4e}.bottom-bar{color:#31
 @keyframes timer-settle{from{opacity:.65}to{opacity:1}}
 @media(max-width:700px){.sky{--timer-size:clamp(60px,16vw,90px)}.local-clock{font-size:clamp(44px,11vw,60px)}}
 
-/* Place the countdown's midpoint at the center of the scene. */
+/* Keep the clock, countdown and save status in the same layout on first paint. */
 .sky {
   --readout-height: calc(var(--timer-size) * 1.15);
-  top: calc(50% - var(--readout-height) / 2);
+  --wall-clock-size: clamp(26px,3.2vw,44px);
 }
+.sky[aria-busy="true"] { visibility: hidden; }
 .timer-readout {
-  position: relative;
   display: grid;
-  place-items: center;
-  width: 100%;
-  height: var(--readout-height);
+  justify-items: center;
+  gap: 3px;
+  width: max-content;
+  max-width: 100%;
 }
 .timer-readout .local-clock {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  font-size: clamp(30px,3.7vw,51px);
+  font-size: var(--wall-clock-size);
   letter-spacing: -.06em;
 }
-.timer-readout #duration-form { min-height: 0; }
+.timer-readout :is(#edit-duration,#duration-form) { order: 0; }
+.timer-readout #duration-form { min-height: var(--readout-height); }
 .timer-readout #typed-duration { font-size: calc(var(--timer-size) * .77); }
 #typed-duration:focus-visible { outline: none; box-shadow: 0 2px 0 currentColor; }
 .sky button:focus-visible { outline: 1px solid currentColor; outline-offset: 3px; }

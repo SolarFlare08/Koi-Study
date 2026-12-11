@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.18',date:'2026-12-11',title:'Keep the Garden timer aligned on reload',changes:[
+    'Garden restores the countdown before showing its controls. The wall clock, countdown and save status stay together, with the save status below the digits.',
+    'The main timer has the Pause and Resume controls. The current task can wrap onto a second line.'
+  ]},
   {version:'7.0.17',date:'2026-12-11',title:'Keep overnight tasks in their time slots',changes:[
     'Week and 3 days show overnight tasks on the hourly grid. A dashed edge marks the midnight continuation, and both portions open the same booking. All-day items stay in the header.'
   ]},

@@ -2619,10 +2619,8 @@ function setDayCapacity(mode){
 }
 function renderBriefCurrentAction(task){
   const button=$('#brief-current-action'),t=state.timer;
-  button.hidden=!task||Boolean(t.mistakeId)||t.status==='overtime'||t.mode==='break'&&Boolean(t.id||t.block||t.sequence);
-  const label=t.status==='running'?'Pause':t.status==='paused'?'Resume':'Start';
-  if(button.textContent!==label)button.textContent=label;
-  if(task)button.setAttribute('aria-label',`${label} focus on ${task.text}`);
+  button.hidden=!task||Boolean(t.mistakeId)||t.status!=='idle'||t.mode==='break'&&Boolean(t.id||t.block||t.sequence);
+  if(task)button.setAttribute('aria-label',`Start focus on ${task.text}`);
 }
 function pickupTask(task=focusedTask()){
   if(task)return task;
@@ -3615,8 +3613,10 @@ $('#brief-current-action').onclick=()=>{
   checkCompletion();
   const clock=new Date(),task=focusedTask(clock);
   if(!task||state.timer.mistakeId||state.timer.status==='overtime')return;
+  const moveFocus=document.activeElement===$('#brief-current-action');
   if(state.timer.mode==='focus')timerButton.click();
   else if(!classFitLocked())startFittedFocus(task,taskFocusMinutes(task,+clock),clock);
+  if(moveFocus&&$('#brief-current-action').hidden)timerButton.focus({preventScroll:true});
 };
 $('#brief-open-calendar').onclick=()=>{
   const next=commitmentPreview?.next;
@@ -13525,4 +13525,5 @@ function environmentFrame(now){
   shootingStars.frame(now,{allowed:gardenVisible&&sceneryMotionEnabled(),dark:darkSky&&!snapshotThrough});
   requestAnimationFrame(environmentFrame);
 }
+$('.sky').removeAttribute('aria-busy');
 requestAnimationFrame(environmentFrame);

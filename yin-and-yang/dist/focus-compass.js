@@ -134,7 +134,11 @@ export function installFocusCompass({getState,save,notify,beforeTimerChange,afte
   const tools=root.querySelector('.session-tools');
   const toggle=document.createElement('button');toggle.type='button';toggle.className='session-tools-toggle';toggle.textContent='Session tools';toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls','session-tool-drawer');
   tools.id='session-tool-drawer';tools.before(toggle);tools.hidden=true;
-  toggle.onclick=()=>{tools.hidden=!tools.hidden;toggle.setAttribute('aria-expanded',String(!tools.hidden));};
+  toggle.onclick=()=>{
+    tools.hidden=!tools.hidden;
+    toggle.setAttribute('aria-expanded',String(!tools.hidden));
+    if(!tools.hidden&&getComputedStyle(tools).position==='static')tools.scrollIntoView({block:'nearest'});
+  };
   function closeTools(){tools.hidden=true;toggle.setAttribute('aria-expanded','false');}
   document.addEventListener('pointerdown',event=>{if(!tools.hidden&&!tools.contains(event.target)&&!toggle.contains(event.target))closeTools();});
   root.addEventListener('keydown',event=>{if(event.key==='Escape'&&!tools.hidden){event.stopPropagation();closeTools();toggle.focus();}});
