@@ -49,7 +49,7 @@ export const helpTopics = [
   ],tip:'Change Normal daily capacity in Workload. The review suggests changes while keeping your existing schedule and deadlines in place.',related:['garden-home','workload','deadline-plan']},
   {id:'calendar-day-canvas',group:'Calendar',title:'Use the Day Canvas',summary:'See a roomier schedule and find tasks that fit open time.',steps:[
     'In Calendar, choose Day. The timeline gives scheduled hours extra space and keeps all-day items in the top strip. Select a short block to see its details. Shaded extensions show time reserved before or after an event.',
-    'When a task runs past midnight, Day extends into the next date so the booking stays in one piece. Choose the date beside the midnight line to open the next day. Week and 3 days mark the two ends as the same booking.',
+    'When a task runs past midnight, Day extends into the next date so the booking stays in one piece. Choose the date beside the midnight line to open the next day. In Week and 3 days, one overnight card spans the date headings. Thin marks on the hourly grid show the time it occupies on each date.',
     'In Planned, click a blank quarter-hour or use Shift+Enter on the keyboard cursor. The preview checks buffers, availability, and the planning cutoff. Pick a task to review its proposed block, or choose New event or New task to use the selected time.'
   ],related:['calendar-timeline','calendar-keyboard','calendar']},
   {id:'calendar-timeline',group:'Calendar',title:'Read short blocks, overlaps, and buffers',summary:'Use the timeline labels and the legend below the grid.',steps:[
@@ -751,7 +751,7 @@ export const helpTopics = [
   },
   {
     id:'calendar', group:'Calendar & planning', title:'Schedule tasks and navigate dates',
-    summary:'Open on today, then use the full calendar, task shelf, or Garden’s 5-hour view.',
+    summary:'Open on today, then use the full calendar, task shelf, or Garden’s 5-hour view. Select Calendar again to return to today.',
     steps:['Open the Calendar tab. Use Day, 3 days, Week, or Month to choose the view.',
       'Use the date picker, Today, and previous/next controls to move through dates. Timed views open near the current time. Switching between Day, 3 days, and Week keeps the same time in view. Week views also scroll horizontally.',
       'Hover over an open time slot to see its dashed preview, including after you save a task. Use the arrow keys while the grid has focus to switch to the keyboard cursor.',

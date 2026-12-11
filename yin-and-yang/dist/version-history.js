@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.15',date:'2026-12-11',title:'One overnight card across Calendar dates',changes:[
+    'Week and 3 days connect overnight task bookings in a single card across the date headings. Timed marks still show where the booking falls, and separately scheduled linked tasks keep their own cards.',
+    'Open Calendar, or select the active Calendar tab again, to go to today. Direct links and resumed edits keep their target date.'
+  ]},
   {version:'7.0.14',date:'2026-12-10',title:'Join overnight cards in Garden and land on today',changes:[
     'Garden’s 5-hour calendar shows an overnight task or event as one card, even with another booking nearby.',
     'Opening Calendar checks the requested date after the workspace finishes laying out. The Calendar tab opens on today and direct links still open their own date.'

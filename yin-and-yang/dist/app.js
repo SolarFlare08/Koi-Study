@@ -1060,7 +1060,11 @@ $('#workspace-tabs').addEventListener('click',event=>{
   const button=event.target.closest('button[data-workspace]');
   if(!button)return;
   const inMore=compactNavigation.matches&&workspaceLibrary.contains(button);
-  if(button.dataset.workspace===workspace){if(inMore)setWorkspaceMenu(false,true);return;}
+  if(button.dataset.workspace===workspace){
+    if(workspace==='calendar'&&closePanel()!==false)goToCalendarToday();
+    if(inMore)setWorkspaceMenu(false,true);
+    return;
+  }
   if(workspace==='planner')planner.rememberQuickCursor();
   const restoreDraft=!internalWorkspaceVisit;
   if(restoreDraft)parkWorkspaceEditor();
@@ -7629,8 +7633,8 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const endsTomorrow=task&&slot&&slot.end>shiftDay(date,1);
   const midnight=task&&timeline&&(continues?'from':endsTomorrow&&visibleEnd===1440?'into':'');
   const midnightHint=midnight==='from'?'Continued from yesterday':midnight==='into'?'Continues tomorrow':'';
-  const continuation=midnight?'<span class="calendar-overnight" aria-hidden="true">'+(continues?'↳':'↓')+'</span>':'';
-  const overnightAttrs=midnight?' data-midnight="'+midnight+'"':'';
+  const overnightAttrs=midnight?' data-midnight="'+midnight+'"'+(isDayCanvas()?'':' data-overnight-footprint'):'';
+  const continuation=midnight&&isDayCanvas()?'<span class="calendar-overnight" aria-hidden="true">↳</span>':'';
   const nextDayAttrs=block.nextDay?' data-next-day-block':'';
   const wholeEnd=!block.nextDay&&visibleEnd>1440;
   const group=calendarOverlapAttributes(block.overlapGroup,name);
@@ -7771,7 +7775,7 @@ function showPlannerCalendar(date,visibleDays,enteringTimeline){
   updatePlannerViewport();
   renderCalendarShelf();
   if(focusDate){
-    const replacement=[...calendarGrid.querySelectorAll(`[data-date="${CSS.escape(focusDate)}"]:not([aria-hidden]) button`)].find(button=>
+    const replacement=[...calendarGrid.querySelectorAll(`.calendar-overnight-card[data-date="${CSS.escape(focusDate)}"],[data-date="${CSS.escape(focusDate)}"]:not([aria-hidden]) button`)].find(button=>
       focusKeys.some(key=>focused.dataset[key]!==undefined)&&focusKeys.every(key=>button.dataset[key]===focused.dataset[key]));
     (replacement||calendarScroll).focus({preventScroll:true});
   }
@@ -8240,7 +8244,7 @@ function renderPlannerDays(now=new Date()){
   const attendance=sessions&&$('#calendar-project').value==='all'?visibleAttendance():[];
   const timingRecords=overlay?overlayFocusRecords(+now,sessions):null;
   replayRenderKey=sessions?actualReplayKey(now):'';
-  const canvas=isDayCanvas();
+  const canvas=isDayCanvas(),showOvernights=workspace==='calendar'&&!canvas&&!actual;
   calendarGrid.toggleAttribute('data-day-canvas',canvas);
   calendarGrid.toggleAttribute('data-schedule-overlay',overlay);
   if(!canvas)canvasScale=null;
@@ -8311,7 +8315,7 @@ function renderPlannerDays(now=new Date()){
     return `<div class="calendar-day${key===today?' calendar-day-current':''}" data-date="${key}" aria-hidden="true" aria-label="${date.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})}"></div>`;
   }).join('');
   calendarGrid.style.setProperty('--planner-date-count',plannerDays.length);
-  calendarGrid.innerHTML=`<div class="calendar-days"><div class="calendar-corner">${canvas&&!actual?'<span>All day</span>':''}</div>${headers}</div><div class="calendar-week"><div class="calendar-hours" aria-hidden="true">${hours}</div>${columns}</div>`;
+  calendarGrid.innerHTML=`<div class="calendar-days"><div class="calendar-corner">${canvas&&!actual?'<span>All day</span>':''}</div>${headers}${showOvernights?'<div class="calendar-overnights" aria-label="Overnight bookings" role="group" hidden></div>':''}</div><div class="calendar-week"><div class="calendar-hours" aria-hidden="true">${hours}</div>${columns}</div>`;
   timelineDates=[...calendarGrid.querySelectorAll('.calendar-date')];
   timelineColumns=[...calendarGrid.querySelectorAll('.calendar-day')];
   timelineHydrated=new Set();
@@ -8341,9 +8345,10 @@ function fillTimelineViewport(first,last){
     for(const cell of [column,heading]){
       if(visible)cell.removeAttribute('aria-hidden');else cell.setAttribute('aria-hidden','true');
       cell.toggleAttribute('data-last-visible',index===last);
-      for(const button of cell.querySelectorAll('button'))button.tabIndex=visible?0:-1;
+      for(const button of cell.querySelectorAll('button'))button.tabIndex=visible&&!button.hasAttribute('data-overnight-footprint')?0:-1;
     }
   }
+  renderOvernightBookings(first,last);
   const scale=timelineScales[first];
   if(scale){
     const hours=calendarGrid.querySelector('.calendar-hours'),end=timelineColumns[first].style.getPropertyValue('--day-end');
@@ -8361,6 +8366,44 @@ function fillTimelineViewport(first,last){
   syncCalendarOverlap();
 }
 
+function renderOvernightBookings(first,last){
+  const row=calendarGrid.querySelector('.calendar-overnights');
+  if(!row)return;
+  const tasks=new Map(planner.calendarTasks().map(task=>[task.id,task]));
+  const bookings=new Map();
+  for(let index=first;index<=last;index++){
+    for(const footprint of timelineColumns[index].querySelectorAll('[data-overnight-footprint]')){
+      const {task:id,block,occurrence}=footprint.dataset;
+      const key=calendarFocusKey(id,occurrence,block);
+      const item=bookings.get(key);
+      if(item){item.end=index+1;continue;}
+      const task=tasks.get(id),slot=task&&calendarTaskBlock(task,block,occurrence);
+      if(slot)bookings.set(key,{task,slot,id,block,occurrence,start:index,end:index+1});
+    }
+  }
+  const cards=layoutBlocks([...bookings.values()]);
+  const markup=cards.map(({task,slot,id,block,occurrence,start,end,lane})=>{
+    const weekday=slot.start.toLocaleDateString([],{weekday:'short'});
+    const time=`${weekday} ${calendarBlockTimeLabel({},slot)}`;
+    const label=`${task.text} · Overnight · ${time}`;
+    const done=!openFocusBlock({task,occurrence,taskDay:slot.taskDay});
+    return `<button type="button" class="calendar-overnight-card${done?' calendar-overnight-done':''}" data-task="${escape(id)}"
+      data-block="${escape(block)}" data-occurrence="${occurrence}" data-task-day="${escape(slot.taskDay)}" data-date="${dayKey(plannerDays[start])}"
+      ${taskColorAttributes(taskDisplayColor(task),`--overnight-start:${start+2};--overnight-end:${end+2};--overnight-row:${lane+1};`)}
+      aria-haspopup="dialog" aria-label="${escape(label)}" title="${escape(label)}">
+        <strong>${escape(task.text)}</strong><span>${escape(time)}</span></button>`;
+  }).join('');
+  if(markup!==row.dataset.markup){
+    const focused=row.contains(document.activeElement)?calendarOverlapKey(document.activeElement):'';
+    row.innerHTML=markup;
+    row.dataset.markup=markup;
+    if(focused){
+      const replacement=[...row.querySelectorAll('button')].find(button=>calendarOverlapKey(button)===focused);
+      (replacement||calendarScroll).focus({preventScroll:true});
+    }
+  }
+  row.hidden=!cards.length;
+}
 function calendarOverlapAttributes(group,title){
   return group===undefined?'':` data-overlap-group="${group}" data-overlap-name="${escape(title)}" aria-pressed="false" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"`;
 }
@@ -8491,9 +8534,20 @@ function scrollCalendarTo(date=new Date(),minute){
   let index=plannerDays.findIndex(day=>dayKey(day)===target);
   if(index<3||index>=plannerDays.length-9)index=centerPlannerDates(date);
   positionPlanner(index);
-  if(minute!==undefined){
-    const day=calendarGrid.querySelector('.calendar-day');
-    calendarScroll.scrollTop=canvasScale?canvasScale.offset(minute):day.offsetHeight*minute/1440;
+  if(minute!==undefined)calendarScroll.scrollTop=calendarScrollOffset(minute);
+}
+function calendarScrollOffset(minute){
+  const day=timelineColumns[leadingPlannerIndex()];
+  const offset=canvasScale?canvasScale.offset(minute):(day?.offsetHeight||0)*minute/1440;
+  return Math.max(0,Math.min(offset,calendarScroll.scrollHeight-calendarScroll.clientHeight));
+}
+function goToCalendarToday(){
+  cancelAnimationFrame(calendarOpenFrame);
+  const today=new Date();
+  if(planner.calendarVisible())scrollCalendarTo(today,currentCalendarMinute());
+  else{
+    planner.jumpMonth(today);
+    calendarPanel.querySelector('.calendar-month-selected')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
 }
 
@@ -8578,7 +8632,7 @@ function showScheduledBlock(destination,reveal=false,onOpen){
   const selector=event
     ?`button[data-calendar-event="${CSS.escape(eventId)}"][data-event-day="${day}"]`
     :`button[data-task="${CSS.escape(taskId)}"][data-occurrence="${day}"]`;
-  const findTarget=()=>[...calendarPanel.querySelectorAll(`[data-date="${day}"] ${selector},[data-board-day="${day}"] ${selector}`)]
+  const findTarget=()=>[...calendarPanel.querySelectorAll(`.calendar-overnights ${selector},[data-date="${day}"] ${selector},[data-board-day="${day}"] ${selector}`)]
     .find(item=>event||(item.dataset.block||'')===(blockId||''));
   let target=findTarget();
   if(!target){
@@ -8872,6 +8926,8 @@ function openSchedule(destination,anchor,date=new Date(),minute){
       const ready=timelineColumns[leadingPlannerIndex()];
       if(ready?.dataset.date!==targetDay||ready.hasAttribute('aria-hidden')){
         scrollCalendarTo(date,requestedMinute??calendarStartMinute(date,Number(calendarPanel.dataset.visibleDays)));
+      }else if(requestedMinute!==undefined){
+        calendarScroll.scrollTop=calendarScrollOffset(requestedMinute);
       }
     });
   }
@@ -8996,7 +9052,7 @@ function openTaskMenu(id,anchor,x,y){
   const status=taskStatus(task,taskOccurrence(anchor));
   const actions=[['edit','Edit task'],['copy-title','Copy task title'],['color','Change color…'],['priority',task.priority?'Remove priority':'Prioritize'],['schedule','Add a block…']];
   actions.push(['duplicate','Duplicate task…']);
-  if(anchor.classList.contains('calendar-block'))actions.unshift(['block-focus','Start focus…']);
+  if(anchor.matches('.calendar-block,.calendar-overnight-card'))actions.unshift(['block-focus','Start focus…']);
   if(anchor.dataset.block)actions.push(['edit-block','Edit block'],['remove-block','Remove block']);
   const skipDay=recurringTaskDate(task,anchor);
   if(skipDay&&taskStatus(task,new Date(skipDay+'T12:00:00'))!=='done')actions.push(['skip-date','Skip this date']);
@@ -9491,7 +9547,7 @@ taskMenu.addEventListener('click',async event=>{
   if(!persist()&&undo){undo(state);refreshTasks();return;}
   refreshTasks();
   const block=blockSurface.querySelector(`[data-task="${CSS.escape(task.id)}"]`);
-  const next=anchor.classList.contains('calendar-block')?block||$(blockSurface===miniCalendar?'#sidebar-calendar':'#close-calendar'):taskButton(task.id);
+  const next=anchor.matches('.calendar-block,.calendar-overnight-card')?block||$(blockSurface===miniCalendar?'#sidebar-calendar':'#close-calendar'):taskButton(task.id);
   (next||(inSchedule()?$('#planner-heading'):taskToggle)).focus({preventScroll:true});
   if(message)confirmChange(message,undo,`${message} ${task.text}`);
 });
@@ -11628,12 +11684,12 @@ calendarPanel.addEventListener('click',event=>{
   const step=event.target.closest('[data-calendar-step]')?.dataset.calendarStep;
   if(event.target.closest('#calendar-next-work')){jumpToCalendarWork();return;}
   if(step){
-    if(!planner.calendarVisible())planner.jumpMonth(new Date(),step==='today'?0:step==='next'?1:-1);
-    else if(step==='today')scrollCalendarTo(new Date(),currentCalendarMinute());
+    if(step==='today')goToCalendarToday();
+    else if(!planner.calendarVisible())planner.jumpMonth(planner.calendarAnchor(),step==='next'?1:-1);
     else scrollCalendarTo(shiftDay(leadingPlannerDay(),Number(calendarPanel.dataset.visibleDays)*(step==='next'?1:-1)));
     return;
   }
-  const block=event.target.closest('.calendar-block');
+  const block=event.target.closest('.calendar-block,.calendar-overnight-card');
   if(block){
     if(!block.classList.contains('calendar-ritual-block'))openCalendarBlock(block);
     return;
