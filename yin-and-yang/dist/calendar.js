@@ -303,7 +303,7 @@ export function calendarProgressLabel({status,finishedEarly,overrunMs}){
   return finishedEarly?'Finished early':blockProgressLabels[status]||'';
 }
 
-// Prefer the booking the user checked off. A list checkoff uses the latest started booking.
+// Prefer the chosen booking, then the latest started booking or the next upcoming one.
 export function taskCheckoffBooking(task,day,now,selection){
   const repeating=task.repeat&&task.repeat!=='none';
   const candidates=selection?[selection]:[
@@ -312,10 +312,11 @@ export function taskCheckoffBooking(task,day,now,selection){
   ];
   const slots=candidates.flatMap(({occurrence,blockId})=>{
     const slot=occurrence&&calendarTaskBlock(task,blockId,occurrence);
-    if(!slot||+slot.start>now||(repeating&&slot.taskDay!==day)||+slot.end<=+slot.start)return [];
+    if(!slot||(repeating&&slot.taskDay!==day)||+slot.end<=+slot.start)return [];
     return [{occurrence,blockId:blockId||null,from:+slot.start,to:+slot.end}];
   });
-  return slots.sort((a,b)=>b.from-a.from)[0];
+  slots.sort((a,b)=>a.from-b.from);
+  return slots.findLast(slot=>slot.from<=now)||slots[0];
 }
 
 export function calendarFocusBooking(task,at,previous,{includeCompleted=false,end=at}={}){

@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.0.20',date:'2026-12-11',title:'Credit booked time for early checkoffs',changes:[
+    'A scheduled task can receive its full booked time even if you check it off before the planned start. Actual time shows the credit ending at checkoff. Existing timer recordings keep their actual duration.'
+  ]},
   {version:'7.0.19',date:'2026-12-11',title:'Open timer display and full-time checkoffs',changes:[
     'The wall clock and countdown sit directly on the Garden. The saved message appears briefly after reload. Save failures keep their warning and Retry.',
     'Checking off a scheduled task credits the full booked block when it has started and has no recorded focus. Calendar labels this time Checked off and preserves recorded timer durations.'

@@ -21,7 +21,7 @@ test('manual checkoff credits the selected started booking and undo removes its 
   state.tasks=[task];
   const booking=taskCheckoffBooking(task,first,now);
   assert.equal(booking.occurrence,first);
-  assert.equal(taskCheckoffBooking(task,second,now,{occurrence:second,blockId:'next'}),undefined);
+  assert.equal(taskCheckoffBooking(task,second,now,{occurrence:second,blockId:'next'}).blockId,'next');
   const undo=recordTaskCompletion(state,task,true,workDate(first),now,booking);
   const restored=loadState({getItem:()=>JSON.stringify(state)});
   const [session]=checkedOffSessions(restored.taskActivity);
@@ -33,6 +33,23 @@ test('manual checkoff credits the selected started booking and undo removes its 
   assert.equal(checkedOffSessions(state.taskActivity)[0].focusMs,45*60000);
   recordTaskCompletion(state,task,false,workDate(first),now+1);
   assert.deepEqual(checkedOffSessions(state.taskActivity),[]);
+});
+
+test('an early checkoff fills the booking and puts the full credit before the checkoff in Actual time',()=>{
+  const day='2026-12-11',now=+new Date(day+'T09:30');
+  const task={id:'early',text:'Done in the morning',repeat:'none',done:false,date:day,time:'16:00',estimate:45,
+    blocks:[{id:'later',date:day,time:'17:00',minutes:25}]};
+  const state=freshState();
+  state.tasks=[task];
+  const booking=taskCheckoffBooking(task,day,now);
+  assert.equal(booking.from,+new Date(day+'T16:00'));
+  recordTaskCompletion(state,task,true,workDate(day),now,booking);
+  const [session]=checkedOffSessions(state.taskActivity);
+  assert.equal(session.checkedOffEarly,true);
+  assert.equal(session.focusMs,45*60000);
+  assert.equal(session.finishedAt,now);
+  assert.equal(session.segments[0].at,+new Date(day+'T08:45'));
+  assert.equal(session.calendarBlock.occurrence,day);
 });
 
 test('Garden agenda merges overnight cards by booking identity and lays out overlaps across dates',()=>{

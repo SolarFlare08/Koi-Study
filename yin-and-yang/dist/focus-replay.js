@@ -183,13 +183,15 @@ export function replaySessions(history,timer,now,mode='focus'){
 }
 
 export function checkedOffSessions(completions){
-  return completions.flatMap(({id,taskId,text,projectId,bookedTime})=>{
+  return completions.flatMap(({id,taskId,text,projectId,at,bookedTime})=>{
     const {from,to,occurrence,blockId}=bookedTime||{};
     if(!isDay(occurrence)||!Number.isFinite(from)||!Number.isFinite(to)||to<=from||
         Math.abs(from)>8.64e15||Math.abs(to)>8.64e15||to-from>25*3600000)return [];
-    return [{id:`checked-off:${id}`,taskId,taskTitle:text,projectId,mode:'focus',outcome:'completed',checkedOff:true,
-      focusMs:to-from,finishedAt:to,calendarBlock:{occurrence,blockId},
-      events:[],segments:[{at:from,end:to,taskId,title:text,projectId}]}];
+    const duration=to-from,checkedOffEarly=Number.isFinite(at)&&at<from;
+    const finish=checkedOffEarly?at:to;
+    return [{id:`checked-off:${id}`,taskId,taskTitle:text,projectId,mode:'focus',outcome:'completed',checkedOff:true,checkedOffEarly,
+      focusMs:duration,finishedAt:finish,calendarBlock:{occurrence,blockId},
+      events:[],segments:[{at:finish-duration,end:finish,taskId,title:text,projectId}]}];
   });
 }
 

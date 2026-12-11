@@ -7962,7 +7962,7 @@ function focusReplayMarkup(){
   if(!session)return header('CALENDAR','Session unavailable');
   if(session.checkedOff)return `${header('ACTUAL TIME',escape(session.taskTitle))}
     <p class="replay-summary"><strong>${durationWords(session.focusMs)} credited</strong><span>Checked off</span></p>
-    <p>This is the scheduled time for the task you checked off.</p>`;
+    <p>${session.checkedOffEarly?'Calendar credits the booked duration up to the time you checked this off.':'This is the scheduled time for the task you checked off.'}</p>`;
   const rest=session.mode==='break';
   const durationMs=rest?session.breakMs:session.focusMs;
   const activity=rest?'rest':'focus';
@@ -9368,7 +9368,13 @@ function markTask(task,done,day=new Date(),anchor,creditTime=true){
       (activePanel==='calendar-block'&&lastAnchor?.dataset.task===task.id?lastAnchor:null);
     const selected=source&&{occurrence:source.dataset.occurrence,blockId:source.dataset.block};
     const booking=taskCheckoffBooking(task,dayKey(day),now,selected);
-    if(booking&&!focusTotals().get(calendarFocusKey(task.id,booking.occurrence,booking.blockId)))bookedTime=booking;
+    if(booking&&!focusTotals().get(calendarFocusKey(task.id,booking.occurrence,booking.blockId))){
+      const startOfToday=+shiftDay(new Date(now),0);
+      const timedBeforeBooking=booking.from>now&&replaySessions(state.history.filter(item=>item.finishedAt>=startOfToday))
+        .some(session=>!session.calendarBlock&&session.segments.some(segment=>!segment.booking&&segment.end>startOfToday&&
+          segment.end>segment.at&&(segment.taskId===task.id||segment.pairedTask?.id===task.id)));
+      if(!timedBeforeBooking)bookedTime=booking;
+    }
   }
   const undo=recordTaskCompletion(state,task,done,day,now,bookedTime);
   withUndoDetails(undo,[{title:`${task.text} · ${undoDate(dayKey(day))}`,before:done?'Incomplete':'Complete',after:done?'Complete':'Incomplete'}]);
