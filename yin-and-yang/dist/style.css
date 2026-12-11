@@ -582,6 +582,7 @@ button:focus-visible,a:focus-visible{outline-color:#8b6d4e}.bottom-bar{color:#31
   top: calc(var(--slice-offset) * var(--calendar-hour) / 60);
   width: 100%;
   height: calc(var(--slice-span) * var(--calendar-hour) / 60);
+  overflow: visible;
   background:
     linear-gradient(to bottom,color-mix(in srgb,var(--calendar-line) 62%,transparent) 1px,transparent 1px) 0 0 / 100% var(--calendar-hour),
     linear-gradient(to bottom,color-mix(in srgb,var(--calendar-line) 30%,transparent) 1px,transparent 1px) 0 0 / 100% calc(var(--calendar-hour) / 4);

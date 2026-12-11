@@ -511,6 +511,35 @@ export function calendarBlocks(tasks, date, events=[]) {
   return layoutBlocks(blocks);
 }
 
+// A rolling agenda has a single time axis, even when its source days are separate.
+export function calendarAgendaWindow(tasks,events,now,start,end){
+  const days=[],visible=[],previous=new Map();
+  const firstDay=Math.floor(start/minutesPerDay),lastDay=Math.floor((end-1)/minutesPerDay);
+  for(let index=firstDay;index<=lastDay;index++){
+    const date=shiftDay(now,index),offset=index*minutesPerDay;
+    const from=Math.max(0,start-offset),to=Math.min(minutesPerDay,end-offset);
+    const day={date,from,to,offset,entries:[]};
+    days.push(day);
+    for(const block of calendarBlocks(tasks,date,events)){
+      const clippedStart=Math.max(block.start,from),clippedEnd=Math.min(block.end,to);
+      if(clippedEnd<=clippedStart)continue;
+      const key=block.task?calendarFocusKey(block.task.id,block.occurrence,block.blockId):
+        JSON.stringify(['event',block.event.id,block.event.start]);
+      const entry=previous.get(key),absoluteStart=offset+clippedStart,absoluteEnd=offset+clippedEnd;
+      if(block.continues&&entry?.end===absoluteStart){
+        entry.end=absoluteEnd;
+      }else{
+        const item={block,start:absoluteStart,end:absoluteEnd,clipOffset:clippedStart-block.start};
+        previous.set(key,item);
+        day.entries.push(item);
+        visible.push(item);
+      }
+    }
+  }
+  layoutBlocks(visible);
+  return days;
+}
+
 export function openFocusBlock({task,occurrence,taskDay=occurrence}){
   return !task.done&&!task.skipped&&task.completedOn!==taskDay&&!task.completions?.includes(taskDay);
 }

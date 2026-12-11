@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAgendaWindow, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
 import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {ritualComplete} from '../dist/daily-rituals.js';
@@ -10,6 +10,22 @@ import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSerie
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('Garden agenda merges overnight cards by booking identity and lays out overlaps across dates',()=>{
+  const first='2026-12-10',second='2026-12-11';
+  const overnight={id:'original',text:'CHEM Final Cribsheet',date:first,time:'23:30',estimate:45};
+  const sameTitle={...overnight,id:'other',date:second,time:'00:05',estimate:30};
+  const event={id:'event',title:'Night lab',start:+new Date(first+'T23:50'),end:+new Date(second+'T00:25')};
+  const days=calendarAgendaWindow([overnight,sameTitle],[event],workDate(first),1320,1620);
+  assert.equal(days.length,2);
+  assert.deepEqual(days.map(day=>day.entries.map(entry=>[entry.block.task?.id||entry.block.event.id,entry.start,entry.end,entry.lanes])),[
+    [['original',1410,1455,3],['event',1430,1465,3]],[['other',1445,1475,3]]
+  ]);
+  const clipped=calendarAgendaWindow([overnight],[],workDate(first),1445,1745)[0].entries[0];
+  assert.equal(clipped.block.occurrence,first);
+  assert.equal(clipped.block.continues,true);
+  assert.equal(clipped.clipOffset,5);
+});
 
 test('Day Canvas joins only the continuation of the same overnight task booking',()=>{
   const first='2026-12-10',second='2026-12-11';

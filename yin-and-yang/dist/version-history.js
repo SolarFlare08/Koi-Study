@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.14',date:'2026-12-10',title:'Join overnight cards in Garden and land on today',changes:[
+    'Garden’s 5-hour calendar shows an overnight task or event as one card, even with another booking nearby.',
+    'Opening Calendar checks the requested date after the workspace finishes laying out. The Calendar tab opens on today and direct links still open their own date.'
+  ]},
   {version:'7.0.13',date:'2026-12-10',title:'Keep overnight and linked Calendar work visible',changes:[
     'Day view extends past midnight when a task continues into the next date, keeping the booking in one piece. Week and 3 days label the continuation in the next column.',
     'Open a planned task block to jump to its other bookings and scheduled milestone or prerequisite tasks.'

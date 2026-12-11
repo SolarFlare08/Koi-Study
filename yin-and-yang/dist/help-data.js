@@ -751,7 +751,7 @@ export const helpTopics = [
   },
   {
     id:'calendar', group:'Calendar & planning', title:'Schedule tasks and navigate dates',
-    summary:'Use the full calendar, the task shelf, or Garden’s 5-hour view.',
+    summary:'Open on today, then use the full calendar, task shelf, or Garden’s 5-hour view.',
     steps:['Open the Calendar tab. Use Day, 3 days, Week, or Month to choose the view.',
       'Use the date picker, Today, and previous/next controls to move through dates. Timed views open near the current time. Switching between Day, 3 days, and Week keeps the same time in view. Week views also scroll horizontally.',
       'Hover over an open time slot to see its dashed preview, including after you save a task. Use the arrow keys while the grid has focus to switch to the keyboard cursor.',
@@ -764,7 +764,7 @@ export const helpTopics = [
       'Open `Task shelf` to find a task. Drag it onto a time slot, or choose it to set its schedule. A task without an estimate defaults to a one-hour block.',
       'After scheduling a block or saving a Calendar event, choose `Show on Calendar` in the confirmation to jump to its date and focus the entry in the Planned timeline.',
       'To find an existing block, choose `Show on Calendar` from its task’s menu in Planner or Garden. If filters hide it, Calendar names them and shows what `Reveal block` will change. Cancel keeps your filters.',
-      'Garden’s 5-hour calendar sits below your tasks. Collapse the Tasks list to make more room. Use the arrows to browse, Now to return, or Open calendar for the full view. Select a short block or colored marker to see its full details.'],
+      'Garden’s 5-hour calendar sits below your tasks. Collapse the Tasks list to make more room. Use the arrows to browse, Now to return, or Open calendar for the full view. An overnight task or event stays in one piece here, with its full date and time range. Select a short block or colored marker to see its details.'],
     tip:'Overlapping blocks are supported. Planner and Calendar share your tasks and bookings.',
     action:'calendar', actionLabel:'Open Calendar', related:['multiple-blocks','events','block-focus','focus-replay']
   },

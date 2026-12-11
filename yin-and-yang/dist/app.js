@@ -75,7 +75,7 @@ import {taskReminderHeld,tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
 import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
 import {taskScheduleOn} from './state.js';
-import {calendarBlockTimeLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
+import {calendarAgendaWindow,calendarBlockTimeLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
 import {overlappingBlockGroups} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,recordWaitingReply,waitingForRecord} from './task-readiness.js';
@@ -160,6 +160,7 @@ const workspaceDrafts=new Map();
 let editorScroll=null;
 let taskDraft=null,blockDraft=null,calendarLayoutDay='',calendarOpenMinute,eventDraft=null,focusSwitch=null;
 let railDate='',railMonth=null,railMarkup='';
+let calendarOpenFrame=0;
 let calendarAnchor=null,calendarExit=null,menuTaskId=null,menuAnchor=null,taskColorMenuId=null,duplicateTaskId=null;
 const plannerDateCount=43;
 let plannerDays=[],plannerColumnWidth=0,plannerOffset=0,plannerVisibleRange='',plannerScrollEnd;
@@ -7457,7 +7458,6 @@ function renderAgenda(now=new Date()){
   const start=agendaStart(now);
   const end=start+300;
   const firstDay=Math.floor(start/1440);
-  const lastDay=Math.floor((end-1)/1440);
   const startDate=shiftDay(now,firstDay);
   const endDate=shiftDay(now,Math.floor(end/1440));
   const dateLabel=date=>date.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});
@@ -7465,17 +7465,13 @@ function renderAgenda(now=new Date()){
   const range=`${dateLabel(startDate)} · ${timeLabel(start-firstDay*1440)} – ${endLabel}${timeLabel(end-Math.floor(end/1440)*1440)}`;
   if(agendaRange.textContent!==range)agendaRange.textContent=range;
   const ticks=Array.from({length:5},(_,index)=>`<div>${timeLabel(((start+index*60)%1440+1440)%1440)}</div>`).join('');
-  const columns=[],tasks=gardenTasks().filter(task=>!task.waitingFor);
-  for(let day=firstDay;day<=lastDay;day++){
-    const date=shiftDay(now,day);
-    const from=Math.max(0,start-day*1440),to=Math.min(1440,end-day*1440);
-    const blocks=calendarBlocks(tasks,date,state.calendarEvents).filter(block=>block.start<to&&block.end>from);
-    const visible=layoutBlocks(blocks.map(block=>({block,start:Math.max(block.start,from),end:Math.min(block.end,to)})));
-    const entries=visible.map(({block,start,end,lane,lanes})=>
-      calendarBlockMarkup({...block,lane,lanes},date,start-from,end-from,true,start-block.start)).join('');
-    columns.push(`<div class="calendar-day mini-calendar-day" data-date="${dayKey(date)}" data-from="${from}" data-span="${to-from}" style="--slice-offset:${day*1440+from-start};--slice-span:${to-from}">${entries}</div>`);
-  }
-  const grid=`<div class="mini-hours calendar-hours" aria-hidden="true">${ticks}</div><div class="mini-track">${columns.join('')}<div class="mini-now" aria-hidden="true"></div></div>`;
+  const tasks=gardenTasks().filter(task=>!task.waitingFor);
+  const columns=calendarAgendaWindow(tasks,state.calendarEvents,now,start,end).map(({date,from,to,offset,entries})=>{
+    const blocks=entries.map(({block,start,end,lane,lanes,clipOffset})=>
+      calendarBlockMarkup({...block,lane,lanes},date,start-offset-from,end-offset-from,true,clipOffset)).join('');
+    return `<div class="calendar-day mini-calendar-day" data-date="${dayKey(date)}" data-from="${from}" data-span="${to-from}" style="--slice-offset:${offset+from-start};--slice-span:${to-from}">${blocks}</div>`;
+  }).join('');
+  const grid=`<div class="mini-hours calendar-hours" aria-hidden="true">${ticks}</div><div class="mini-track">${columns}<div class="mini-now" aria-hidden="true"></div></div>`;
   if(grid!==agendaMarkup){
     agendaList.innerHTML=grid;
     agendaMarkup=grid;
@@ -8860,7 +8856,25 @@ function openSchedule(destination,anchor,date=new Date(),minute){
   calendarLayoutDay='';
   calendarPanel.classList.remove('calendar-rail-open');syncCalendarRail();
   calendarOpenMinute=minute??(destination==='calendar'&&dayKey(date)===dayKey()?currentCalendarMinute():undefined);
+  const requestedMinute=calendarOpenMinute;
   planner.open(destination,date,minute!==undefined);
+  cancelAnimationFrame(calendarOpenFrame);
+  if(destination==='calendar'){
+    const targetDay=dayKey(date),timeline=planner.calendarVisible();
+    // The workspace switch can change the grid width when the viewport settles.
+    calendarOpenFrame=requestAnimationFrame(()=>{
+      if(workspace!=='calendar'||timeline!==planner.calendarVisible())return;
+      if(!timeline){
+        $('#planner-content').querySelector(`[data-board-day="${targetDay}"].calendar-month-selected`)?.scrollIntoView({block:'nearest',inline:'nearest'});
+        return;
+      }
+      updatePlannerViewport();
+      const ready=timelineColumns[leadingPlannerIndex()];
+      if(ready?.dataset.date!==targetDay||ready.hasAttribute('aria-hidden')){
+        scrollCalendarTo(date,requestedMinute??calendarStartMinute(date,Number(calendarPanel.dataset.visibleDays)));
+      }
+    });
+  }
   $('#planner-heading').focus({preventScroll:true});
   wake();
   return true;
@@ -9535,9 +9549,17 @@ function dropMinute(event,column){
   return Math.min(span-15,Math.max(0,Math.floor(offset/15)*15));
 }
 
+function calendarDropColumn(event){
+  const column=event.target.closest('.calendar-day');
+  if(!column?.classList.contains('mini-calendar-day'))return column;
+  return [...column.parentElement.querySelectorAll('.mini-calendar-day')].find(day=>{
+    const {top,bottom}=day.getBoundingClientRect();
+    return event.clientY>=top&&event.clientY<bottom;
+  });
+}
 function onCalendarDragOver(event){
   if(workspace==='calendar'&&scheduleLayer==='actual')return;
-  const column=event.target.closest('.calendar-day');
+  const column=calendarDropColumn(event);
   if(!column||!event.dataTransfer?.types.includes(calendarDragType)||isDayCanvas()&&rawCalendarPointerMinute(event,column)>=1440){clearDropTarget();return;}
   event.preventDefault();
   event.dataTransfer.dropEffect='move';
@@ -9583,7 +9605,7 @@ function saveScheduleDrop(){
 }
 function onCalendarDrop(event){
   if(workspace==='calendar'&&scheduleLayer==='actual')return;
-  const column=event.target.closest('.calendar-day');
+  const column=calendarDropColumn(event);
   if(!column||!event.dataTransfer?.types.includes(calendarDragType))return;
   event.preventDefault();clearDropTarget();
   if(isDayCanvas()&&rawCalendarPointerMinute(event,column)>=1440)return;
