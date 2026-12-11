@@ -74,6 +74,18 @@ export function taskPlanningDeadlines(tasks,projects){
   return deadlines;
 }
 
+export function calendarRelatedTasks(task,tasks,projects){
+  const ids=new Set(task.prerequisiteIds||[]);
+  for(const item of tasks)if(item.prerequisiteIds?.includes(task.id))ids.add(item.id);
+  for(const project of projects){
+    if(project.archived)continue;
+    for(const milestone of project.milestones||[]){
+      if(milestone.taskIds.includes(task.id))for(const id of milestone.taskIds)ids.add(id);
+    }
+  }
+  return tasks.filter(item=>item.id!==task.id&&ids.has(item.id)&&!item.skipped);
+}
+
 export function calendarTaskLinks(tasks,projects){
   const labels=new Map(),names=new Map(tasks.map(task=>[task.id,task.text]));
   function add(id,label){

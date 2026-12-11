@@ -7,9 +7,24 @@ import {ritualComplete} from '../dist/daily-rituals.js';
 import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
-import {dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
+import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('Day Canvas joins only the continuation of the same overnight task booking',()=>{
+  const first='2026-12-10',second='2026-12-11';
+  const task={id:'a1',text:'Task A.1',date:first,time:'23:30',estimate:75,repeat:'none',done:false,
+    blocks:[{id:'extra',date:second,time:'00:50',minutes:15}]};
+  const linked={id:'a2',text:'Task A.2',date:second,time:'00:15',estimate:30,repeat:'none',done:false,prerequisiteIds:[task.id]};
+  const tasks=[task,linked],today=calendarBlocks(tasks,workDate(first)),tomorrow=calendarBlocks(tasks,workDate(second));
+  const {blocks,end}=continuousTaskDay(today,tomorrow);
+  assert.deepEqual(blocks.map(block=>[block.task.id,block.blockId,block.occurrence,block.start,block.end]),[
+    ['a1',undefined,first,1410,1485],['a2',undefined,second,1455,1485],['a1','extra',second,1490,1500]
+  ]);
+  assert.equal(today[0].end,1440);
+  assert.equal(end,1500);
+  assert.equal(dayCanvasScale(blocks,end).minute(dayCanvasScale(blocks,end).offset(1485)),1485);
+});
 
 test('Overlay compares the first and last recorded intervals for each booking',()=>{
   const day='2026-12-08',start=+new Date(day+'T13:00'),at=offset=>start+offset*60000;

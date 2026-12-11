@@ -24,8 +24,8 @@ export function resizeSource(state,target){
   return slot&&!slot.pinned?{...target,task,start:minute(slot.start),end:minute(slot.start)+slot.minutes}:null;
 }
 
-export function resizePlacement(source,edge,columnDay,minuteInColumn){
-  const value=dateOffset(source.date,columnDay)*1440+clamp(Math.round(minuteInColumn/5)*5,0,1440);
+export function resizePlacement(source,edge,columnDay,minuteInColumn,columnEnd=1440){
+  const value=dateOffset(source.date,columnDay)*1440+clamp(Math.round(minuteInColumn/5)*5,0,columnEnd);
   const minimum=Math.min(5,source.end-source.start);
   let {start,end}=source;
   if(edge==='start')start=clamp(value,Math.max(0,end-1440),Math.min(1439,end-minimum));
@@ -139,10 +139,11 @@ export function installCalendarResize(grid,{canResize,getState,previewExtra,save
     const {column,source,edge}=drag;
     if(!drag.draft&&Math.abs(event.clientY-drag.y)<3)return;
     const offset=dateOffset(source.date,column.dataset.date)*1440;
-    drag.draft=resizePlacement(source,edge,column.dataset.date,minuteAt(event,column));
+    const columnEnd=Number(column.style.getPropertyValue('--day-end'))||1440;
+    drag.draft=resizePlacement(source,edge,column.dataset.date,minuteAt(event,column),columnEnd);
     const {start,end}=drag.draft;
     drag.block.style.setProperty('--start',Math.max(0,start-offset));
-    drag.block.style.setProperty('--length',Math.max(1,Math.min(1440,end-offset)-Math.max(0,start-offset)));
+    drag.block.style.setProperty('--length',Math.max(1,Math.min(columnEnd,end-offset)-Math.max(0,start-offset)));
     const conflicts=resizeConflicts(getState(),source,drag.draft,previewExtra);
     tip.textContent=`${timeLabel(start)}–${calendarClockLabel(midnight(source.date),end)} · ${end-start} min · ${conflicts.length?'Overlaps '+conflicts.join(', '):'No timed overlaps'}`;
     if(!tip.isConnected)document.body.append(tip);

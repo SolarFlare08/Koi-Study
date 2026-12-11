@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.13',date:'2026-12-10',title:'Keep overnight and linked Calendar work visible',changes:[
+    'Day view extends past midnight when a task continues into the next date, keeping the booking in one piece. Week and 3 days label the continuation in the next column.',
+    'Open a planned task block to jump to its other bookings and scheduled milestone or prerequisite tasks.'
+  ]},
   {version:'7.0.12',date:'2026-12-10',title:'See what is safe to close',changes:[
     'The Garden timer and task and event editors show whether their changes are saved. Browser and Windows closes warn when local edits can be lost.',
     'Journal, Reading, Annotate, and Quick Capture show saved drafts. Those editors and the Notes board offer Retry or Copy draft if a write fails.'

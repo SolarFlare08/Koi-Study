@@ -89,6 +89,7 @@ export function installBrush({button,grid,scroller,sources,canPaint,getState,pla
   function hit(x,y,drag){
     const column=document.elementFromPoint(x,y)?.closest('.calendar-day[data-date]');if(!column||!grid.contains(column))return;
     const minute=minuteAt({clientY:y},column),day=column.dataset.date;
+    if(minute===null)return;
     if(drag&&lastPoint?.day===day&&Math.abs(lastPoint.minute-minute)<Number(length.value))return;
     place(day,minute);lastPoint={day,minute};
   }

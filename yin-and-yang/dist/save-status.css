@@ -1,0 +1,36 @@
+.save-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .55rem;
+  margin-block: .45rem;
+  font-size: .8rem;
+  line-height: 1.35;
+}
+.save-status[hidden], .save-status button[hidden] { display: none; }
+.save-status button {
+  border: 1px solid currentColor;
+  border-radius: .35rem;
+  padding: .18rem .45rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.save-status[data-tone="warning"] {
+  background: #fff1d9;
+  color: #633705;
+  border: 1px solid #bb8044;
+  border-radius: .45rem;
+  padding: .4rem .55rem;
+}
+#timer-save-status .save-status {
+  display: inline-flex;
+  margin: .15rem auto .45rem;
+  border-radius: .6rem;
+  padding: .3rem .6rem;
+  background: #e9f3ee;
+  color: #173e38;
+}
+#timer-save-status .save-status[hidden] { display: none; }
+#timer-save-status .save-status[data-tone="warning"] { background: #fff1d9; color: #633705; }

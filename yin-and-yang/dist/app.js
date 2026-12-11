@@ -47,7 +47,7 @@ import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromp
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
 import {installCalendarResize} from './calendar-resize.js';
-import {dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
+import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
 import {installBatchMove} from './calendar-batch.js';
 import {installBrush} from './calendar-brush.js';
 import {installOfficeHours,meetingItems,officeHoursQuestion,officeRetryOutcome,recordOfficeRetry} from './office-hours.js';
@@ -67,7 +67,7 @@ import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,c
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
-import {calendarTaskLinks,taskTemplate,projectResource,validCautiousEstimate} from './project-planning.js';
+import {calendarRelatedTasks,calendarTaskLinks,taskTemplate,projectResource,validCautiousEstimate} from './project-planning.js';
 import {validTemplateDay,loadDayTemplates,captureCalendarDay,previewCalendarDay,copyCalendarDay} from './calendar-day-templates.js';
 import {deadlinePace,estimateSamples,estimateSummary,suggestTaskEstimate,taskSplitSuggestion} from './planner-report.js';
 import {blockSplitPreview,loadRoutinePhase,routinePhases} from './state.js';
@@ -6032,6 +6032,27 @@ function saveQuickTaskColor(button){
   announce(color?`Task color set to ${taskCalendarColors[color]||color.toUpperCase()}.`:'Default task color restored.');
 }
 
+function linkedBookingMarkup(task,blockId,occurrence){
+  const anchorDate=new Date(occurrence+'T00:00:00');
+  const items=[task,...calendarRelatedTasks(task,state.tasks,state.projects)];
+  const bookings=items.flatMap(item=>{
+    if(item.skipped||state.projects.some(project=>project.id===item.projectId&&project.archived))return [];
+    const firstDay=nextTaskDate(item,anchorDate,true);
+    const primary=firstDay&&item.date&&taskOccursOn(item,new Date(firstDay+'T00:00:00'))?
+      [{date:firstDay}]:[];
+    return [...primary,...(item.blocks||[])].flatMap(({id,date})=>{
+      if(item===task&&(id||'')===(blockId||'')&&date===occurrence)return [];
+      const slot=calendarTaskBlock(item,id,date);
+      if(!slot&&(id||scheduledTaskTime(item,date)))return [];
+      return [{item,id,date,slot}];
+    });
+  }).sort((a,b)=>a.date.localeCompare(b.date)||(+a.slot?.start||0)-(+b.slot?.start||0));
+  if(!bookings.length)return '';
+  return `<details class="calendar-linked-bookings" open><summary>Linked bookings · ${bookings.length}</summary>
+    <ul>${bookings.map(({item,id,date,slot})=>`<li><button type="button" data-linked-booking="${escape(item.id)}"
+      data-booking-id="${escape(id)}" data-booking-date="${date}"><strong>${escape(item.text)}</strong>
+      <small>${escape(shortScheduleDate(date))} · ${slot?escape(calendarBlockTimeLabel({},slot)):'All day'}</small></button></li>`).join('')}</ul></details>`;
+}
 function calendarBlockPreview(){
   const task=state.tasks.find(item=>item.id===lastAnchor.dataset.task);
   const links=task?calendarTaskLinks(state.tasks,state.projects).get(task.id):null;
@@ -6046,6 +6067,7 @@ function calendarBlockPreview(){
     <p id="block-actual-focus"></p>
     <section id="calendar-timing-detail" aria-label="Planned versus recorded time" hidden></section>
     ${links?.size?`<ul class="calendar-task-links" aria-label="Linked work">${[...links].map(link=>`<li>${escape(link)}</li>`).join('')}</ul>`:''}
+    ${task&&slot?linkedBookingMarkup(task,blockId,occurrence):''}
     <p class="task-waiting" id="block-prerequisites" hidden></p>
     ${resume?`<section class="calendar-resume-context calendar-handoff" aria-labelledby="block-handoff-title">
       <h3 id="block-handoff-title">${hasHandoff(task)?'Last handoff':'Pinned reference'}</h3>
@@ -7600,6 +7622,7 @@ function timelineBlockAttributes(length,title,time,overlapping=false){
 }
 function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=block.end,mini=false,clipOffset=0,taskLinks,timingRecords){
   const {task,blockId,lane,lanes,continues,occurrence}=block;
+  if(block.nextDay)date=shiftDay(date,1);
   const length=visibleEnd-visibleStart;
   const timeline=!mini&&workspace==='calendar';
   const placement=`--start:${visibleStart};--length:${visibleEnd-visibleStart};--lane:${lane};--lanes:${lanes};`;
@@ -7607,6 +7630,13 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const slot=block.event||calendarTaskBlock(task,blockId,occurrence);
   const time=calendarBlockTimeLabel(block,slot);
   const name=block.event?block.event.title:task.text;
+  const endsTomorrow=task&&slot&&slot.end>shiftDay(date,1);
+  const midnight=task&&timeline&&(continues?'from':endsTomorrow&&visibleEnd===1440?'into':'');
+  const midnightHint=midnight==='from'?'Continued from yesterday':midnight==='into'?'Continues tomorrow':'';
+  const continuation=midnight?'<span class="calendar-overnight" aria-hidden="true">'+(continues?'↳':'↓')+'</span>':'';
+  const overnightAttrs=midnight?' data-midnight="'+midnight+'"':'';
+  const nextDayAttrs=block.nextDay?' data-next-day-block':'';
+  const wholeEnd=!block.nextDay&&visibleEnd>1440;
   const group=calendarOverlapAttributes(block.overlapGroup,name);
   const overlap=timeline&&block.overlapping?', overlaps another block':'';
   const progress=task?progressForBlock(block):null;
@@ -7621,9 +7651,9 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const density=mini?` data-agenda-density="${length<14?'marker':length<28?'compact':'full'}"`:
     timeline?timelineBlockAttributes(length,slot?.pinned&&!block.event?`${name} · Pinned`:name,displayTime,block.overlapping):'';
   let handles='';
-  if(slot&&!slot.pinned&&!mini&&workspace==='calendar'&&(!block.event||block.event.manual)){
+  if(slot&&!slot.pinned&&!mini&&!block.nextDay&&workspace==='calendar'&&(!block.event||block.event.manual)){
     const finish=new Date(slot.end);
-    const endsHere=dayKey(finish)===dayKey(date)||visibleEnd===1440&&+finish===+shiftDay(date,1);
+    const endsHere=wholeEnd||dayKey(finish)===dayKey(date)||visibleEnd===1440&&+finish===+shiftDay(date,1);
     handles=`${continues?'':'<span data-resize-edge="start" aria-hidden="true"></span>'}
       ${endsHere?'<span data-resize-edge="end" aria-hidden="true"></span>':''}`;
   }
@@ -7632,9 +7662,9 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
     const status=state.eventAttendance.find(item=>item.id===attendanceId(block.event.id,day))?.status;
     const detail=[time,status&&attendanceStatuses[status]].filter(Boolean).join(' · ');
     const eventDensity=timeline?timelineBlockAttributes(length,name,detail,block.overlapping):density;
-    return `<button type="button" class="calendar-block ${block.event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(block.event,placement)} data-calendar-event="${escape(block.event.id)}" data-event-day="${day}"${eventDensity}${group}${status?` data-attendance-status="${status}"`:''} aria-haspopup="dialog" title="${escape(name)} · ${escape(detail)}${overlap}" aria-label="${escape(name)}, ${escape(detail)}, ${block.event.manual?'event':'imported event'}${overlap}"><strong>${escape(name)}</strong><span class="calendar-block-time">${escape(detail)}</span>${handles}</button>`;
+    return `<button type="button" class="calendar-block ${block.event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(block.event,placement)} data-calendar-event="${escape(block.event.id)}" data-event-day="${day}"${nextDayAttrs}${eventDensity}${group}${status?` data-attendance-status="${status}"`:''} aria-haspopup="dialog" title="${escape(name)} · ${escape(detail)}${overlap}" aria-label="${escape(name)}, ${escape(detail)}, ${block.event.manual?'event':'imported event'}${overlap}"><strong>${escape(name)}</strong><span class="calendar-block-time">${escape(detail)}</span>${handles}</button>`;
   }
-  const title=`${task.text}, ${date.toLocaleDateString([],{weekday:'long'})}, ${time}${continues?', continued from the previous day':''}`;
+  const title=[task.text,date.toLocaleDateString([],{weekday:'long'}),time,midnightHint].filter(Boolean).join(', ');
   const done=!openFocusBlock(block);
   const important=taskPriority(task)===1;
   const pinned=slot?.pinned?', pinned':'';
@@ -7642,10 +7672,10 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const offset=clipOffset+(continues&&slot?1440-slot.start.getHours()*60-slot.start.getMinutes():0);
   const fill=calendarFocusFillMinutes(progress.focusMs,offset,length);
   const shade=`--focus-fill-minutes:${fill};--focus-fill:${100*fill/length}%;`;
-  const hover=[name,time,slot?.pinned?'Pinned':'',overlap?'Overlap':'',...(links||[])].filter(Boolean).join(' · ');
+  const hover=[name,time,midnightHint,slot?.pinned?'Pinned':'',overlap?'Overlap':'',...(links||[])].filter(Boolean).join(' · ');
   const hoverText=[hover,focusText,progress.finishedEarly||progress.overrunMs?progressLabel:'',timingText].filter(Boolean).join(' · ');
-  return `<button type="button" draggable="${!pinned}" class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(taskDisplayColor(task),placement+shade)}${density}${group} ${pinned?'data-study-pinned':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-block-hover="${escape(hover)}" ${timingText?`data-block-timing="${timingText}"`:''} data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText),timingText].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
-    <i class="calendar-focus-fill" aria-hidden="true"></i><strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span>${timingBadge}<span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
+  return `<button type="button" draggable="${!pinned&&!block.nextDay}"${overnightAttrs}${nextDayAttrs} class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(taskDisplayColor(task),placement+shade)}${density}${group} ${pinned?'data-study-pinned':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-block-hover="${escape(hover)}" ${timingText?`data-block-timing="${timingText}"`:''} data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText),timingText].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
+    <i class="calendar-focus-fill" aria-hidden="true"></i><strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${continuation}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span>${timingBadge}<span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
 }
 
 function renderCalendar(){
@@ -7693,7 +7723,8 @@ function rememberBrushUndo(stroke){
   rememberUndo(`Painted ${stroke.count} calendar ${stroke.count===1?'copy':'copies'}`,undo);
 }
 const closeBrush=installBrush({button:$('#calendar-brush'),grid:calendarGrid,scroller:calendarScroll,getState:()=>state,placeStroke,
-  canPaint:()=>workspace==='calendar'&&scheduleLayer!=='actual'&&planner.calendarVisible(),initialDay:()=>dayKey(leadingPlannerDay()),minuteAt:calendarPointerMinute,notify:toast,
+  canPaint:()=>workspace==='calendar'&&scheduleLayer!=='actual'&&planner.calendarVisible(),initialDay:()=>dayKey(leadingPlannerDay()),
+  minuteAt:(event,column)=>rawCalendarPointerMinute(event,column)<1440?calendarPointerMinute(event,column):null,notify:toast,
   sources:()=>[...planner.calendarTasks().filter(t=>!t.done).map(t=>({id:t.id,type:'task',title:t.text,minutes:t.estimate||60})),
     ...shownCalendarEvents().filter(e=>!e.day).map(e=>({id:e.id,type:'event',title:e.title,minutes:Math.min(1440,Math.max(1,Math.round((e.end-e.start)/60000)))}))]});
 
@@ -8190,6 +8221,9 @@ function isDayCanvas(){
 function timelineMinuteAt(offset,height){
   return canvasScale?canvasScale.minute(offset):offset*1440/height;
 }
+function calendarHourLabels(end,canvas){
+  return Array.from({length:end/60},(_,hour)=>`<div${canvas?` style="--start:${hour*60};--length:60"`:''}>${timeLabel(hour*60)}</div>`).join('');
+}
 function timelineTop(minute){
   return canvasScale?`${canvasScale.offset(minute)}px`:`${minute/14.4}%`;
 }
@@ -8214,6 +8248,8 @@ function renderPlannerDays(now=new Date()){
   calendarGrid.toggleAttribute('data-day-canvas',canvas);
   calendarGrid.toggleAttribute('data-schedule-overlay',overlay);
   if(!canvas)canvasScale=null;
+  const plannedOn=(date,visibleEvents)=>calendarBlocks(tasks,date,visibleEvents)
+    .filter(block=>calendarBlockIsVisible(block,showCompleted,item=>progressForBlock(item).focusMs));
   buildTimelineDay=date=>{
     const key=dayKey(date),current=key===today;
     const from=+shiftDay(date,0)-180*60000,to=+shiftDay(date,1)+180*60000;
@@ -8239,7 +8275,17 @@ function renderPlannerDays(now=new Date()){
         const links=taskLinks?.get(task.id);
         return `<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(taskDisplayColor(task))} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,...(links||[])].join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</button>`;
       }).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
-    const planned=actual?[]:calendarBlocks(tasks,date,nearbyEvents).filter(block=>calendarBlockIsVisible(block,showCompleted,item=>progressForBlock(item).focusMs));
+    let planned=actual?[]:plannedOn(date,nearbyEvents),dayEnd=1440;
+    if(canvas&&planned.some(block=>block.task&&!block.continues&&block.end===1440)){
+      const nextDate=shiftDay(date,1);
+      const continuous=continuousTaskDay(planned,plannedOn(nextDate,events));
+      planned=continuous.blocks;dayEnd=continuous.end;
+      if(overlay&&dayEnd>1440){
+        for(const block of replayBlocks(sessions,nextDate,project)){
+          if(block.start<dayEnd-1440)actualBlocks.push({...block,start:block.start+1440,end:Math.min(dayEnd,block.end+1440)});
+        }
+      }
+    }
     const plannedLayout=actual?[]:layoutBlocks([...planned,...timedCalendarRituals(date)]);
     const actualLayout=layoutBlocks([...actualBlocks,...activities,...attended,...crochetBlocks]);
     if(workspace==='calendar'){
@@ -8253,11 +8299,13 @@ function renderPlannerDays(now=new Date()){
     const buffers=bands.map(({edge,start,end})=>
       `<span class="calendar-buffer-band" data-buffer-edge="${edge}" style="--start:${start};--length:${end-start}" aria-hidden="true"></span>`).join('');
     const nowLine=current?`<div class="mini-now calendar-now" style="--now-minute:${minute}" title="Current time"></div>`:'';
-    const rules=canvas?Array.from({length:24},(_,hour)=>`<span class="day-canvas-rule" style="--start:${hour*60};--length:60" aria-hidden="true"></span>`).join(''):'';
+    const rules=canvas?Array.from({length:dayEnd/60},(_,hour)=>`<span class="day-canvas-rule" style="--start:${hour*60};--length:60" aria-hidden="true"></span>`).join(''):'';
+    const nextDay=dayEnd>1440?`<div class="day-canvas-rule calendar-midnight" style="--start:1440;--length:0"><button type="button" data-calendar-day="${dayKey(shiftDay(date,1))}">${escape(shiftDay(date,1).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'}))}</button></div>`:'';
     const createStrip=create?'<span class="calendar-create-strip" aria-hidden="true" title="Add a task or event at this time"></span>':'';
-    return {header,blocks:rules+buffers+blocks+nowLine+createStrip,scale:canvas?dayCanvasScale([...plannedLayout,...actualLayout,...bands]):null};
+    return {header,blocks:rules+buffers+blocks+nowLine+createStrip+nextDay,dayEnd,
+      scale:canvas?dayCanvasScale([...plannedLayout,...actualLayout,...bands],dayEnd):null};
   };
-  const hours=Array.from({length:24},(_,hour)=>`<div${canvas?` style="--start:${hour*60};--length:60"`:''}>${timeLabel(hour*60)}</div>`).join('');
+  const hours=calendarHourLabels(1440,canvas);
   const headers=plannerDays.map(date=>{
     const key=dayKey(date),current=key===today;
     return `<div class="calendar-date${current?' calendar-today':''}" data-date="${key}" aria-hidden="true"${current?' aria-current="date"':''}></div>`;
@@ -8290,6 +8338,7 @@ function fillTimelineViewport(first,last){
     if(!timelineHydrated.has(index)){
       const markup=buildTimelineDay(plannerDays[index]);
       timelineScales[index]=markup.scale;
+      if(markup.scale)column.style.setProperty('--day-end',markup.dayEnd);
       column.innerHTML=markup.blocks;heading.innerHTML=markup.header;timelineHydrated.add(index);
     }
     const visible=index>=first&&index<=last;
@@ -8300,6 +8349,10 @@ function fillTimelineViewport(first,last){
     }
   }
   const scale=timelineScales[first];
+  if(scale){
+    const hours=calendarGrid.querySelector('.calendar-hours'),end=timelineColumns[first].style.getPropertyValue('--day-end');
+    if(hours.dataset.end!==end){hours.innerHTML=calendarHourLabels(Number(end),true);hours.dataset.end=end;}
+  }
   if(scale&&(canvasScale?.start!==scale.start||canvasScale?.span!==scale.span)){
     const minute=canvasScale?canvasScale.minute(calendarScroll.scrollTop):0;
     canvasScale=scale;
@@ -8529,7 +8582,7 @@ function showScheduledBlock(destination,reveal=false,onOpen){
   const selector=event
     ?`button[data-calendar-event="${CSS.escape(eventId)}"][data-event-day="${day}"]`
     :`button[data-task="${CSS.escape(taskId)}"][data-occurrence="${day}"]`;
-  const findTarget=()=>[...calendarGrid.querySelectorAll(`[data-date="${day}"] ${selector}`)]
+  const findTarget=()=>[...calendarPanel.querySelectorAll(`[data-date="${day}"] ${selector},[data-board-day="${day}"] ${selector}`)]
     .find(item=>event||(item.dataset.block||'')===(blockId||''));
   let target=findTarget();
   if(!target){
@@ -8680,7 +8733,7 @@ calendarScroll.addEventListener('pointerdown',event=>{
   const actual=workspace==='calendar'&&scheduleLayer==='actual'&&planner.calendarVisible();
   if(event.pointerType==='touch'||!actual&&!canUseCalendarCursor()||activePanel||event.target.closest('button,.calendar-block'))return;
   const column=event.target.closest('.calendar-day[data-date]');
-  if(!column)return;
+  if(!column||rawCalendarPointerMinute(event,column)>=1440)return;
   // Keep focus from shifting the visible time before the click or drag.
   event.preventDefault();
   const originMinute=rawCalendarPointerMinute(event,column);
@@ -8703,7 +8756,7 @@ calendarScroll.addEventListener('pointermove',event=>{
   }
   const column=workspace==='calendar'&&scheduleLayer!=='actual'&&!activePanel&&event.pointerType==='mouse'&&
     !event.target.closest('button')&&event.target.closest('.calendar-day');
-  if(!column){calendarSlotPreview.remove();return;}
+  if(!column||rawCalendarPointerMinute(event,column)>=1440){calendarSlotPreview.remove();return;}
   const minute=calendarPointerMinute(event,column);
   const onCreateStrip=Boolean(event.target.closest('.calendar-create-strip'));
   calendarSlotPreview.toggleAttribute('data-create-strip',onCreateStrip);
@@ -9460,7 +9513,7 @@ for(const surface of [taskSidebar,calendarPanel]){
   surface.addEventListener('dragstart',event=>{
     const card=event.target.closest('[data-task][draggable]');
     if(!card||!event.dataTransfer)return;
-    if(card.hasAttribute('data-study-pinned')){event.preventDefault();return;}
+    if(card.hasAttribute('data-study-pinned')||card.hasAttribute('data-next-day-block')){event.preventDefault();return;}
     closeTaskMenu(false);
     event.dataTransfer.setData(calendarDragType,JSON.stringify({task:card.dataset.task,move:card.classList.contains('calendar-block'),block:card.dataset.block||null,occurrence:card.dataset.occurrence}));
     event.dataTransfer.effectAllowed='move';
@@ -9485,7 +9538,7 @@ function dropMinute(event,column){
 function onCalendarDragOver(event){
   if(workspace==='calendar'&&scheduleLayer==='actual')return;
   const column=event.target.closest('.calendar-day');
-  if(!column||!event.dataTransfer?.types.includes(calendarDragType))return;
+  if(!column||!event.dataTransfer?.types.includes(calendarDragType)||isDayCanvas()&&rawCalendarPointerMinute(event,column)>=1440){clearDropTarget();return;}
   event.preventDefault();
   event.dataTransfer.dropEffect='move';
   if(!column.classList.contains('calendar-drop-target'))clearDropTarget();
@@ -9499,11 +9552,10 @@ function onCalendarDragLeave(event){
 document.addEventListener('dragend',()=>{dragOffset=0;clearDropTarget();$('.task-dragging')?.classList.remove('task-dragging');});
 let pendingDrop;
 function dropPlacement(task,drag,date,start){
-  const block=drag.block&&task.blocks?.find(item=>item.id===drag.block);
-  if(drag.block&&!block)return null;
-  if(drag.move&&calendarTaskBlock(task,drag.block,drag.occurrence)?.pinned)return null;
+  const slot=drag.move||drag.block?calendarTaskBlock(task,drag.block,drag.occurrence):null;
+  if((drag.block||drag.move)&&(!slot||slot.pinned))return null;
   const replacing=drag.move||drag.block?{taskId:task.id,blockId:drag.block||null}:null;
-  return {date,start,minutes:block?.minutes||task.estimate||60,replacing};
+  return {date,start,minutes:slot?.minutes||task.estimate||60,replacing};
 }
 function scheduleDropMarkup(){
   const {drag,date,start}=pendingDrop;
@@ -9534,6 +9586,7 @@ function onCalendarDrop(event){
   const column=event.target.closest('.calendar-day');
   if(!column||!event.dataTransfer?.types.includes(calendarDragType))return;
   event.preventDefault();clearDropTarget();
+  if(isDayCanvas()&&rawCalendarPointerMinute(event,column)>=1440)return;
   $('.task-dragging')?.classList.remove('task-dragging');
   let drag;
   try{drag=JSON.parse(event.dataTransfer.getData(calendarDragType));}catch{return;}
@@ -9582,7 +9635,7 @@ function commitCalendarDrop(task,drag,date,minute,scope){
   }
   if(scope&&!recurringSlot){toast('This occurrence changed. Reopen it before moving.');return;}
   const finishUndo=captureTaskChange(task,scope==='occurrence'?['blocks','occurrenceTimes','occurrenceMinutes']:
-    drag.block||!drag.move?['blocks']:['date','time','occurrenceTimes','seriesSchedules']);
+    drag.block||!drag.move?['blocks']:['date','time','occurrenceTimes','occurrenceMinutes','seriesSchedules']);
   const before=state.activeTask;
   let blockId=drag.block;
   if(scope==='occurrence'){
@@ -9597,6 +9650,10 @@ function commitCalendarDrop(task,drag,date,minute,scope){
       task.occurrenceTimes={...task.occurrenceTimes,[date]:timeValue(minute)};
     }else{
       scheduleTask(task,date,minute);
+      if(!repeats(task)&&date!==drag.occurrence&&task.occurrenceMinutes?.[drag.occurrence]){
+        task.occurrenceMinutes={...task.occurrenceMinutes,[date]:task.occurrenceMinutes[drag.occurrence]};
+        delete task.occurrenceMinutes[drag.occurrence];
+      }
       if(scope==='series'&&task.seriesSchedules?.length)task.seriesSchedules=[];
       if(scope!=='series')task.occurrenceTimes={};
     }
@@ -11531,7 +11588,9 @@ calendarPanel.addEventListener('click',event=>{
   if(ritualButton){handleRitualAction(ritualButton);return;}
   const dayHeading=event.target.closest('[data-calendar-day]');
   if(dayHeading){
-    planner.setCalendarLayout('day',new Date(`${dayHeading.dataset.calendarDay}T00:00:00`));
+    const date=new Date(`${dayHeading.dataset.calendarDay}T00:00:00`);
+    if(dayHeading.closest('.calendar-midnight'))scrollCalendarTo(date,0);
+    else planner.setCalendarLayout('day',date);
     calendarScroll.focus({preventScroll:true});
     return;
   }
@@ -11582,6 +11641,7 @@ calendarPanel.addEventListener('click',event=>{
     }
     const column=!button&&event.target.closest('#calendar-scroll .calendar-day[data-date]');
     if(column){
+      if(rawCalendarPointerMinute(event,column)>=1440)return;
       const minute=calendarPointerMinute(event,column),day=column.dataset.date;
       calendarSlotPreview.remove();
       if(isDayCanvas()&&!event.target.closest('.calendar-create-strip'))openDayCanvasGap(day,minute);
@@ -11729,6 +11789,11 @@ function changeSound(key,value){
 }
 
 root.addEventListener('click',e=>{
+  const booking=e.target.closest('[data-linked-booking]');
+  if(booking){
+    showScheduledBlock({taskId:booking.dataset.linkedBooking,blockId:booking.dataset.bookingId,date:booking.dataset.bookingDate});
+    return;
+  }
   if(activePanel==='task-types'){
     const list=$('#task-type-editor-list');
     const step=e.target.closest('[data-task-type-step]');

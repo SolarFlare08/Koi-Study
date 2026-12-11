@@ -49,6 +49,7 @@ export const helpTopics = [
   ],tip:'Change Normal daily capacity in Workload. The review suggests changes while keeping your existing schedule and deadlines in place.',related:['garden-home','workload','deadline-plan']},
   {id:'calendar-day-canvas',group:'Calendar',title:'Use the Day Canvas',summary:'See a roomier schedule and find tasks that fit open time.',steps:[
     'In Calendar, choose Day. The timeline gives scheduled hours extra space and keeps all-day items in the top strip. Select a short block to see its details. Shaded extensions show time reserved before or after an event.',
+    'When a task runs past midnight, Day extends into the next date so the booking stays in one piece. Choose the date beside the midnight line to open the next day. Week and 3 days mark the two ends as the same booking.',
     'In Planned, click a blank quarter-hour or use Shift+Enter on the keyboard cursor. The preview checks buffers, availability, and the planning cutoff. Pick a task to review its proposed block, or choose New event or New task to use the selected time.'
   ],related:['calendar-timeline','calendar-keyboard','calendar']},
   {id:'calendar-timeline',group:'Calendar',title:'Read short blocks, overlaps, and buffers',summary:'Use the timeline labels and the legend below the grid.',steps:[
@@ -859,7 +860,7 @@ export const helpTopics = [
       'Choose `Compare drafts` to preview Lighter week at two thirds of your daily limit and Earlier finish at the full limit. Compare deadlines covered, the last new block, and spare study capacity. Select one to load it into the editable draft.',
       'Use `Edit block` to change its day, start, or duration. Use `Skip block` to set it aside, or `Restore block` under Skipped blocks to bring it back. The draft shows pending blocks and planned time.',
       'Choose `Approve day` to add that date’s blocks to Calendar. Use `Show on Calendar` in the confirmation to jump to the first block. Review or edit any remaining days separately.',
-      'Scheduled milestone tasks and prerequisites carry a small link indicator in Calendar. Open a timed block to see its milestone and task dependencies.'],
+      'Scheduled milestone tasks and prerequisites carry a small link indicator in Calendar. Separate tasks and additional bookings each keep their own time on the schedule. Open a timed block and choose a row in Linked bookings to jump to that block.'],
     action:'build-week', actionLabel:'Open Build my week', related:['estimate-ranges','deadline-plan','availability','workload']
   },
   {id:'estimate-ranges',group:'Calendar & planning',title:'Plan with likely and cautious estimates',summary:'See which days would lose spare time if tasks ran long.',steps:[
