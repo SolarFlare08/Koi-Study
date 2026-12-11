@@ -2026,8 +2026,16 @@ button.project-context-item:hover { color: var(--planner-accent); }
   font-size: 11px;
 }
 .calendar-block .calendar-overnight { margin-inline-end: 4px; color: inherit; }
-.calendar-block[data-midnight="from"] { border-block-start-style: dashed; }
-.calendar-block[data-midnight="into"] { border-block-end-style: dashed; }
+.calendar-block[data-midnight="from"] {
+  border-block-start-style: dashed;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+.calendar-block[data-midnight="into"] {
+  border-block-end-style: dashed;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
 .calendar-linked-bookings { margin-block: 10px; }
 .calendar-linked-bookings summary { cursor: pointer; font-weight: 650; }
 .calendar-linked-bookings ul { list-style: none; display: grid; gap: 4px; padding: 0; max-height: 210px; overflow: auto; }
@@ -2035,47 +2043,4 @@ button.project-context-item:hover { color: var(--planner-accent); }
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 12px;
   width: 100%; text-align: start; background: var(--surface-raised); color: var(--surface-ink);
   border: 1px solid var(--surface-control-line); border-radius: 6px; padding: 5px 8px;
-}
-
-.calendar-overnights {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  padding-block: 2px 4px;
-  row-gap: 3px;
-  background: var(--calendar-heading);
-  border-top: 1px solid var(--calendar-line);
-}
-.calendar-overnight-card {
-  grid-column: var(--overnight-start) / var(--overnight-end);
-  grid-row: var(--overnight-row);
-  min-width: 0;
-  margin-inline: 3px;
-  padding: 4px 7px;
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 1px 12px;
-  text-align: start;
-  color: var(--surface-ink);
-  background: color-mix(in srgb,var(--task-color,var(--surface-accent)) 17%,var(--surface-paper));
-  border: 1px solid color-mix(in srgb,var(--task-color,var(--surface-accent)) 72%,var(--surface-line));
-  border-radius: 6px;
-  font-size: 11px;
-}
-.calendar-overnight-card > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.calendar-overnight-card > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
-.calendar-overnight-done { border-style: dashed; }
-.calendar-overnight-card:focus-visible, .calendar-overnight-card:hover { outline: 2px solid var(--surface-accent); outline-offset: -2px; }
-#app #calendar-panel #calendar-grid .calendar-day > .calendar-block[data-overnight-footprint] {
-  background: linear-gradient(to right,var(--task-color,var(--surface-accent)) 4px,transparent 4px);
-  border: 0;
-  border-radius: 2px;
-  box-shadow: none;
-}
-#calendar-grid [data-overnight-footprint] > :is(i,strong,.calendar-block-time,.calendar-block-timing,.calendar-block-state) {
-  visibility: hidden;
-}
-#app #calendar-panel #calendar-grid .calendar-day > [data-overnight-footprint]:is(:hover,:focus-visible,[aria-pressed="true"]) {
-  background-color: color-mix(in srgb,var(--task-color,var(--surface-accent)) 13%,transparent);
 }

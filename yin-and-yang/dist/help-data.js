@@ -49,7 +49,7 @@ export const helpTopics = [
   ],tip:'Change Normal daily capacity in Workload. The review suggests changes while keeping your existing schedule and deadlines in place.',related:['garden-home','workload','deadline-plan']},
   {id:'calendar-day-canvas',group:'Calendar',title:'Use the Day Canvas',summary:'See a roomier schedule and find tasks that fit open time.',steps:[
     'In Calendar, choose Day. The timeline gives scheduled hours extra space and keeps all-day items in the top strip. Select a short block to see its details. Shaded extensions show time reserved before or after an event.',
-    'When a task runs past midnight, Day extends into the next date so the booking stays in one piece. Choose the date beside the midnight line to open the next day. In Week and 3 days, one overnight card spans the date headings. Thin marks on the hourly grid show the time it occupies on each date.',
+    'When a task runs past midnight, Day extends into the next date so the booking stays in one piece. Choose the date beside the midnight line to open the next day. In Week and 3 days, an overnight task fills its time on both dates. The dashed edge marks midnight, and either portion opens the same booking. All-day items appear above the hourly grid.',
     'In Planned, click a blank quarter-hour or use Shift+Enter on the keyboard cursor. The preview checks buffers, availability, and the planning cutoff. Pick a task to review its proposed block, or choose New event or New task to use the selected time.'
   ],related:['calendar-timeline','calendar-keyboard','calendar']},
   {id:'calendar-timeline',group:'Calendar',title:'Read short blocks, overlaps, and buffers',summary:'Use the timeline labels and the legend below the grid.',steps:[

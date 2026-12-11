@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.0.17',date:'2026-12-11',title:'Keep overnight tasks in their time slots',changes:[
+    'Week and 3 days show overnight tasks on the hourly grid. A dashed edge marks the midnight continuation, and both portions open the same booking. All-day items stay in the header.'
+  ]},
   {version:'7.0.16',date:'2026-12-11',title:'Keep Calendar on today when it opens',changes:[
     'Today is now the first date in a fresh Calendar view, so a scrollbar reset cannot jump back several weeks. Previous dates are still available with the arrow, date picker, or sideways scrolling.'
   ]},
