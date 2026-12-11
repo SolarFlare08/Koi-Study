@@ -8,11 +8,24 @@ import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendar
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
 import {checkedOffSessions,editCheckedOffTime,moveCheckedOffTime} from '../dist/focus-replay.js';
-import {taskCheckoffBooking} from '../dist/calendar.js';
+import {calendarRestBands,taskCheckoffBooking} from '../dist/calendar.js';
 import {checkedOffPlacement} from '../dist/checked-off-drag.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('planned rest falls at the end of each focus cycle inside one booking',()=>{
+  assert.deepEqual(calendarRestBands(60),[{start:50,length:10}]);
+  assert.deepEqual(calendarRestBands(30),[{start:25,length:5}]);
+  assert.deepEqual(calendarRestBands(90),[{start:50,length:10},{start:85,length:5}]);
+});
+
+test('planned rest keeps its position when a booking is clipped by a day or agenda window',()=>{
+  assert.deepEqual(calendarRestBands(60,0,55),[{start:50,length:5}]);
+  assert.deepEqual(calendarRestBands(60,55,5),[{start:0,length:5}]);
+  assert.deepEqual(calendarRestBands(90,45,12),[{start:5,length:7}]);
+  assert.deepEqual(calendarRestBands(60,10,30),[]);
+});
 
 test('manual checkoff credits the selected started booking and undo removes its recorded time',()=>{
   const first='2026-12-10',second='2026-12-11',now=+new Date(first+'T23:45');

@@ -1,4 +1,16 @@
-import {calendarFocusBudget,canExtendCalendarTimer,dayKey, normalizeSeriesSchedule, repeatSettings, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
+import {calendarFocusBudget,calendarRestMs,canExtendCalendarTimer,dayKey, normalizeSeriesSchedule, repeatSettings, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
+
+export function calendarRestBands(minutes, offset=0, length=minutes){
+  const bands=[];
+  for(let cycleStart=0;cycleStart<minutes;cycleStart+=60){
+    const cycleEnd=Math.min(minutes,cycleStart+60);
+    const restMinutes=calendarRestMs((cycleEnd-cycleStart)*60000)/60000;
+    const start=Math.max(offset,cycleEnd-restMinutes);
+    const end=Math.min(offset+length,cycleEnd);
+    if(end>start)bands.push({start:start-offset,length:end-start});
+  }
+  return bands;
+}
 import {unavailableRanges} from './availability.js';
 import {replaySessions} from './focus-replay.js';
 
