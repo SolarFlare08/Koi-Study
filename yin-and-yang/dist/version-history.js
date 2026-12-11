@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.0.21',date:'2026-12-11',title:'Move checked-off work in Actual time',changes:[
+    'Open a checked-off block in Actual time and change its actual start. The booked duration and planned block stay in place. Undo restores the previous actual time.'
+  ]},
   {version:'7.0.20',date:'2026-12-11',title:'Credit booked time for early checkoffs',changes:[
     'A scheduled task can receive its full booked time even if you check it off before the planned start. Actual time shows the credit ending at checkoff. Existing timer recordings keep their actual duration.'
   ]},

@@ -121,7 +121,8 @@ export function recordTaskCompletion(state, task, checked, occurrence = new Date
   if (checked) state.taskActivity.push({id, taskId:task.id, text:task.text, projectId:task.projectId||'', labels:[...(task.labels||[])], estimate:task.estimate||null, at:now, ...(bookedTime?{bookedTime}:{})});
   const taskUndo=finishUndo(),recorded=state.taskActivity.find(event=>event.id===id);
   const apply=(latest,from,to,change)=>{
-    if ((latest.taskActivity.find(event=>event.id===id)?.at??null)!==(from?.at??null)) return false;
+    const current=latest.taskActivity.find(event=>event.id===id);
+    if ((current?.at??null)!==(from?.at??null)||current?.actualStart!==from?.actualStart) return false;
     if (!change?.(latest)) return false;
     latest.taskActivity=latest.taskActivity.filter(event=>event.id!==id);
     if (to) latest.taskActivity.push(to);

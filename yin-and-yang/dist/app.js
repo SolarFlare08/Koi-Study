@@ -5,7 +5,7 @@ import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, taskCheckoffBooking, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
-import {actualScheduleSessions,actualScheduleTotals,checkedOffSessions,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
+import {actualScheduleSessions,actualScheduleTotals,checkedOffSessions,moveCheckedOffTime,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
 import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
@@ -7957,12 +7957,66 @@ function applyFocusCorrectionForm(form,submitter){
   resume?.();
 }
 
+function checkedOffMoveMarkup(session){
+  const span=session.segments[0];
+  return `<p class="panel-subtle">${escape(spanTime(span))}</p>
+    <details id="checked-off-move"><summary>Move actual time</summary>
+      <form id="checked-off-move-form" data-start="${span.at}" data-duration="${session.focusMs}">
+        <label>Actual start <input type="datetime-local" name="start" step=".001" value="${localFocusTime(span.at)}" required></label>
+        <output data-checked-off-preview>Ends ${escape(replayDateTime(span.end))} · ${durationWords(session.focusMs)}</output>
+        <p class="event-error" role="alert" hidden></p>
+        <div class="panel-actions"><button type="submit" class="panel-primary" disabled>Save actual time</button></div>
+      </form>
+    </details>`;
+}
+
+function readCheckedOffStart(form){
+  const value=form.elements.start.value;
+  if(!/^\d{4}-\d{2}-\d{2}T/.test(value))return null;
+  const start=+new Date(value);
+  return value&&Number.isFinite(start)&&localFocusTime(start).startsWith(value)?start:null;
+}
+function previewCheckedOffMove(form){
+  const start=readCheckedOffStart(form),duration=Number(form.dataset.duration);
+  form.querySelector('output').textContent=start===null?'Choose an actual start.':
+    `Ends ${replayDateTime(start+duration)} · ${durationWords(duration)}`;
+  form.querySelector('button').disabled=start===null||start===Number(form.dataset.start);
+  form.querySelector('[role="alert"]').hidden=true;
+}
+function saveCheckedOffMove(form){
+  const fail=message=>{
+    const error=form.querySelector('[role="alert"]');
+    error.textContent=message;
+    error.hidden=false;
+  };
+  const session=selectedFocusRecording(),start=readCheckedOffStart(form),expectedStart=Number(form.dataset.start);
+  if(!session?.checkedOff||session.segments[0].at!==expectedStart)return fail('This checkoff changed. Reopen it to edit its current time.');
+  if(start===null)return fail('Choose a valid date and start time.');
+  const end=start+session.focusMs;
+  if(end>Date.now())return fail('Choose a start that keeps the full booking in the past.');
+  const previous=state.taskActivity;
+  const undo=moveCheckedOffTime(state,session.completionId,expectedStart,start);
+  if(!undo)return fail('Choose a different start or reopen this checkoff.');
+  if(!persist()){state.taskActivity=previous;return fail('Could not save the actual time.');}
+  const resume=takeTodayBlockReturn(),date=new Date(start),day=dayKey(date);
+  const minute=date.getHours()*60+date.getMinutes();
+  closePanel(false);
+  renderCalendar();
+  scrollCalendarTo(date,Math.max(0,minute-30));
+  const target=calendarGrid.querySelector(`[data-date="${day}"] [data-replay-session="${CSS.escape(session.id)}"]`);
+  (target||calendarScroll).focus({preventScroll:true});
+  confirmChange('Actual time moved.',withUndoDetails(undo,[{title:session.taskTitle,
+    before:spanTime(session.segments[0]),after:spanTime({at:start,end})}]),`Moved actual time for ${session.taskTitle}`);
+  resume?.();
+}
+
 function focusReplayMarkup(){
   const session=selectedFocusRecording();
   if(!session)return header('CALENDAR','Session unavailable');
   if(session.checkedOff)return `${header('ACTUAL TIME',escape(session.taskTitle))}
     <p class="replay-summary"><strong>${durationWords(session.focusMs)} credited</strong><span>Checked off</span></p>
-    <p>${session.checkedOffEarly?'Calendar credits the booked duration up to the time you checked this off.':'This is the scheduled time for the task you checked off.'}</p>`;
+    <p>${session.checkedOffMoved?'The full booked duration is credited at the actual time you chose.':session.checkedOffEarly?'Calendar credits the booked duration up to the time you checked this off.':'This is the scheduled time for the task you checked off.'}</p>
+    ${checkedOffMoveMarkup(session)}`;
   const rest=session.mode==='break';
   const durationMs=rest?session.breakMs:session.focusMs;
   const activity=rest?'rest':'focus';
@@ -12496,6 +12550,7 @@ root.addEventListener('keydown',event=>{
   visiblePanel()?.querySelector('[data-home-tool]:not([hidden])')?.click();
 });
 root.addEventListener('input',e=>{
+  if(e.target.form?.id==='checked-off-move-form'){previewCheckedOffMove(e.target.form);return;}
   if(e.target.form?.id==='focus-correction-form'){invalidateFocusCorrection(e.target.form,e.target);return;}
   if(e.target.form?.id==='reminder-slot-form'){
     e.target.form.querySelector('[role="alert"]').hidden=true;
@@ -12761,6 +12816,7 @@ root.addEventListener('invalid',event=>{
 root.addEventListener('submit',e=>{
   e.preventDefault();
   if(e.target.id==='waiting-reply-form')return saveWaitingReply(e.target);
+  if(e.target.id==='checked-off-move-form')return saveCheckedOffMove(e.target);
   if(e.target.id==='focus-correction-form')return applyFocusCorrectionForm(e.target,e.submitter);
   if(e.target.id==='reminder-slot-form')return saveReminderSlot(e.target,e.submitter);
   if(e.target.id==='task-types-form')return saveTaskTypeCatalog(e.target);

@@ -183,16 +183,39 @@ export function replaySessions(history,timer,now,mode='focus'){
 }
 
 export function checkedOffSessions(completions){
-  return completions.flatMap(({id,taskId,text,projectId,at,bookedTime})=>{
+  return completions.flatMap(({id,taskId,text,projectId,at,bookedTime,actualStart})=>{
     const {from,to,occurrence,blockId}=bookedTime||{};
     if(!isDay(occurrence)||!Number.isFinite(from)||!Number.isFinite(to)||to<=from||
         Math.abs(from)>8.64e15||Math.abs(to)>8.64e15||to-from>25*3600000)return [];
     const duration=to-from,checkedOffEarly=Number.isFinite(at)&&at<from;
-    const finish=checkedOffEarly?at:to;
-    return [{id:`checked-off:${id}`,taskId,taskTitle:text,projectId,mode:'focus',outcome:'completed',checkedOff:true,checkedOffEarly,
-      focusMs:duration,finishedAt:finish,calendarBlock:{occurrence,blockId},
-      events:[],segments:[{at:finish-duration,end:finish,taskId,title:text,projectId}]}];
+    const moved=Number.isFinite(actualStart)&&Math.abs(actualStart)<=8.64e15&&actualStart+duration<=8.64e15;
+    const start=moved?actualStart:checkedOffEarly?at-duration:from;
+    const finish=start+duration;
+    return [{id:`checked-off:${id}`,completionId:id,taskId,taskTitle:text,projectId,mode:'focus',outcome:'completed',
+      checkedOff:true,checkedOffEarly,checkedOffMoved:moved,focusMs:duration,finishedAt:finish,calendarBlock:{occurrence,blockId},
+      events:[],segments:[{at:start,end:finish,taskId,title:text,projectId}]}];
   });
+}
+
+export function moveCheckedOffTime(state,id,expectedStart,start,now=Date.now()){
+  const completion=state.taskActivity.find(item=>item.id===id);
+  const session=completion&&checkedOffSessions([completion])[0];
+  if(!session||session.segments[0].at!==expectedStart||start===expectedStart||
+      !Number.isFinite(start)||Math.abs(start)>8.64e15||start+session.focusMs>now)return null;
+  const booking=JSON.stringify(completion.bookedTime);
+  const apply=(latest,expected,next)=>{
+    const current=latest.taskActivity.find(item=>item.id===id);
+    if(!current||current.at!==completion.at||JSON.stringify(current.bookedTime)!==booking||
+        current.actualStart!==expected)return false;
+    const updated={...current,actualStart:next};
+    if(next===undefined)delete updated.actualStart;
+    latest.taskActivity=latest.taskActivity.map(item=>item===current?updated:item);
+    return true;
+  };
+  apply(state,completion.actualStart,start);
+  const undo=latest=>apply(latest,start,completion.actualStart);
+  undo.redo=latest=>apply(latest,completion.actualStart,start);
+  return undo;
 }
 
 export function actualScheduleSessions(history,timer,now,completions=[]){
