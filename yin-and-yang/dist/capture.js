@@ -1,3 +1,5 @@
+import {saveStatus} from './save-status.js';
+
 export const CAPTURE_PREFIX = 'yin-and-yang.capture.';
 const CAPTURE_DRAFT_KEY = 'yin-and-yang.capture-draft.v1';
 
@@ -19,10 +21,18 @@ export function bindCaptureDraft(editor,storage){
     }
   }catch{ /* A missing or damaged draft should not prevent capture. */ }
   const current=()=>({text:editor.value,start:editor.selectionStart,end:editor.selectionEnd,direction:editor.selectionDirection});
-  let previous=current();
+  let previous=current(),failed=false,submitRetry=null;
+  const status=editor.form&&saveStatus(editor.form);
+  const copyDraft=()=>editor.value;
+  function paint(){
+    if(submitRetry)status?.set('Note could not be filed · Your text is still here',{tone:'warning',retrySave:submitRetry,copyDraft});
+    else if(failed)status?.set('Draft could not be saved · Keep this editor open',{tone:'warning',retrySave:save,copyDraft});
+    else status?.set(previous.text?'Draft saved on this device':'');
+  }
+  paint();
   function save(){
     const draft=current();
-    if(draft.text===previous.text&&draft.start===previous.start&&draft.end===previous.end&&draft.direction===previous.direction)return;
+    if(draft.text===previous.text&&draft.start===previous.start&&draft.end===previous.end&&draft.direction===previous.direction){if(failed){failed=false;paint();}return true;}
     try{
       // A cursor move in an older window must not overwrite newer text from another window.
       const stored=read();
@@ -30,16 +40,17 @@ export function bindCaptureDraft(editor,storage){
         storage.setItem(CAPTURE_DRAFT_KEY,JSON.stringify(draft));
       }else if(!draft.text&&stored?.text===previous.text)storage.removeItem(CAPTURE_DRAFT_KEY);
       previous=draft;
-    }catch{ /* Keep the unsaved draft in the editor if storage is unavailable. */ }
+      failed=false;paint();return true;
+    }catch{failed=true;paint();return false;}
   }
   for(const event of ['input','selectionchange','select','blur'])editor.addEventListener(event,save);
-  return {save,clear(){
+  return {save,hasFailure:()=>failed,submitFailed(retry){submitRetry=retry;paint();},clear(){
     try{
       const stored=read();
       if(stored&&(stored.text===editor.value||stored.text===previous.text))storage.removeItem(CAPTURE_DRAFT_KEY);
     }catch{ /* The submitted note is already stored. */ }
     editor.value='';
-    previous=current();
+    previous=current();failed=false;submitRetry=null;paint();
   }};
 }
 

@@ -1,3 +1,4 @@
+import {saveStatus} from './save-status.js';
 import {installNotesBoard,notesBoardMarkup} from './notes-board.js';
 
 export const scratchNoteId='quick-notes';
@@ -220,6 +221,8 @@ export function installStickyNotes({root,getNotes,getPins,savePins,getAreas,save
   let linkingId='';
   let gesture=null;
   const cards=new Map(),textEdits=new Map();
+  const textStatus=saveStatus(root.querySelector('.sticky-heading')||root);
+  textStatus.set();
   let textTimer,lastTextFocus;
   let renderedPins='';
   const stackDialog=document.createElement('dialog'),stackEditor=document.createElement('dialog');
@@ -380,8 +383,15 @@ ${escape(note.body)}</textarea>
     clearTimeout(textTimer);
     if(!textEdits.size)return true;
     const notes=getNotes(),next=notes.map(note=>textEdits.has(note.id)?{...note,...textEdits.get(note.id)}:note);
-    if(!saveNotes(next))return false;
-    textEdits.clear();renderPins();return true;
+    if(!saveNotes(next)){
+      textStatus.set('Sticky notes could not be saved · Your text is still here',{tone:'warning',retrySave:flushText,
+        copyDraft:()=>notes.filter(note=>textEdits.has(note.id)).map(note=>{
+          const draft={...note,...textEdits.get(note.id)};
+          return [draft.title,draft.body].filter(Boolean).join('\n');
+        }).join('\n\n')});
+      return false;
+    }
+    textEdits.clear();textStatus.set('Sticky notes saved on this device');renderPins();return true;
   }
   function newNote(body='',title=''){
     const notes=visibleNotes();
@@ -467,6 +477,7 @@ ${escape(note.body)}</textarea>
     const card=event.target.closest('.sticky-note');
     const id=card.dataset.stickyId;
     textEdits.set(id,{...textEdits.get(id),[field]:event.target.value});
+    textStatus.set('Saving sticky notes…');
     clearTimeout(textTimer);textTimer=setTimeout(flushText,250);
     if(field==='title')card.setAttribute('aria-label',event.target.value||'Untitled note');
     if(card.querySelector('.sticky-note-menu').open)updateMenuTimestamp(card);
@@ -649,7 +660,7 @@ ${escape(note.body)}</textarea>
     card.querySelector('[data-note-field="title"]').focus({preventScroll:true});
   }
   render();
-  return {newNote,render,flushText,focusLastEdit(){
+  return {newNote,render,flushText,hasUnsavedText:()=>textEdits.size>0,focusLastEdit(){
     const field=lastTextFocus&&cardFor(lastTextFocus.id)?.querySelector(`[data-note-field="${lastTextFocus.field}"]`);
     if(!field)return false;
     field.focus({preventScroll:true});return true;

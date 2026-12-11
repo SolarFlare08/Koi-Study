@@ -261,10 +261,10 @@ internal sealed class Desktop : Form
         if (!Enabled) return;
         Enabled = false;
         try {
-            var draftCheck = view.ExecuteScriptAsync("Boolean(window.gardenStudioHasUnsavedChanges && window.gardenStudioHasUnsavedChanges())");
-            if (await Task.WhenAny(draftCheck, Task.Delay(8000)) != draftCheck) throw new IOException("Garden Studio did not respond in time.");
-            if (await draftCheck == "true" && MessageBox.Show(this, "Discard unsaved changes to this Garden layout?",
-                "Unsaved Garden layout", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) {
+            var draftCheck = view.ExecuteScriptAsync("Boolean(window.yinYangHasUnsavedChanges && window.yinYangHasUnsavedChanges())");
+            if (await Task.WhenAny(draftCheck, Task.Delay(8000)) != draftCheck) throw new IOException("The app did not respond to the unsaved changes check in time.");
+            if (await draftCheck == "true" && MessageBox.Show(this, "Some edits, drafts, or timer changes could be lost. Close anyway?",
+                "Unsaved changes", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) {
                 Enabled = true;
                 return;
             }

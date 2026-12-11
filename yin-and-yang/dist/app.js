@@ -16,6 +16,7 @@ import {countdownFinishTime,focusCompletionTaskId,pendingTaskCompletion} from '.
 import {installExamPlans} from './exam-plans.js';
 import {installMistakeNotebook,mistakeSource,needsRetry} from './mistake-notebook.js';
 import {bundleProgress,installBundleEditor} from './task-bundles.js';
+import {guardWindowClose,saveStatus} from './save-status.js';
 import {CAPTURE_PREFIX, bindCaptureDraft, cleanCaptureContext, readCaptures, saveCapture, storeCapture} from './capture.js';
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskBlock,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from './day-recap.js';
 import {recordPlanChanges,snapshotPlan} from './plan-history.js';
@@ -115,6 +116,17 @@ app.classList.toggle('admin-sandbox',adminSandbox);
 $('[data-open-admin]').onclick=event=>openPanel('admin-sandbox',event.currentTarget);
 const focusModeButton=$('#focus-mode');
 const timerButton=$('#toggle-timer');
+const timerSaveStatus=saveStatus($('#timer-save-status'));
+let savedTimer=JSON.stringify(state.timer);
+function timerNeedsSave(){return JSON.stringify(state.timer)!==savedTimer;}
+function updateTimerSaveStatus(){
+  const {status}=state.timer;
+  if(timerNeedsSave()){
+    timerSaveStatus.set('Timer changes could not be saved',{tone:'warning',retrySave:()=>{persist();updateTimerSaveStatus();}});
+  }else{
+    timerSaveStatus.set(status==='paused'?'Timer paused · Saved':status==='running'||status==='overtime'?'Timer running · Saved for reopening':'');
+  }
+}
 const currentTaskButton=$('#current-task');
 const currentTaskName=$('#current-task-name');
 const finishTaskButton=$('#finish-current-task');
@@ -211,7 +223,7 @@ function persist(){
   state.scheduleMoves=recordScheduleMoves(previous,savedSchedule,schedule);
   state.planHistory=recordPlanChanges(previousPlanHistory,savedPlan,plan);
   try{
-    storage.setItem(STORAGE_KEY,JSON.stringify(state));savedSchedule=schedule;savedPlan=plan;
+    storage.setItem(STORAGE_KEY,JSON.stringify(state));savedSchedule=schedule;savedPlan=plan;savedTimer=JSON.stringify(state.timer);
     $('#saved-status').innerHTML='<span class="tiny-dot"></span>'+(adminSandbox?'Saved in sandbox':'Saved on this device');return true;
   }catch{
     state.scheduleMoves=previous;
@@ -337,7 +349,7 @@ function saveReadingChanges(edit){
   Object.assign(state,edit.changes);
   if(!persist()){
     Object.assign(state,previous);
-    return {error:'Could not save the book. Try again.'};
+    return {error:'Could not save the book. Try again.',writeFailed:true};
   }
   renderGardenGrowth();
   return {bookId:edit.bookId};
@@ -601,12 +613,13 @@ examStudyDialog.addEventListener('submit',event=>{
     latest.tasks=latest.tasks.filter(task=>!saved.has(task.id));return true;
   },added.flatMap(task=>task.blocks.map(block=>({title:task.text,before:'No block',after:undoSlot(block.date,timeMinutes(block.time),block.minutes)})))));
 });
+function closeHasUnsavedChanges(){
+  return studio.hasUnsavedChanges()||hasUnsavedTaskEdits()||hasUnsavedEventEdits()||workspaceDrafts.size>0||
+    timerNeedsSave()||stickyBoard.hasUnsavedText()||captureDraft?.hasFailure()||annotationDraft?.hasFailure()||journal.hasUnsavedDraft()||reading.hasUnsavedDraft();
+}
 window.gardenStudioHasUnsavedChanges=studio.hasUnsavedChanges;
-window.addEventListener('beforeunload',event=>{
-  if(!studio.hasUnsavedChanges())return;
-  event.preventDefault();
-  event.returnValue='';
-});
+window.yinYangHasUnsavedChanges=()=>Boolean(closeHasUnsavedChanges());
+guardWindowClose(closeHasUnsavedChanges);
 const bundleEditor=installBundleEditor({dialog:$('#bundle-dialog'),tasks:gardenTasks,save:item=>saveBundle(item),remove:id=>saveBundle(null,id)});
 const planner=installPlanner({
   root:calendarPanel,storage,getState:()=>state,commit:()=>{const saved=persist();refreshTasks();return saved;},
@@ -1005,6 +1018,7 @@ setTaskSidebar(sidebarBeforeFocus);
 desktopTasks.addEventListener('change',()=>setTaskSidebar(workspace==='focus'&&desktopTasks.matches));
 
 function showWorkspace(next){
+  if(next!=='reading'&&reading.close()===false)return;
   if(next!=='calendar')todayCalendarReturn=null;
   if(next!=='calendar'&&calendarOverlapSelection)clearCalendarOverlap();
   if(workspace==='planner'&&next!=='planner')planner.leaveProjectVisit();
@@ -1021,7 +1035,6 @@ function showWorkspace(next){
   $('#journal-workspace').hidden=next!=='journal';
   $('#notes-workspace').hidden=next!=='notes';
   $('#prompt-workspace').hidden=next!=='prompt';
-  if(next!=='reading')reading.close();
   $('#reading-workspace').hidden=next!=='reading';
   if(next==='notes')stickyBoard.render();
   if(next==='reading')reading.render();
@@ -2730,6 +2743,7 @@ function render(){
     if(activePreset.textContent!==label)activePreset.textContent=label;
   }
   const t=state.timer, overtime=t.status==='overtime';
+  updateTimerSaveStatus();
   renderTimerFinishNotice();
   const ms=remaining(state),seconds=overtime?Math.floor(overtimeElapsed(t,clock.getTime())/1000):Math.ceil(ms/1000);
   const mins=Math.floor(seconds/60),secs=seconds%60;
@@ -7113,6 +7127,24 @@ root.addEventListener('focusin',event=>{
   const panel=event.target.closest('.panel');
   if(panel)workspaceEditorFocus.set(panel,event.target);
 });
+const editorStatus=new WeakMap();
+function installEditorSaveStatus(form){
+  const host=document.createElement('div');
+  form.prepend(host);
+  const status=saveStatus(host);
+  const isDirty=()=>form.id==='task-editor-form'?hasUnsavedTaskEdits():hasUnsavedEventEdits();
+  const paint=()=>status.set(isDirty()?'Unsaved edits · Save before closing':'No unsaved edits');
+  form.addEventListener('input',paint);
+  form.addEventListener('change',paint);
+  editorStatus.set(form,status);
+  paint();
+}
+function editorSaveFailed(form,submitter){
+  editorStatus.get(form)?.set('Save failed · Your edits are still here',{
+    tone:'warning',retrySave:()=>form.requestSubmit(submitter||undefined),
+    copyDraft:()=>[...new FormData(form)].filter(([,value])=>value).map(([name,value])=>name+': '+value).join('\n')
+  });
+}
 function hasUnsavedEventEdits(){
   const form=activePanel==='event-editor'&&$('#calendar-event-form');
   return Boolean(form&&taskEditorFields(form)!==eventEditorBaseline);
@@ -7303,6 +7335,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   const eventForm=panel.querySelector('#calendar-event-form');
   if(eventForm){updateCalendarColorPreview(eventForm);refreshFollowingEvent(eventForm);eventEditorBaseline=taskEditorFields(eventForm);}
   if(id==='task-editor')rememberTaskEditor(scheduleForm);
+  for(const form of [id==='task-editor'?scheduleForm:null,eventForm].filter(Boolean))installEditorSaveStatus(form);
   if(id==='music')syncSound();
   positionPanel(panel,anchor);wake();
   if(id==='garden-landmark')landmarkPanelSize.observe(panel);
@@ -7313,6 +7346,8 @@ function openPanel(id,anchor,landmarkIndex=null){
 }
 function closePanel(restore=true,taskEditsResolved=false){
   if(activePanel==='garden-studio'&&!studio.canLeave())return false;
+  if((activePanel==='capture'&&captureDraft?.save()===false)||(activePanel==='daily-ritual'&&annotationDraft?.save()===false))return false;
+  if(!taskEditsResolved&&hasUnsavedEventEdits()&&!window.confirm('Discard unsaved Calendar edits?'))return false;
   if(!taskEditsResolved&&confirmTaskEditorLeave(restore))return false;
   if(taskEditsResolved&&activePanel==='task-editor')taskEditorBaseline=taskEditorFields($('#task-editor-form'));
   if(restore&&returnToCaptureInbox&&(['capture-project','capture-link'].includes(activePanel)||activePanel==='task-editor'&&taskDraft?.captureKey)){
@@ -7326,8 +7361,8 @@ function closePanel(restore=true,taskEditsResolved=false){
   const returnToSearch=closed==='task-editor'&&taskDraft?.returnToSearch;
   if(closed==='task-editor'){taskEditorBaseline=undefined;taskEditorOriginal=null;reviewedTaskEdit=null;}
   if(closed==='event-editor')eventEditorBaseline=undefined;
-  if(closed==='capture'){captureDraft?.save();captureDraft=null;}
-  if(closed==='daily-ritual'){annotationDraft?.save();annotationDraft=null;}
+  if(closed==='capture')captureDraft=null;
+  if(closed==='daily-ritual')annotationDraft=null;
   const restoreScroll=editorScroll,place=recapReturn;
   const returnSlot=closed==='event-editor'&&eventDraft?.keyboardSlot;
   editorScroll=null;recapReturn=null;
@@ -7378,8 +7413,11 @@ function refreshPanel(){
   const scheduleForm=p.querySelector('#task-editor-form,#block-editor-form');
   applyTaskTypeDefaults(scheduleForm);
   if(scheduleForm)updateScheduleEditor(scheduleForm);
-  if(activePanel==='task-editor')rememberTaskEditor(scheduleForm);
-  if(activePanel==='event-editor')eventEditorBaseline=taskEditorFields(p.querySelector('#calendar-event-form'));
+  if(activePanel==='task-editor'){rememberTaskEditor(scheduleForm);installEditorSaveStatus(scheduleForm);}
+  if(activePanel==='event-editor'){
+    const form=p.querySelector('#calendar-event-form');
+    eventEditorBaseline=taskEditorFields(form);installEditorSaveStatus(form);
+  }
   if(activePanel==='calendar-block')updateBlockPreview(Date.now());
   if(activePanel==='break-ideas')renderBreakSuggestion();
   if(activePanel==='appearance')renderSeasonPreview();
@@ -11261,7 +11299,7 @@ function saveCalendarEntry(form,submitter){
   if(state.activeTask===existingTask?.id&&(!task||taskStatus(task)!=='todo'))state.activeTask=null;
   if(!persist()){
     Object.assign(state,{tasks:previousTasks,calendarEvents:previousEvents,activeTask:previousActive});
-    return;
+    editorSaveFailed(form,submitter);return;
   }
   const converted=taskMode?existingEvent:existingTask;
   const savedEntry=converted&&JSON.stringify(taskMode?task:event);
@@ -11295,6 +11333,7 @@ function saveCalendarEntry(form,submitter){
   }else if(existingEvent&&!taskMode&&(undoEventTime(existingEvent)!==undoEventTime(event)||existingEvent.calendarId!==event.calendarId)){
     undo=captureCalendarChange({tasks:previousTasks,calendarEvents:previousEvents},{tasks:state.tasks,calendarEvents:state.calendarEvents});
   }
+  eventEditorBaseline=taskEditorFields(form);
   finishCalendarEdit();
   const hidden=state.hiddenCalendars.includes(taskMode?'tasks':event.calendarId);
   const kind=taskMode?'Task':'Event',message=followingDay?'Event updated for this and following dates.':revisedSeries?'Event occurrence updated.':converted?`Converted to ${kind.toLowerCase()}.`:`${kind} ${eventId||sourceTask?'updated':'added'}.`;
@@ -12200,7 +12239,7 @@ root.addEventListener('click',e=>{
   if(btn.id==='quick-capture')openPanel('capture',gardenToolAnchor('notes'));
   if(btn.id==='capture-window'){
     if(adminSandbox){toast('Use in-app capture to keep this note in the sandbox.');return;}
-    captureDraft?.save();
+    if(captureDraft?.save()===false)return;
     const left=Math.round(capturePointer?.screenX??window.screenX);
     const top=Math.round(capturePointer?.screenY??window.screenY);
     const windowRef=window.open('./capture.html','yin-yang-capture',`popup,width=380,height=285,left=${left},top=${top}`);
@@ -12784,7 +12823,10 @@ root.addEventListener('submit',e=>{
         form.elements.title.focus();return;
       }
     }else item.projectId=String(fields.get('projectId'));
-    if(!saveRitual(date,kind,item,{editGoal:true}))return;
+    if(!saveRitual(date,kind,item,{editGoal:true})){
+      if(kind==='annotate')annotationDraft?.submitFailed(()=>form.requestSubmit(e.submitter||undefined));
+      return;
+    }
     if(kind==='annotate')annotationDraft?.clear();
     closePanel(false);
     if(e.submitter?.value==='open'){
@@ -12870,7 +12912,7 @@ root.addEventListener('submit',e=>{
       if(!saveCapture(storage,$('#capture-text').value,e.target.elements.context?.checked?activeCaptureContext:undefined))return;
       captureDraft?.clear();
       renderCaptures();closePanel();toast('Note captured.');
-    }catch{toast('Could not save the note. Your text is still here.');}
+    }catch{captureDraft?.submitFailed(()=>e.target.requestSubmit());}
   }
   if(e.target.id==='timer-settings'){
     const focus=readDuration($('#focus-minutes'));
@@ -12998,19 +13040,19 @@ root.addEventListener('submit',e=>{
     if(captureKey){
       if(!saveCaptureDestination(captureKey,()=>{},()=>{
         state.tasks=state.tasks.filter(item=>item.id!==task.id);state.activeTask=before;
-      }))return;
+      })){editorSaveFailed(e.target,e.submitter);return;}
     }else if(linkedNote){
       const ids=[...noteTaskIds(linkedNote),task.id];
       const notes=state.stickyNotes.map(note=>note===linkedNote?{...note,taskId:ids[0],taskIds:ids.slice(1)}:note);
       if(!saveStickyNotes(notes)){
         state.tasks=state.tasks.filter(item=>item!==task);
         state.activeTask=before;
-        return;
+        editorSaveFailed(e.target,e.submitter);return;
       }
     }else if(!persist()){
       state.tasks=existing?state.tasks.map(item=>item===existing?prior:item):state.tasks.filter(item=>item!==task);
       state.activeTask=before;
-      return;
+      editorSaveFailed(e.target,e.submitter);return;
     }
     const restoreScroll=editorScroll,editOrigin=lastAnchor,place=recapReturn,returnToSearch=taskDraft?.returnToSearch;
     closePanel(false,true);refreshTasks();
@@ -13214,7 +13256,7 @@ window.addEventListener('storage',e=>{
   const key=workspaceStorageEvent(e.key,adminSandbox);
   if(key===undefined)return;
   if(key===STORAGE_KEY){
-    state=loadState(storage);savedSchedule=snapshotSchedule(state);savedPlan=snapshotPlan(state);syncSound();checkCompletion();refreshTasks();stickyBoard.render();renderCaptures();
+    state=loadState(storage);savedTimer=JSON.stringify(state.timer);savedSchedule=snapshotSchedule(state);savedPlan=snapshotPlan(state);syncSound();checkCompletion();refreshTasks();stickyBoard.render();renderCaptures();
     if(workspace==='reading')reading.refreshFromStorage();
     if(workspace==='journal')journal.refresh();
     if(activePanel&&!['daily-ritual','task-types'].includes(activePanel)&&!visiblePanel()?.contains(document.activeElement))refreshPanel();

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.12',date:'2026-12-10',title:'See what is safe to close',changes:[
+    'The Garden timer and task and event editors show whether their changes are saved. Browser and Windows closes warn when local edits can be lost.',
+    'Journal, Reading, Annotate, and Quick Capture show saved drafts. Those editors and the Notes board offer Retry or Copy draft if a write fails.'
+  ]},
   {version:'7.0.11',date:'2026-12-10',title:'Print a combined weekly review',changes:[
     'Pick a week and preview a printable review of recorded focus, completed tasks, reading, and crochet. Choose which sections to include or add open work.',
     'Private handoffs, book reviews, and crochet notes are off by default. Select individual notes before printing or saving as PDF.'

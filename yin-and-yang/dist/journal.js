@@ -1,3 +1,4 @@
+import {saveStatus} from './save-status.js';
 import {dayKey} from './state.js';
 import {validReadingDay} from './reading-progress.js';
 import {entriesInWeek,journalAnniversaries,journalFacets,journalLabels,journalWeek,matchingJournal,weeklyReflection} from './journal-patterns.js';
@@ -176,7 +177,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
         <button type="button" data-journal-reflection="edit">${reflection?'Edit reflection':'Write reflection'}</button></div>`}
       ${items.length&&!editingReflection?`<details class="journal-week-list"><summary>All entries this week</summary><ul class="journal-week-entries">${links(items.map(entry=>({entry})))}</ul></details>`:''}`;
   }
-  let anchor, returnFocus, flushDraftCursor;
+  let anchor, returnFocus, flushDraftCursor,draftWriteFailed=false,markSaveFailure;
   function updatePastPage(){
     const form=dialog.querySelector('form'),picker=form.querySelector('#journal-past-entry');
     const date=form.elements.date.value||form.dataset.date;
@@ -233,6 +234,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       `<option value="${esc(template.id)}">${esc(template.name)}</option>`).join('');
   }
   function open(item,trigger,date=dayKey(),restore){
+    if(draftWriteFailed)return false;
     flushDraftCursor?.();
     dialog.removeAttribute('data-two-page');
     if(item&&!item.draft)item=entries.find(entry=>entry.draftFor===item.id)||item;
@@ -285,7 +287,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       </footer></div></div></div></form>`;
     const form=dialog.querySelector('form');
     const {body}=form.elements;
-    const status=dialog.querySelector('#journal-draft-status');
+    const indicator=saveStatus(dialog.querySelector('.journal-editor-status'));
     body.value=item?.body??'';
     const workPrompt=form.querySelector('.journal-work-prompt');
     const workPicker=workPrompt.querySelector('select'),insertWork=workPrompt.querySelector('button');
@@ -334,7 +336,15 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       }
     };
     const readCursor=()=>({start:body.selectionStart,end:body.selectionEnd,direction:body.selectionDirection,scrollTop:body.scrollTop});
-    let cursorTimer,statusTimer;
+    let cursorTimer,submitRetry;
+    const copyDraft=()=>[form.elements.title.value,body.value].filter(Boolean).join('\n\n');
+    function paint(text){
+      if(submitRetry)indicator.set('Entry could not be saved · Your text is still here',{tone:'warning',retrySave:submitRetry,copyDraft});
+      else if(draftWriteFailed)indicator.set('Draft could not be saved · Keep this editor open',{tone:'warning',retrySave:saveDraft,copyDraft});
+      else indicator.set(text);
+    }
+    markSaveFailure=retry=>{submitRetry=retry;paint();};
+    paint(item?.draft?'Draft saved on this device':'No unsaved edits');
     const saveCursor=()=>{
       clearTimeout(cursorTimer);
       const latest=loadJournal(storage);
@@ -345,9 +355,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       save(latest.map(entry=>entry===draft?{...entry,cursor}:entry),false);
     };
     flushDraftCursor=()=>{
-      clearTimeout(statusTimer);
-      status.textContent='';
-      saveCursor();
+      if(!draftWriteFailed)saveCursor();
     };
     const queueCursor=()=>{
       clearTimeout(cursorTimer);
@@ -358,25 +366,27 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       const count=body.value.match(/\S+/g)?.length||0;
       dialog.querySelector('#journal-word-count').textContent=`${count} ${count===1?'word':'words'}`;
     };
-    form.addEventListener('input',event=>{
-      if(!event.target.name)return;
-      copyStatus.textContent='';
-      if(event.target===body)updateWordCount();
-      const form=event.currentTarget,data=new FormData(form);
+    function saveDraft(){
+      const data=new FormData(form);
       const record={id:draftId,draft:true,draftFor:entryId||'',title:data.get('title'),body:body.value,cursor:readCursor(),
         date:data.get('date')||form.dataset.date,mood:data.get('mood'),projectId:data.get('projectId'),
         tags:journalLabels(data.get('tags')),themes:journalLabels(data.get('themes')),updatedAt:Date.now(),
         ...(item?.digestDay?{digestDay:item.digestDay}:{})};
       const next=loadJournal(storage).filter(entry=>entry.id!==draftId);
       next.push(record);
-      clearTimeout(statusTimer);
-      if(save(next,false)){
-        if(status.textContent!=='Draft saved')status.textContent='Draft saved';
-        statusTimer=setTimeout(()=>{status.textContent='';},2200);
+      draftWriteFailed=!save(next,false);
+      paint('Draft saved on this device');
+      if(!draftWriteFailed){
         const discard=form.querySelector('[value="delete"]');
         discard.hidden=false;discard.textContent='Discard draft';delete discard.dataset.confirm;
       }
-      else status.textContent='Draft could not be saved';
+      return !draftWriteFailed;
+    }
+    form.addEventListener('input',event=>{
+      if(!event.target.name)return;
+      copyStatus.textContent='';
+      if(event.target===body)updateWordCount();
+      saveDraft();
     });
     updateWordCount();
     dialog.setAttribute('aria-labelledby','journal-editor-title');
@@ -583,7 +593,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       };
       return;
     }
-    if(event.target.closest('[data-journal-close]')){dialog.close();return;}
+    if(event.target.closest('[data-journal-close]')){if(!draftWriteFailed)dialog.close();return;}
     const action=event.target.closest('[data-journal-template]')?.dataset.journalTemplate;
     if(!action)return;
     const picker=dialog.querySelector('#journal-template'),body=dialog.querySelector('[name="body"]');
@@ -611,6 +621,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       event.target.closest('details').open=false;picker.focus();notify('Journal template saved.');
     }
   });
+  dialog.addEventListener('cancel',event=>{if(draftWriteFailed)event.preventDefault();});
   dialog.addEventListener('submit',event=>{
     event.preventDefault();
     const form=event.target,data=new FormData(form),draftId=form.dataset.draftId;
@@ -632,8 +643,9 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
       tags:journalLabels(data.get('tags')),themes:journalLabels(data.get('themes')),updatedAt:Date.now(),
       ...((draft?.digestDay||previous?.digestDay)?{digestDay:draft?.digestDay||previous.digestDay}:{})});
     if(!save(next)){
-      error.textContent='Storage is unavailable. Keep this editor open to copy your entry.';error.hidden=false;return;
+      markSaveFailure?.(()=>form.requestSubmit(event.submitter||undefined));return;
     }
+    draftWriteFailed=false;
     dialog.close();render();
     const restore=deleting&&previous?()=>{
       const latest=loadJournal(storage);
@@ -663,6 +675,7 @@ export function installJournal({root,storage,storageEvent=key=>key,projects,noti
   new MutationObserver(()=>{if(!root.hidden)render();}).observe(root,{attributes:true,attributeFilter:['hidden']});
   render();
   return {
+    hasUnsavedDraft:()=>draftWriteFailed,
     openAnniversaries(){setView('anniversaries');$('#journal-anniversaries-title').focus();},
     openPatterns(){setView('patterns');$('[data-journal-view="patterns"]').focus();},
     refresh:render,

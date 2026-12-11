@@ -861,8 +861,12 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
         </form></details>${noteList(notes)}</section>`;
   }
 
+  function saveEditorDrafts(){
+    const noteSaved=noteDraft?.save(),reviewSaved=reviewDraft?.save();
+    return noteSaved!==false&&reviewSaved!==false;
+  }
   function render(){
-    noteDraft?.save();reviewDraft?.save();
+    if(!saveEditorDrafts())return;
     noteDraft=null;reviewDraft=null;
     comparison.refresh();
     const query=normalized(search.value);
@@ -1309,7 +1313,9 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
       values.rating=Number(values.rating);values.totalPages=Number(values.totalPages);
       const result=saveBook(book.finished.id,values);
       if(result.error){
-        const error=history.querySelector('#finished-book-error');error.hidden=false;error.textContent=result.error;return;
+        const error=history.querySelector('#finished-book-error');error.hidden=false;error.textContent=result.error;
+        if(result.writeFailed)reviewDraft?.submitFailed(()=>event.target.requestSubmit());
+        return;
       }
       reviewDraft?.clear();
       if(result.bookId!==selected)search.value='';
@@ -1335,6 +1341,7 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
     else if(!previous?.queued)note=reviewChapter(note,'schedule');
     const next=editingNote?notes.map(item=>item.id===editingNote?note:item):[...notes,note];
     if(saveNotes(next)){noteDraft?.clear();editingNote='';render();history.querySelector('[data-chapter-note-editor] summary')?.focus();status.textContent='Chapter note saved.';}
+    else noteDraft?.submitFailed(()=>form.requestSubmit());
   });
   function refreshStars(form){
     const input=form.elements.rating,preview=form.querySelector('[data-rating-preview]');
@@ -1434,6 +1441,7 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
     heading.tabIndex=-1;heading.focus({preventScroll:true});
   }
   function showDetail(id,anchor){
+    if(!saveEditorDrafts())return;
     selected=id;review=!id;editingNote='';editingBook=false;editingReread=null;readingPlanOffset=0;detailAnchor=anchor;
     if(!details.open)details.showModal();
     render();details.scrollTop=0;focusDetailTitle();
@@ -1518,8 +1526,9 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
     finally{button.disabled=false;}
   });
   details.addEventListener('click',event=>{
-    if(event.target.closest('[data-reading-close]'))details.close();
+    if(event.target.closest('[data-reading-close]')&&saveEditorDrafts())details.close();
   });
+  details.addEventListener('cancel',event=>{if(!saveEditorDrafts())event.preventDefault();});
   details.addEventListener('close',()=>{
     noteDraft?.save();reviewDraft?.save();
     const returnToSearch=detailSearchReturn;
@@ -1540,6 +1549,6 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
   root.addEventListener('close',()=>{
     if(refreshPending&&!root.hidden)refreshFromStorage();
   },true);
-  return {render,refreshFromStorage,openBook(id,returnToSearch){detailSearchReturn=returnToSearch;filter='all';search.value='';if(!activeRoom()?.books.includes(id))roomId='';showDetail(id);},
-    close(){detailSearchReturn=null;filter='all';search.value='';for(const dialog of root.querySelectorAll('dialog[open]'))dialog.close();}};
+  return {render,refreshFromStorage,hasUnsavedDraft:()=>Boolean(noteDraft?.hasFailure()||reviewDraft?.hasFailure()),openBook(id,returnToSearch){detailSearchReturn=returnToSearch;filter='all';search.value='';if(!activeRoom()?.books.includes(id))roomId='';showDetail(id);},
+    close(){if(!saveEditorDrafts())return false;detailSearchReturn=null;filter='all';search.value='';for(const dialog of root.querySelectorAll('dialog[open]'))dialog.close();}};
 }

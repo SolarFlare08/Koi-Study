@@ -1,5 +1,12 @@
 // Keep feature instructions separate from the guide UI so they can be updated together with the app.
 export const helpTopics = [
+  {id:'close-safely',group:'Start here',title:'See what is safe to close',
+    summary:'Check unsaved edits, saved drafts, timer recovery, and failed saves.',
+    steps:['Garden labels a running or paused timer once its state is saved. You can close and reopen the same app profile to recover it. If the timer could not save, keep the app open and choose Retry beside the countdown.',
+      'Task and Calendar event editors show Unsaved edits while you work. Save before closing. Browser reloads and Windows app closes warn when those edits, a Garden Studio change, or a draft that failed to save could be lost.',
+      'Journal, Reading notes and final reviews, the Annotate log, and Quick Capture show when drafts are saved on this device. Reopen the same editor in the same profile to resume the draft. The Notes board also shows when sticky-note text is saving, saved, or needs a retry.',
+      'If a draft or the final save fails, use Retry or Copy draft beside the error. Copy draft places the text on your clipboard so you can paste it somewhere else. Finish saving the entry, update, or note to file it.'],
+    related:['timer-recovery','journal','today-dashboard'],keywords:'safe close reload saved draft save failed retry copy draft unsaved edits timer running storage'},
   {id:'today-dashboard',group:'Start here',title:'Plan and review the day with Today',
     summary:'See your schedule, next work, reminders, and actual time in one place.',
     steps:['Choose `Today` in Garden’s toolbar or beside Help in another workspace. You can also find `Today dashboard` with Ctrl+K. Use `Plan` to see the current task, today’s commitments, ready tasks, overdue deadlines, and due reminders.',
@@ -1227,7 +1234,7 @@ export const helpTopics = [
       'To write about real work, set the entry date and open `Reflect on a work session`. Choose a recorded focus session and select `Insert reflection`. Its task names, focused time for that date, and any saved handoffs are added below your writing. Edit the inserted text like any other part of the entry.',
       'For a full-day reflection, open `Today → Review → Write journal recap`. This creates a separate draft for the selected date and keeps any other journal drafts.',
       'Add a title and write your entry. Choose the date, optional mood, and an optional crochet project above the writing area. Add comma-separated tags and themes to make entries easier to find.',
-      'Your draft saves as you type. Look for `Draft saved` below the word count after an edit. It clears after a moment. Reopen a draft from the library to restore your cursor or selection. Choose `Mark complete` when you want it to count toward that date’s Journal ritual.',
+      'Your draft saves as you type. Look for `Draft saved on this device` beside the word count. If storage fails, use Retry or Copy draft. Reopen a draft from the library to restore your cursor or selection. Choose `Mark complete` when you want it to count toward that date’s Journal ritual.',
       'Search the journal library or Ctrl+K to find an entry. Click its title to edit it. Deleting asks for confirmation and offers Undo after deletion.'],
     tip:'Drafts and completed entries are saved locally and included in backups.',
     action:'journal', actionLabel:'Open Journal', related:['today-dashboard','journal-two-page','journal-commitments','daily-rituals','journal-patterns','journal-anniversaries','backup']

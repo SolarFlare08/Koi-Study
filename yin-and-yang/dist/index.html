@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="./journal.css">
   <link rel="stylesheet" href="./sticky-notes.css">
   <link rel="stylesheet" href="./workspace-tools.css">
+  <link rel="stylesheet" href="./save-status.css">
   <link rel="stylesheet" href="./help.css">
   <link rel="stylesheet" href="./garden-navigation.css">
   <link rel="stylesheet" href="./release-five.css">
@@ -46,6 +47,7 @@
       <div class="timer-readout">
         <div class="local-clock"><time id="wall-clock"></time></div>
         <button id="edit-duration" type="button" title="Set a duration or finish time" aria-label="Edit countdown duration"><span id="countdown" role="timer" aria-label="Focus time remaining">25<span>:</span>00</span></button>
+        <div id="timer-save-status"></div>
         <form id="duration-form" hidden>
           <input id="typed-duration" aria-label="Duration, minutes and seconds" inputmode="numeric" aria-describedby="duration-hint" placeholder="00:00" enterkeyhint="done" required maxlength="6">
           <span id="duration-hint" class="sr-only">The whole duration is selected. Type digits from right to left. For one minute type 100.</span>

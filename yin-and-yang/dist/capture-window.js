@@ -1,8 +1,11 @@
 import {bindCaptureDraft,saveCapture} from './capture.js';
 
+import {guardWindowClose} from './save-status.js';
+
 const form = document.querySelector('form');
 const text = document.querySelector('#thought');
 const draft = bindCaptureDraft(text,localStorage);
+guardWindowClose(draft.hasFailure);
 window.addEventListener('pagehide',draft.save);
 const status = document.querySelector('#capture-status');
 const contextChoice=document.querySelector('#mini-context');
@@ -16,7 +19,7 @@ if (window.opener) {
   const close = document.querySelector('#capture-close');
   close.hidden = false;
   document.querySelector('#capture-esc').hidden = false;
-  function closeWindow(){draft.save();window.close();}
+  function closeWindow(){if(draft.save())window.close();}
   close.onclick = closeWindow;
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') closeWindow();
@@ -29,7 +32,7 @@ form.addEventListener('submit', event => {
     draft.clear();
     status.textContent = 'Saved. Your note is waiting in Yin and Yang.';
     if (window.opener) window.close();
-  } catch { status.textContent = 'Could not save this note. Your text is still here.'; }
+  } catch { draft.submitFailed(()=>form.requestSubmit()); }
 });
 text.addEventListener('keydown', event => {
   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
