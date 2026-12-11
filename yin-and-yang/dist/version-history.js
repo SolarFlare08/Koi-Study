@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.22',date:'2026-12-11',title:'Drag and resize checkoffs and fit breaks inside bookings',changes:[
+    'In Actual time, drag a checked-off block or resize its edges. It starts at the booked duration, and edits leave the plan in place. Undo restores the previous range.',
+    'Focus started from a Calendar booking includes rest at a 5:1 ratio. An hour fits 50 minutes of focus and 10 minutes of rest.'
+  ]},
   {version:'7.0.21',date:'2026-12-11',title:'Move checked-off work in Actual time',changes:[
     'Open a checked-off block in Actual time and change its actual start. The booked duration and planned block stay in place. Undo restores the previous actual time.'
   ]},

@@ -165,6 +165,23 @@ test('timer digits fill the seconds side first',()=>{
   assert.equal(parseDuration('18001'),null);
 });
 
+test('new Calendar blocks reserve rest within the booking in a 5:1 ratio',()=>{
+  const now=Date.now(),minute=60000;
+  for(const [length,expected] of [[30,[25,5]],[60,[50,10]],[90,[50,10,25,5]]]){
+    let state=freshState();
+    startBlockFocus(state,'reading',length*minute,'ratio',now);
+    for(const [i,total] of expected.entries()){
+      assert.equal(state.timer.mode,i%2?'break':'focus');
+      assert.equal(state.timer.total,total*minute);
+      const end=state.timer.endAt;
+      state=loadState({getItem:()=>JSON.stringify(state)});
+      settle(state,end);
+    }
+    assert.equal(state.timer.status,'idle');
+    assert.equal(state.history.at(-1).finishedAt,now+length*minute);
+  }
+});
+
 test('each running phase warns once at its own threshold, including after reload',()=>{
   const state=freshState(),start=100000;
   startPause(state,start);

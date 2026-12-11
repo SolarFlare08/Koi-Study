@@ -2044,3 +2044,17 @@ button.project-context-item:hover { color: var(--planner-accent); }
   width: 100%; text-align: start; background: var(--surface-raised); color: var(--surface-ink);
   border: 1px solid var(--surface-control-line); border-radius: 6px; padding: 5px 8px;
 }
+
+.calendar-block[data-checkoff-edit] { cursor: grab; touch-action: none; }
+.calendar-block[data-checkoff-edit].checkoff-drag-source { cursor: grabbing; opacity: .45; }
+.calendar-block [data-checkoff-edge] {
+  position: absolute; z-index: 2; inset-inline: 0; height: min(8px,40%); cursor: ns-resize; touch-action: none;
+}
+[data-checkoff-edge="start"] { top: 0; }
+[data-checkoff-edge="end"] { bottom: 0; }
+.calendar-block [data-checkoff-edge]:hover { background: color-mix(in srgb,currentColor 22%,transparent); }
+.calendar-block.checkoff-ghost {
+  --lane: 0; --lanes: 1; pointer-events: none; z-index: 5;
+  background: color-mix(in srgb,var(--surface-accent) 20%,transparent);
+  border: 1px dashed var(--surface-accent);
+}

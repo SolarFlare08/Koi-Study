@@ -183,11 +183,13 @@ export function replaySessions(history,timer,now,mode='focus'){
 }
 
 export function checkedOffSessions(completions){
-  return completions.flatMap(({id,taskId,text,projectId,at,bookedTime,actualStart})=>{
+  return completions.flatMap(({id,taskId,text,projectId,at,bookedTime,actualStart,actualDuration})=>{
     const {from,to,occurrence,blockId}=bookedTime||{};
     if(!isDay(occurrence)||!Number.isFinite(from)||!Number.isFinite(to)||to<=from||
         Math.abs(from)>8.64e15||Math.abs(to)>8.64e15||to-from>25*3600000)return [];
-    const duration=to-from,checkedOffEarly=Number.isFinite(at)&&at<from;
+    const bookedDuration=to-from;
+    const duration=Number.isFinite(actualDuration)&&actualDuration>0&&actualDuration<=25*3600000?actualDuration:bookedDuration;
+    const checkedOffEarly=Number.isFinite(at)&&at<from;
     const moved=Number.isFinite(actualStart)&&Math.abs(actualStart)<=8.64e15&&actualStart+duration<=8.64e15;
     const start=moved?actualStart:checkedOffEarly?at-duration:from;
     const finish=start+duration;
@@ -199,22 +201,34 @@ export function checkedOffSessions(completions){
 
 export function moveCheckedOffTime(state,id,expectedStart,start,now=Date.now()){
   const completion=state.taskActivity.find(item=>item.id===id);
+  const span=completion&&checkedOffSessions([completion])[0]?.segments[0];
+  if(!span||span.at!==expectedStart)return null;
+  return editCheckedOffTime(state,id,span,{at:start,end:start+span.end-span.at},now);
+}
+
+export function editCheckedOffTime(state,id,expected,{at:start,end},now=Date.now()){
+  const completion=state.taskActivity.find(item=>item.id===id);
   const session=completion&&checkedOffSessions([completion])[0];
-  if(!session||session.segments[0].at!==expectedStart||start===expectedStart||
-      !Number.isFinite(start)||Math.abs(start)>8.64e15||start+session.focusMs>now)return null;
+  const span=session?.segments[0],duration=end-start;
+  if(!span||span.at!==expected.at||span.end!==expected.end||
+      (start===span.at&&end===span.end)||!Number.isFinite(start)||!Number.isFinite(end)||
+      Math.abs(start)>8.64e15||end>Math.min(now,8.64e15)||duration<=0||duration>25*3600000)return null;
   const booking=JSON.stringify(completion.bookedTime);
   const apply=(latest,expected,next)=>{
     const current=latest.taskActivity.find(item=>item.id===id);
     if(!current||current.at!==completion.at||JSON.stringify(current.bookedTime)!==booking||
-        current.actualStart!==expected)return false;
-    const updated={...current,actualStart:next};
-    if(next===undefined)delete updated.actualStart;
+        current.actualStart!==expected.start||current.actualDuration!==expected.duration)return false;
+    const updated={...current,actualStart:next.start,actualDuration:next.duration};
+    if(next.start===undefined)delete updated.actualStart;
+    if(next.duration===undefined)delete updated.actualDuration;
     latest.taskActivity=latest.taskActivity.map(item=>item===current?updated:item);
     return true;
   };
-  apply(state,completion.actualStart,start);
-  const undo=latest=>apply(latest,start,completion.actualStart);
-  undo.redo=latest=>apply(latest,completion.actualStart,start);
+  const before={start:completion.actualStart,duration:completion.actualDuration};
+  const after={start,duration:duration===completion.bookedTime.to-completion.bookedTime.from?undefined:duration};
+  apply(state,before,after);
+  const undo=latest=>apply(latest,after,before);
+  undo.redo=latest=>apply(latest,before,after);
   return undo;
 }
 

@@ -122,7 +122,7 @@ export function recordTaskCompletion(state, task, checked, occurrence = new Date
   const taskUndo=finishUndo(),recorded=state.taskActivity.find(event=>event.id===id);
   const apply=(latest,from,to,change)=>{
     const current=latest.taskActivity.find(event=>event.id===id);
-    if ((current?.at??null)!==(from?.at??null)||current?.actualStart!==from?.actualStart) return false;
+    if ((current?.at??null)!==(from?.at??null)||current?.actualStart!==from?.actualStart||current?.actualDuration!==from?.actualDuration) return false;
     if (!change?.(latest)) return false;
     latest.taskActivity=latest.taskActivity.filter(event=>event.id!==id);
     if (to) latest.taskActivity.push(to);
@@ -710,10 +710,22 @@ export function blockSplitPreview(minutes,focusMinutes=blockPhaseMinutes.focus){
   return phases;
 }
 
-function startBlockPhase(state, mode, taskId, available, split, now, calendarBlock) {
-  const total=split ? Math.min(available,blockPhaseMinutes[mode]*60000) : available;
+export function calendarRestMs(cycle){
+  return Math.round(cycle/6000)*1000;
+}
+export function calendarFocusBudget(available){
+  const hour=3600000,tail=available%hour;
+  return Math.floor(available/hour)*3000000+tail-calendarRestMs(tail);
+}
+
+function startBlockPhase(state, mode, taskId, available, split, now, calendarBlock, restAfter=0) {
+  const ratio=split==='ratio';
+  const cycle=Math.min(available,3600000);
+  const rest=ratio&&mode==='focus'?calendarRestMs(cycle):0;
+  const total=ratio?(mode==='focus'?cycle-rest:Math.min(available,restAfter)):
+    split?Math.min(available,blockPhaseMinutes[mode]*60000):available;
   reset(state,mode);
-  Object.assign(state.timer,{remaining:total,total,block:{taskId,left:available-total,...calendarBlock}});
+  Object.assign(state.timer,{remaining:total,total,block:{taskId,left:available-total,...calendarBlock,...(ratio?{ratio,restAfter:rest}:{})}});
   startPause(state,now);
 }
 
@@ -737,7 +749,9 @@ function advanceTimer(state, now) {
     else reset(state,'focus');
   }else if (block?.left>0) {
     const {occurrence,blockId,taskDay}=block;
-    startBlockPhase(state,next,block.taskId,block.left,true,now,{occurrence,blockId,taskDay});
+    const restAfter=block.ratio?block.restAfter||0:0;
+    const nextMode=block.ratio&&next==='break'&&!restAfter?'focus':next;
+    startBlockPhase(state,nextMode,block.taskId,block.left,block.ratio?'ratio':true,now,{occurrence,blockId,taskDay},restAfter);
   }
   else reset(state,block?'focus':next);
 }
@@ -790,7 +804,7 @@ export const focusCompletionTaskId=session=>session.replay?.at(-1)?.taskId??sess
 function queueFocusCompletion(state,session,timer){
   if(session?.mode!=='focus'||timer.mistakeId||timer.taskPlan?.setupStepId||
       timer.taskPlan?.stage==='first'&&state.timer.taskPlan?.stage==='interval'||
-      timer.block?.left>blockPhaseMinutes.break*60000||
+      timer.block?.left>(timer.block?.ratio?timer.block.restAfter:blockPhaseMinutes.break*60000)||
       timer.sequence?.phases.slice(timer.sequence.index+1).some(phase=>phase.mode==='focus'))return;
   const taskId=focusCompletionTaskId(session);
   const task=state.tasks.find(item=>item.id===taskId);

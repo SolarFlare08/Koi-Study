@@ -5,7 +5,7 @@ import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, taskCheckoffBooking, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
-import {actualScheduleSessions,actualScheduleTotals,checkedOffSessions,moveCheckedOffTime,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
+import {actualScheduleSessions,actualScheduleTotals,checkedOffSessions,editCheckedOffTime,moveCheckedOffTime,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
 import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
@@ -46,6 +46,8 @@ import {cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask,taskCompletionDa
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
+import {installCheckedOffDrag} from './checked-off-drag.js';
+import {calendarFocusBudget} from './state.js';
 import {installCalendarResize} from './calendar-resize.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
 import {installBatchMove} from './calendar-batch.js';
@@ -1797,7 +1799,7 @@ function promptTaskBlockStart({taskId,blockId,occurrence},reviewed){
     `Next block · ${task.text}`,
     `Scheduled: ${shortScheduleDate(occurrence)} · ${calendarBlockTimeLabel({task,blockId,occurrence},slot)}`,
     timing.early?`Starts in ${blockLeadTime(+slot.start-now)}.`:'This block is now in progress.',
-    `Focus if started now: ${durationWords(timing.available)}${timing.split&&timing.available>50*60000?' in 50-minute focus phases with 10-minute breaks':''}.`
+`If started now: ${calendarBlockRhythm(timing.available)}.`
   ];
   if(task.waitingFor||waitingOn(task).length)return {text:[...lines,'This task is waiting on a prerequisite or follow-up.'].join('\n')};
   if(state.timer.id||state.timer.block||state.timer.sequence||state.timer.status!=='idle')return {text:[...lines,'Finish or reset the current timer before starting the block.'].join('\n')};
@@ -6191,12 +6193,17 @@ function saveCalendarBlockFocus(task,blockId,occurrence,taskDay,timing,now,hando
   const restoreHandoff=stageStoppingPoint(handoff);
   const skipped=record(state,'skipped',now);
   pauseBundleForTask(task.id);
-  startBlockFocus(state,task.id,timing.available,timing.split,now,occurrence,blockId||null,taskDay||occurrence);
+  startBlockFocus(state,task.id,timing.available,'ratio',now,occurrence,blockId||null,taskDay||occurrence);
   if(persist())return {skipped};
   Object.assign(state,{activeTask,activeTaskDay,activeBundle,timer});
   state.history.length=historyLength;
   restoreHandoff?.();
   return null;
+}
+
+function calendarBlockRhythm(available){
+  const focus=calendarFocusBudget(available),rest=available-focus;
+  return `${durationWords(focus)} focus${rest?` + ${durationWords(rest)} rest`:''}`;
 }
 
 function updateBlockPreview(now){
@@ -6224,7 +6231,7 @@ function updateBlockPreview(now){
   const waitingText=task?.waitingFor?`Waiting for ${task.waitingFor.subject}`:prerequisites.length?`Waiting on ${prerequisites.map(item=>item.text).join(', ')}`:'';
   if(waiting.textContent!==waitingText)waiting.textContent=waitingText;
   const message=!timing?'This booking is unavailable for focus.':!timing.available?'This booking ended. Use the full booked time to start a new session now.':
-    `${formatDuration(timing.available)} ${timing.early?'if you start now':'left in this block'}.${timing.split&&timing.available>50*60000?' The timer alternates up to 50 minutes of focus with 10 minutes of rest.':''}`;
+    `${calendarBlockRhythm(timing.available)} ${timing.early?'if you start now':'within the remaining block'}.`;
   const label=$('#block-focus-time');
   if(label.textContent!==message)label.textContent=message;
   const actual=$('#block-actual-focus');
@@ -7528,7 +7535,9 @@ function blockTimingComparison(task,block,occurrence,slot,records){
 function calendarTaskProgress(task,block,occurrence,now){
   const progress=calendarBlockProgress(task,block,occurrence,focusTotals(),now,earlyCalendarFinishes);
   const credit=calendarCheckoffTotals.get(calendarFocusKey(task.id,occurrence,block));
-  return progress.status==='done'&&!progress.focusMs&&credit?{...progress,focusMs:credit,checkedOff:true}:progress;
+  if(progress.status!=='done'||progress.focusMs||!credit)return progress;
+  const booked=calendarTaskBlock(task,block,occurrence)?.minutes*60000;
+  return {...progress,focusMs:credit,checkedOff:true,...(credit>booked?{overrunMs:credit-booked}:{})};
 }
 function progressForBlock(block,now=Date.now()){
   return calendarTaskProgress(block.task,block.blockId,block.occurrence,now);
@@ -7701,6 +7710,18 @@ installCalendarResize(calendarGrid,{canResize:()=>workspace==='calendar'&&schedu
   minuteAt:rawCalendarPointerMinute,previewExtra:timedCalendarRituals,notify:toast,save:(result,message)=>{
     if(commitCalendarCopies(result.changes))confirmChange(message,result.undo);
   }});
+installCheckedOffDrag(calendarGrid,{
+  enabled:()=>workspace==='calendar'&&scheduleLayer==='actual'&&!activePanel,
+  minuteAt:rawCalendarPointerMinute,
+  getSession:id=>checkedOffSessions(state.taskActivity).find(session=>session.id===id),
+  save(session,span,resized){
+    const previous=state.taskActivity;
+    const undo=editCheckedOffTime(state,session.completionId,session.segments[0],span);
+    if(!undo){toast('Choose a past time and keep the block within 25 hours.');return;}
+    if(!persist()){state.taskActivity=previous;toast('Could not save the actual time.');return;}
+    finishCheckedOffEdit(session,span,undo,resized?'Actual time resized.':'Actual time moved.');
+  }
+});
 function showBrushAction(stroke,redo,message){
   clearTimeout(undoTimeout);
   pendingUndo=null;
@@ -7998,16 +8019,20 @@ function saveCheckedOffMove(form){
   const undo=moveCheckedOffTime(state,session.completionId,expectedStart,start);
   if(!undo)return fail('Choose a different start or reopen this checkoff.');
   if(!persist()){state.taskActivity=previous;return fail('Could not save the actual time.');}
-  const resume=takeTodayBlockReturn(),date=new Date(start),day=dayKey(date);
-  const minute=date.getHours()*60+date.getMinutes();
+  const resume=takeTodayBlockReturn();
   closePanel(false);
+  finishCheckedOffEdit(session,{at:start,end},undo,'Actual time moved.');
+  resume?.();
+}
+function finishCheckedOffEdit(session,span,undo,message){
+  const date=new Date(span.at),day=dayKey(date);
+  const minute=date.getHours()*60+date.getMinutes();
   renderCalendar();
   scrollCalendarTo(date,Math.max(0,minute-30));
   const target=calendarGrid.querySelector(`[data-date="${day}"] [data-replay-session="${CSS.escape(session.id)}"]`);
   (target||calendarScroll).focus({preventScroll:true});
-  confirmChange('Actual time moved.',withUndoDetails(undo,[{title:session.taskTitle,
-    before:spanTime(session.segments[0]),after:spanTime({at:start,end})}]),`Moved actual time for ${session.taskTitle}`);
-  resume?.();
+  confirmChange(message,withUndoDetails(undo,[{title:session.taskTitle,
+    before:spanTime(session.segments[0]),after:spanTime(span)}]),`Updated actual time for ${session.taskTitle}`);
 }
 
 function focusReplayMarkup(){
@@ -8015,7 +8040,7 @@ function focusReplayMarkup(){
   if(!session)return header('CALENDAR','Session unavailable');
   if(session.checkedOff)return `${header('ACTUAL TIME',escape(session.taskTitle))}
     <p class="replay-summary"><strong>${durationWords(session.focusMs)} credited</strong><span>Checked off</span></p>
-    <p>${session.checkedOffMoved?'The full booked duration is credited at the actual time you chose.':session.checkedOffEarly?'Calendar credits the booked duration up to the time you checked this off.':'This is the scheduled time for the task you checked off.'}</p>
+    <p>${session.checkedOffMoved?'The credit reflects the actual time you entered.':session.checkedOffEarly?'Calendar credits the booked duration up to the time you checked this off.':'This is the scheduled time for the task you checked off.'}</p>
     ${checkedOffMoveMarkup(session)}`;
   const rest=session.mode==='break';
   const durationMs=rest?session.breakMs:session.focusMs;
@@ -8036,7 +8061,7 @@ function focusReplayMarkup(){
       `<div><h4>${escape(title||'Focus task')}</h4>${handoffDetails(handoff,true)}</div>`).join('')}</section>`:''}
     ${session.goal?`<p>Outcome · ${escape(session.goal)}</p>`:''}`;
 }
-function actualBlockMarkup(block){
+function actualBlockMarkup(block,columnDay){
   if(block.crochetSession){
     const {crochetSession:session,start,end,lane,lanes,elapsed}=block;
     const detail=`${replayClock(session.from)}–${replayClock(session.to)} · ${durationWords(elapsed)} crochet`;
@@ -8061,14 +8086,18 @@ function actualBlockMarkup(block){
   const {session,segment,start,end,lane,lanes}=block;
   const rest=session.mode==='break';
   const title=rest?'Break':spanTitle(segment);
+  const editable=session.checkedOff&&scheduleLayer==='actual';
+  const handles=editable?`${start===0&&dayKey(new Date(segment.at))!==columnDay?'':'<span data-checkoff-edge="start" aria-hidden="true"></span>'}
+    ${end===1440&&dayKey(new Date(segment.end-1))!==columnDay?'':'<span data-checkoff-edge="end" aria-hidden="true"></span>'}`:'';
   const note=session.checkedOff?'Checked off':session.previewCorrection?'Preview':segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
   const label=`${title}, ${replayClock(segment.at)} to ${replayClock(segment.end)}, ${note}`;
   return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"
     ${calendarOverlapAttributes(block.overlapGroup,title)}
     ${session.previewCorrection?'data-replay-preview':''}
+    ${editable?'data-checkoff-edit':''}
     data-replay-segment="${block.index}" data-replay-kind="${rest?'rest':'focus'}" data-replay-status="${note.toLowerCase()}"${timelineBlockAttributes(end-start,title,`${replayClock(segment.at)}–${replayClock(segment.end)} · ${note}`)} aria-haspopup="dialog" title="${escape(label)}" aria-label="${escape(label)}"
     style="--start:${start};--length:${end-start};--lane:${lane};--lanes:${lanes}"><strong>${escape(title)}</strong>
-    <span class="calendar-block-time">${timeLabel(start)} – ${timeLabel(end)} · ${note}</span></button>`;
+    <span class="calendar-block-time">${timeLabel(start)} – ${timeLabel(end)} · ${note}</span>${handles}</button>`;
 }
 function actualReplayKey(now){
   const t=state.timer;
@@ -8359,7 +8388,7 @@ function renderPlannerDays(now=new Date()){
       for(const [block,group] of groups)block.overlapGroup=group;
     }
     const blocks=plannedLayout.map(block=>calendarBlockMarkup(block,date,undefined,undefined,false,0,taskLinks,timingRecords)).join('')+
-      actualLayout.map(actualBlockMarkup).join('');
+      actualLayout.map(block=>actualBlockMarkup(block,key)).join('');
     const bufferedEvents=create?nearbyEvents.filter(event=>event.bufferBefore||event.bufferAfter):[];
     const bands=calendarBufferBands(bufferedEvents,date);
     const buffers=bands.map(({edge,start,end})=>

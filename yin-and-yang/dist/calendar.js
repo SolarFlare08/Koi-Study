@@ -1,4 +1,4 @@
-import {canExtendCalendarTimer,dayKey, normalizeSeriesSchedule, repeatSettings, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
+import {calendarFocusBudget,canExtendCalendarTimer,dayKey, normalizeSeriesSchedule, repeatSettings, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
 import {unavailableRanges} from './availability.js';
 import {replaySessions} from './focus-replay.js';
 
@@ -437,9 +437,8 @@ export function calendarBlockProgress(task,blockId,occurrence,totals,now=Date.no
     const finishedEarly=!overrunMs&&earlyFinishes?.get(key)<+scheduled.end;
     return {status:'done',...actual,...(finishedEarly?{finishedEarly}:{})};
   }
-  const {minutes}=scheduled;
-  const target=minutes<=60?minutes:Math.floor(minutes/60)*50+Math.min(50,minutes%60);
-  const status=focusMs>=target*60000?'focused':focusMs>0?'partial':scheduled.end<=now?'missed':'';
+  const target=calendarFocusBudget(scheduled.minutes*60000);
+  const status=focusMs>=target?'focused':focusMs>0?'partial':scheduled.end<=now?'missed':'';
   return {status,...actual};
 }
 
