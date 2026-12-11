@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.0.19',date:'2026-12-11',title:'Open timer display and full-time checkoffs',changes:[
+    'The wall clock and countdown sit directly on the Garden. The saved message appears briefly after reload. Save failures keep their warning and Retry.',
+    'Checking off a scheduled task credits the full booked block when it has started and has no recorded focus. Calendar labels this time Checked off and preserves recorded timer durations.'
+  ]},
   {version:'7.0.18',date:'2026-12-11',title:'Keep the Garden timer aligned on reload',changes:[
     'Garden restores the countdown before showing its controls. The wall clock, countdown and save status stay together, with the save status below the digits.',
     'The main timer has the Pause and Resume controls. The current task can wrap onto a second line.'

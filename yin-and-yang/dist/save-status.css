@@ -24,8 +24,11 @@
   border-radius: .45rem;
   padding: .4rem .55rem;
 }
-#timer-save-status { min-width: 0; max-width: 100%; }
-#timer-save-status:has(.save-status[hidden]) { display: none; }
+#timer-save-status { min-width: 0; max-width: 100%; min-height: 19px; }
+@media (prefers-reduced-motion: no-preference) {
+  #timer-save-status .save-status:not([data-tone="warning"]) { animation: timer-saved-fade 4s both; }
+  @keyframes timer-saved-fade { 0%, 82% { opacity: 1; } 100% { opacity: 0; } }
+}
 #timer-save-status .save-status {
   justify-content: center;
   margin: 0;

@@ -3,9 +3,9 @@ import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveni
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, taskCheckoffBooking, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
-import {actualScheduleSessions,actualScheduleTotals,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
+import {actualScheduleSessions,actualScheduleTotals,checkedOffSessions,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
 import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
@@ -118,13 +118,15 @@ const focusModeButton=$('#focus-mode');
 const timerButton=$('#toggle-timer');
 const timerSaveStatus=saveStatus($('#timer-save-status'));
 let savedTimer=JSON.stringify(state.timer);
+const reopenedTimer={id:state.timer.id,status:state.timer.status,noticeUntil:performance.now()+4000};
 function timerNeedsSave(){return JSON.stringify(state.timer)!==savedTimer;}
 function updateTimerSaveStatus(){
   const {status}=state.timer;
   if(timerNeedsSave()){
     timerSaveStatus.set('Timer changes could not be saved',{tone:'warning',retrySave:()=>{persist();updateTimerSaveStatus();}});
   }else{
-    timerSaveStatus.set(status==='paused'?'Timer paused · Saved':status==='running'||status==='overtime'?'Timer running · Saved for reopening':'');
+    const restored=reopenedTimer.id&&status!=='idle'&&state.timer.id===reopenedTimer.id&&status===reopenedTimer.status&&performance.now()<reopenedTimer.noticeUntil;
+    timerSaveStatus.set(restored?(status==='paused'?'Timer paused · Saved':'Timer running · Saved'):'');
   }
 }
 const currentTaskButton=$('#current-task');
@@ -1198,7 +1200,7 @@ function runTodayAction(action,fields,model,origin,restore){
 function openTodayRecordedBlock({recordKind,recordId},model){
   const item=model.strip.find(item=>item.kind===recordKind&&item.id===recordId);
   if(!item)return;
-  const attribute={Focus:'data-replay-session',Logged:'data-actual-activity',Attended:'data-event-attendance',Crochet:'data-crochet-session'}[recordKind];
+  const attribute={Focus:'data-replay-session','Checked off':'data-replay-session',Logged:'data-actual-activity',Attended:'data-event-attendance',Crochet:'data-crochet-session'}[recordKind];
   const moment=new Date(item.at);
   const minute=item.minute??moment.getHours()*60+moment.getMinutes();
   const findBlock=()=>calendarGrid.querySelector(`[data-date="${model.day}"] button[${attribute}="${CSS.escape(recordId)}"]`);
@@ -2969,7 +2971,7 @@ function answerFocusCompletion(done,button){
   const pending=pendingTaskCompletion(state);
   if(!pending)return;
   const {task,day}=pending,key=dayKey(day),history=state.history;
-  const undo=done?markTask(task,true,day,button):null;
+  const undo=done?markTask(task,true,day,button,false):null;
   state.history=history.map(session=>{
     if(session.completionDay!==key||focusCompletionTaskId(session)!==task.id)return session;
     const updated={...session};delete updated.completionDay;return updated;
@@ -6231,7 +6233,7 @@ function updateBlockPreview(now){
   const labelText=calendarProgressLabel(progress);
   const planned=calendarTaskBlock(task,block,occurrence)?.minutes;
   const actualText=[labelText,planned&&`${minutesLabel(planned)} planned`,
-    `${progress.focusMs?durationWords(progress.focusMs):'0 min'} recorded focus`].filter(Boolean).join(' · ');
+    `${progress.focusMs?durationWords(progress.focusMs):'0 min'} ${progress.checkedOff?'credited at checkoff':'recorded focus'}`].filter(Boolean).join(' · ');
   if(actual.textContent!==actualText)actual.textContent=actualText;
   const timingDetail=$('#calendar-timing-detail');
   const comparison=workspace==='calendar'&&scheduleLayer==='overlay'&&blockTimingComparison(task,block,occurrence,slot,overlayFocusRecords(now));
@@ -7489,7 +7491,7 @@ function renderAgenda(now=new Date()){
 }
 
 let calendarHistory,calendarHistoryLength=-1,calendarActivity,focusBookingTasks,calendarTotals=new Map(),earlyCalendarFinishes=new Map();
-let calendarTimingRecords=new Map(),overlayTimingCache=null;
+let calendarTimingRecords=new Map(),calendarCheckoffTotals=new Map(),overlayTimingCache=null;
 function focusTotals(){
   if(calendarHistory!==state.history||calendarHistoryLength!==state.history.length||calendarActivity!==state.taskActivity||focusBookingTasks!==state.tasks){
     calendarHistory=state.history;
@@ -7498,6 +7500,9 @@ function focusTotals(){
     focusBookingTasks=state.tasks;
     calendarTimingRecords=calendarFocusRecords(calendarHistory,focusBookingTasks);
     calendarTotals=new Map([...calendarTimingRecords].map(([key,record])=>[key,record.focusMs]));
+    calendarCheckoffTotals=new Map(checkedOffSessions(calendarActivity).map(session=>[
+      calendarFocusKey(session.taskId,session.calendarBlock.occurrence,session.calendarBlock.blockId),session.focusMs
+    ]));
     earlyCalendarFinishes=calendarEarlyFinishes(calendarHistory,calendarActivity);
   }
   return calendarTotals;
@@ -7521,7 +7526,9 @@ function blockTimingComparison(task,block,occurrence,slot,records){
   return calendarTimingComparison(slot,record,slot&&!openFocusBlock({task,occurrence,taskDay:slot.taskDay}));
 }
 function calendarTaskProgress(task,block,occurrence,now){
-  return calendarBlockProgress(task,block,occurrence,focusTotals(),now,earlyCalendarFinishes);
+  const progress=calendarBlockProgress(task,block,occurrence,focusTotals(),now,earlyCalendarFinishes);
+  const credit=calendarCheckoffTotals.get(calendarFocusKey(task.id,occurrence,block));
+  return progress.status==='done'&&!progress.focusMs&&credit?{...progress,focusMs:credit,checkedOff:true}:progress;
 }
 function progressForBlock(block,now=Date.now()){
   return calendarTaskProgress(block.task,block.blockId,block.occurrence,now);
@@ -7546,7 +7553,7 @@ function syncCalendarProgress(now){
     button.toggleAttribute('data-focus-overrun',Boolean(overrunMs));
     const label=button.querySelector('.calendar-block-state');
     if(label&&label.textContent!==labelText){label.hidden=!labelText;label.textContent=labelText;}
-    const focusText=button.hasAttribute('data-focus-span')&&focusMs?`${durationWords(focusMs)} focus`:'';
+    const focusText=button.hasAttribute('data-focus-span')&&focusMs?`${durationWords(focusMs)} ${progress.checkedOff?'credited at checkoff':'focus'}`:'';
     const accessible=[button.dataset.blockLabel,labelText,focusText,button.dataset.blockTiming].filter(Boolean).join(', ');
     if(button.getAttribute('aria-label')!==accessible)button.setAttribute('aria-label',accessible);
     if(button.dataset.blockHover){
@@ -7642,7 +7649,7 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const overlap=timeline&&block.overlapping?', overlaps another block':'';
   const progress=task?progressForBlock(block):null;
   const progressLabel=progress?calendarProgressLabel(progress):'';
-  const focusText=progress?.focusMs?`${durationWords(progress.focusMs)} focus`:'';
+  const focusText=progress?.focusMs?`${durationWords(progress.focusMs)} ${progress.checkedOff?'credited at checkoff':'focus'}`:'';
   const links=taskLinks?.get(task?.id);
   const comparison=task&&timingRecords&&blockTimingComparison(task,blockId,occurrence,slot,timingRecords);
   const deltas=comparison?[comparison.start,comparison.end].filter(Boolean):[];
@@ -7736,7 +7743,7 @@ function currentCalendarMinute(){
 function calendarStartMinute(date,visibleDays){
   const tasks=planner.calendarTasks();
   const layer=workspace==='calendar'?scheduleLayer:'planned';
-  const sessions=layer!=='planned'?actualScheduleSessions(state.history,state.timer,Date.now()):null;
+  const sessions=layer!=='planned'?actualScheduleSessions(state.history,state.timer,Date.now(),state.taskActivity):null;
   let minute=sessions?Infinity:8*60;
   const events=shownCalendarEvents();
   for(let offset=0;offset<visibleDays;offset++){
@@ -7820,7 +7827,7 @@ function renderDailyRituals(date,kinds,showDetails=true){
 const replayLabels={start:'Started',pause:'Paused',park:'Parked for another course',resume:'Resumed',switch:'Switched to',pair:'Added second task',unpair:'Removed second task','pair-finish':'Continued solo',overtime:'Overtime began',finish:'Timer finished',early:'Finished early',skip:'Skipped'};
 const replayClock=at=>new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
 let focusCorrectionPreview=null;
-const selectedFocusRecording=()=>actualScheduleSessions(state.history,state.timer,Date.now()).find(item=>item.id===lastAnchor?.dataset.replaySession);
+const selectedFocusRecording=()=>actualScheduleSessions(state.history,state.timer,Date.now(),state.taskActivity).find(item=>item.id===lastAnchor?.dataset.replaySession);
 const spanTitle=span=>[span.title||'Unassigned focus',span.pairedTask?.title].filter(Boolean).join(' + ');
 const replayDateTime=at=>`${shortScheduleDate(dayKey(new Date(at)))} · ${replayClock(at)}`;
 const spanTime=({at,end})=>`${replayDateTime(at)}–${dayKey(new Date(at))===dayKey(new Date(end))?replayClock(end):replayDateTime(end)}`;
@@ -7953,6 +7960,9 @@ function applyFocusCorrectionForm(form,submitter){
 function focusReplayMarkup(){
   const session=selectedFocusRecording();
   if(!session)return header('CALENDAR','Session unavailable');
+  if(session.checkedOff)return `${header('ACTUAL TIME',escape(session.taskTitle))}
+    <p class="replay-summary"><strong>${durationWords(session.focusMs)} credited</strong><span>Checked off</span></p>
+    <p>This is the scheduled time for the task you checked off.</p>`;
   const rest=session.mode==='break';
   const durationMs=rest?session.breakMs:session.focusMs;
   const activity=rest?'rest':'focus';
@@ -7997,7 +8007,7 @@ function actualBlockMarkup(block){
   const {session,segment,start,end,lane,lanes}=block;
   const rest=session.mode==='break';
   const title=rest?'Break':spanTitle(segment);
-  const note=session.previewCorrection?'Preview':segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
+  const note=session.checkedOff?'Checked off':session.previewCorrection?'Preview':segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
   const label=`${title}, ${replayClock(segment.at)} to ${replayClock(segment.end)}, ${note}`;
   return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"
     ${calendarOverlapAttributes(block.overlapGroup,title)}
@@ -8009,6 +8019,7 @@ function actualBlockMarkup(block){
 function actualReplayKey(now){
   const t=state.timer;
   return JSON.stringify([state.history.length,state.history.at(-1)?.id,t.id,t.status,t.replay?.length,t.replay?.at(-1)?.at,
+    state.taskActivity.length,state.taskActivity.at(-1)?.id,state.taskActivity.at(-1)?.at,
     crochet.sessionRevision(),['running','overtime'].includes(t.status)?Math.floor(+now/60000):null]);
 }
 function selectedCrochetSession(){
@@ -8108,7 +8119,7 @@ function clearEventAttendance(){
 let actualActivityDraft=null;
 function occupiedActualTime(day,except,now){
   const date=new Date(day+'T12:00:00');
-  const sessions=actualScheduleSessions(state.history,state.timer,now);
+  const sessions=actualScheduleSessions(state.history,state.timer,now,state.taskActivity);
   return [...replayBlocks(sessions,date).filter(block=>block.segment.end>block.segment.at),
     ...attendanceBlocks(state.eventAttendance,date),
     ...crochet.sessionBlocks(date),
@@ -8241,7 +8252,7 @@ function renderPlannerDays(now=new Date()){
   const preview=actual&&activePanel==='focus-replay'?focusCorrectionPreview:null;
   const history=preview?state.history.map(item=>item.id===preview.session.id&&recordingFingerprint(item)===preview.baseline?
     {...preview.session,previewCorrection:true}:item):state.history;
-  const sessions=actual||overlay?actualScheduleSessions(history,state.timer,+now):null;
+  const sessions=actual||overlay?actualScheduleSessions(history,state.timer,+now,state.taskActivity):null;
   const attendance=sessions&&$('#calendar-project').value==='all'?visibleAttendance():[];
   const timingRecords=overlay?overlayFocusRecords(+now,sessions):null;
   replayRenderKey=sessions?actualReplayKey(now):'';
@@ -9348,9 +9359,18 @@ function animateTaskCompletion(anchor){
   effect.addEventListener('animationend',()=>effect.remove(),{once:true});
   setTimeout(()=>effect.remove(),760);
 }
-function markTask(task,done,day=new Date(),anchor){
-  const before=state.activeTask;
-  const undo=recordTaskCompletion(state,task,done,day);
+function markTask(task,done,day=new Date(),anchor,creditTime=true){
+  const before=state.activeTask,now=Date.now();
+  let bookedTime;
+  if(done&&creditTime&&!focusTimerUsesTask(task.id)&&
+      !state.courseSessions.some(item=>focusTimerUsesTask(task.id,item.timer))){
+    const source=anchor?.closest('.calendar-block,[data-open-time]')||
+      (activePanel==='calendar-block'&&lastAnchor?.dataset.task===task.id?lastAnchor:null);
+    const selected=source&&{occurrence:source.dataset.occurrence,blockId:source.dataset.block};
+    const booking=taskCheckoffBooking(task,dayKey(day),now,selected);
+    if(booking&&!focusTotals().get(calendarFocusKey(task.id,booking.occurrence,booking.blockId)))bookedTime=booking;
+  }
+  const undo=recordTaskCompletion(state,task,done,day,now,bookedTime);
   withUndoDetails(undo,[{title:`${task.text} · ${undoDate(dayKey(day))}`,before:done?'Incomplete':'Complete',after:done?'Complete':'Incomplete'}]);
   if(done&&undo)animateTaskCompletion(anchor);
   if(done&&state.activeTask===task.id&&taskStatus(task)==='done')state.activeTask=null;

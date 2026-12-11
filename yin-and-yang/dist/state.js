@@ -111,14 +111,14 @@ export function taskCompletionId(task, occurrence) {
   return `${task.id}:${task.repeat && task.repeat !== 'none' ? dayKey(occurrence) : 'once'}`;
 }
 
-export function recordTaskCompletion(state, task, checked, occurrence = new Date(), now = Date.now()) {
+export function recordTaskCompletion(state, task, checked, occurrence = new Date(), now = Date.now(), bookedTime) {
   const recurring = task.repeat && task.repeat !== 'none';
   const id = taskCompletionId(task,occurrence);
   const finishUndo=captureTaskChange(task,['done','completedOn','completions']);
   const prior=state.taskActivity.find(event=>event.id===id);
   completeTask(task, checked, recurring ? occurrence : new Date(now));
   state.taskActivity = state.taskActivity.filter(event => event.id !== id);
-  if (checked) state.taskActivity.push({id, taskId:task.id, text:task.text, projectId:task.projectId||'', labels:[...(task.labels||[])], estimate:task.estimate||null, at:now});
+  if (checked) state.taskActivity.push({id, taskId:task.id, text:task.text, projectId:task.projectId||'', labels:[...(task.labels||[])], estimate:task.estimate||null, at:now, ...(bookedTime?{bookedTime}:{})});
   const taskUndo=finishUndo(),recorded=state.taskActivity.find(event=>event.id===id);
   const apply=(latest,from,to,change)=>{
     if ((latest.taskActivity.find(event=>event.id===id)?.at??null)!==(from?.at??null)) return false;

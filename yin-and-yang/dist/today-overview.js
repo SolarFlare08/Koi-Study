@@ -28,12 +28,15 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[],includePla
     }))
   ];
   const finished=state.taskActivity.filter(item=>item.at>=start&&item.at<end).sort((a,b)=>b.at-a.at);
-  const sessions=actualScheduleSessions(state.history,state.timer,+now);
+  const sessions=actualScheduleSessions(state.history,state.timer,+now,state.taskActivity);
   const totals=actualScheduleTotals(replayBlocks(sessions,date),date);
   const strip=[
     ...journalWorkSessions(state.history,day).map(item=>({
       id:item.id,title:item.title,at:item.startedAt,elapsed:item.duration,kind:'Focus',
       handoffs:item.handoffs.map(({title,handoff})=>({title,text:[handoff.resumeLocation,handoff.resumeNote].filter(Boolean).join(' · ')||handoff.resumeResource}))
+    })),
+    ...replayBlocks(sessions.filter(session=>session.checkedOff),date).map(({session,segment})=>({
+      id:session.id,title:session.taskTitle,at:Math.max(start,segment.at),elapsed:Math.min(end,segment.end)-Math.max(start,segment.at),kind:'Checked off'
     })),
     ...actualActivityBlocks(state.actualActivities,day).map(({activity,start,end})=>({
       id:activity.id,title:activity.title,minute:start,elapsed:(end-start)*60000,kind:'Logged'

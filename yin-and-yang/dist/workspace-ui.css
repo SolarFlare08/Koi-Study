@@ -489,20 +489,21 @@
 #app[data-workspace="focus"] :is(.sky,#task-sidebar,#penguin) {
   --scene-line: color-mix(in srgb,var(--scene-ink) 55%,var(--scene-paper));
 }
-#app .sky :is(.timer-readout,.mode-tabs,.focus-compass,.daily-focus-goal,
+#app .sky :is(.mode-tabs,.focus-compass,.daily-focus-goal,
   #focus-wrap-preview,.routine-phase-caption,.timer-actions > .icon-button) {
   color: var(--scene-ink);
   background: var(--scene-paper);
 }
 #app .sky .timer-readout {
-  padding: 8px 13px 6px;
-  border: 1px solid color-mix(in srgb,var(--scene-ink) 37%,var(--scene-paper));
-  border-radius: 18px;
+  color: var(--scene-ink);
+  text-shadow: 0 1px 8px var(--scene-paper), 0 0 16px var(--scene-paper);
 }
-#app .sky .timer-readout .local-clock { color: var(--scene-muted); }
+#app .sky .timer-readout .local-clock { color: var(--scene-ink); }
 #app .sky #edit-duration { border-radius: 10px; padding-inline: 9px; }
 #app .sky #edit-duration:hover { background: color-mix(in srgb,var(--scene-ink) 8%,transparent); }
-#app .sky #duration-form { padding: 5px 6px; max-width: 100%; }
+#app .sky #duration-form {
+  padding: 5px 6px; max-width: 100%; background: var(--scene-paper); border-radius: 10px;
+}
 #app .sky #typed-duration { max-width: 100%; }
 #app .sky :is(#countdown,#typed-duration) { font-weight: 400; }
 #app .sky #countdown > span { opacity: 1; }

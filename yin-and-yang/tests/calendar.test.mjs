@@ -7,9 +7,33 @@ import {ritualComplete} from '../dist/daily-rituals.js';
 import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
+import {checkedOffSessions} from '../dist/focus-replay.js';
+import {taskCheckoffBooking} from '../dist/calendar.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('manual checkoff credits the selected started booking and undo removes its recorded time',()=>{
+  const first='2026-12-10',second='2026-12-11',now=+new Date(first+'T23:45');
+  const task={id:'overnight',text:'Overnight task',repeat:'none',done:false,date:first,time:'23:30',estimate:45,
+    blocks:[{id:'next',date:second,time:'09:00',minutes:25}]};
+  const state=freshState();
+  state.tasks=[task];
+  const booking=taskCheckoffBooking(task,first,now);
+  assert.equal(booking.occurrence,first);
+  assert.equal(taskCheckoffBooking(task,second,now,{occurrence:second,blockId:'next'}),undefined);
+  const undo=recordTaskCompletion(state,task,true,workDate(first),now,booking);
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  const [session]=checkedOffSessions(restored.taskActivity);
+  assert.equal(session.focusMs,45*60000);
+  assert.equal(dayKey(new Date(session.finishedAt)),second);
+  assert.equal(undo(state),true);
+  assert.deepEqual(checkedOffSessions(state.taskActivity),[]);
+  assert.equal(undo.redo(state),true);
+  assert.equal(checkedOffSessions(state.taskActivity)[0].focusMs,45*60000);
+  recordTaskCompletion(state,task,false,workDate(first),now+1);
+  assert.deepEqual(checkedOffSessions(state.taskActivity),[]);
+});
 
 test('Garden agenda merges overnight cards by booking identity and lays out overlaps across dates',()=>{
   const first='2026-12-10',second='2026-12-11';

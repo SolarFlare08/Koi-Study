@@ -182,8 +182,19 @@ export function replaySessions(history,timer,now,mode='focus'){
   });
 }
 
-export function actualScheduleSessions(history,timer,now){
-  return [...replaySessions(history,timer,now),...replaySessions(history,timer,now,'break')];
+export function checkedOffSessions(completions){
+  return completions.flatMap(({id,taskId,text,projectId,bookedTime})=>{
+    const {from,to,occurrence,blockId}=bookedTime||{};
+    if(!isDay(occurrence)||!Number.isFinite(from)||!Number.isFinite(to)||to<=from||
+        Math.abs(from)>8.64e15||Math.abs(to)>8.64e15||to-from>25*3600000)return [];
+    return [{id:`checked-off:${id}`,taskId,taskTitle:text,projectId,mode:'focus',outcome:'completed',checkedOff:true,
+      focusMs:to-from,finishedAt:to,calendarBlock:{occurrence,blockId},
+      events:[],segments:[{at:from,end:to,taskId,title:text,projectId}]}];
+  });
+}
+
+export function actualScheduleSessions(history,timer,now,completions=[]){
+  return [...replaySessions(history,timer,now),...replaySessions(history,timer,now,'break'),...checkedOffSessions(completions)];
 }
 
 export function actualScheduleTotals(blocks,date){
