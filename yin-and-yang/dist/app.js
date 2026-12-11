@@ -2853,7 +2853,8 @@ function render(){
     if(activePanel==='focus-task')refreshPanel();
     if(inSchedule()){
       renderCalendar();
-      if(wasShowingToday)scrollCalendarTo(clock);
+      if(wasShowingToday&&workspace==='calendar')goToCalendarToday();
+      else if(wasShowingToday)scrollCalendarTo(clock);
     }
   }
   if(agendaMinute!==Math.floor(clock.getTime()/60000)){
@@ -8477,11 +8478,20 @@ function plannerDayWidth(){
   return calendarGrid.querySelector('.calendar-date')?.getBoundingClientRect().width||0;
 }
 
+function setPlannerDates(date,anchorIndex){
+  plannerDays=Array.from({length:plannerDateCount},(_,index)=>shiftDay(date,index-anchorIndex));
+}
 function centerPlannerDates(date){
   const middle=Math.floor(plannerDateCount/2);
-  plannerDays=Array.from({length:plannerDateCount},(_,index)=>shiftDay(date,index-middle));
+  setPlannerDates(date,middle);
   renderPlannerDays();
   return middle;
+}
+function anchorPlannerToday(date){
+  clearTimeout(plannerScrollEnd);
+  setPlannerDates(date,0);
+  plannerOffset=0;
+  calendarScroll.scrollLeft=0;
 }
 
 function positionPlanner(index){
@@ -8532,7 +8542,7 @@ function extendPlannerDates(){
 function scrollCalendarTo(date=new Date(),minute){
   const target=dayKey(date);
   let index=plannerDays.findIndex(day=>dayKey(day)===target);
-  if(index<3||index>=plannerDays.length-9)index=centerPlannerDates(date);
+  if(index<0||index>=plannerDays.length-9)index=centerPlannerDates(date);
   positionPlanner(index);
   if(minute!==undefined)calendarScroll.scrollTop=calendarScrollOffset(minute);
 }
@@ -8544,8 +8554,11 @@ function calendarScrollOffset(minute){
 function goToCalendarToday(){
   cancelAnimationFrame(calendarOpenFrame);
   const today=new Date();
-  if(planner.calendarVisible())scrollCalendarTo(today,currentCalendarMinute());
-  else{
+  if(planner.calendarVisible()){
+    anchorPlannerToday(today);
+    renderPlannerDays();
+    scrollCalendarTo(today,currentCalendarMinute());
+  }else{
     planner.jumpMonth(today);
     calendarPanel.querySelector('.calendar-month-selected')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
@@ -8847,8 +8860,30 @@ calendarScroll.addEventListener('scroll',()=>{
   calendarSlotPreview.remove();
   if(calendarCreateDrag?.range)drawCalendarCreateDrag();
   if(!plannerScrollFrame)plannerScrollFrame=requestAnimationFrame(()=>{plannerScrollFrame=0;updatePlannerViewport();});
-  clearTimeout(plannerScrollEnd);
-  plannerScrollEnd=setTimeout(extendPlannerDates,160);
+  if(Math.abs(calendarScroll.scrollLeft-plannerOffset*plannerColumnWidth)>1){
+    clearTimeout(plannerScrollEnd);
+    plannerScrollEnd=setTimeout(extendPlannerDates,160);
+  }
+},{passive:true});
+function expandEarlierCalendarDates(){
+  if(workspace!=='calendar'||!planner.calendarVisible()||calendarScroll.scrollLeft>1||activePanel)return;
+  const first=plannerDays[0];
+  if(first)positionPlanner(centerPlannerDates(first));
+}
+calendarScroll.addEventListener('wheel',event=>{
+  if(event.deltaX<0||(event.shiftKey&&event.deltaY<0))expandEarlierCalendarDates();
+},{passive:true});
+let calendarTouchOrigin;
+calendarScroll.addEventListener('touchstart',event=>{
+  const touch=event.touches.length===1&&event.touches[0];
+  calendarTouchOrigin=touch&&{x:touch.clientX,y:touch.clientY};
+},{passive:true});
+calendarScroll.addEventListener('touchmove',event=>{
+  if(!calendarTouchOrigin||event.touches.length!==1)return;
+  const touch=event.touches[0],x=touch.clientX-calendarTouchOrigin.x,y=touch.clientY-calendarTouchOrigin.y;
+  if(Math.max(Math.abs(x),Math.abs(y))<8)return;
+  calendarTouchOrigin=null;
+  if(x>Math.abs(y))expandEarlierCalendarDates();
 },{passive:true});
 calendarScroll.addEventListener('keydown',event=>{
   if(event.defaultPrevented||event.ctrlKey||event.altKey||event.metaKey)return;
@@ -8889,7 +8924,9 @@ calendarOverlapInspector.addEventListener('keydown',event=>{
 });
 new ResizeObserver(updatePlannerViewport).observe(calendarScroll);
 
-function openSchedule(destination,anchor,date=new Date(),minute){
+function openSchedule(destination,anchor,date,minute){
+  const startOnToday=destination==='calendar'&&!date;
+  date??=new Date();
   if(closePanel(false)===false)return false;
   todayCalendarReturn=null;
   closeTaskMenu(false);
@@ -8911,6 +8948,7 @@ function openSchedule(destination,anchor,date=new Date(),minute){
   calendarPanel.classList.remove('calendar-rail-open');syncCalendarRail();
   calendarOpenMinute=minute??(destination==='calendar'&&dayKey(date)===dayKey()?currentCalendarMinute():undefined);
   const requestedMinute=calendarOpenMinute;
+  if(startOnToday)anchorPlannerToday(date);
   planner.open(destination,date,minute!==undefined);
   cancelAnimationFrame(calendarOpenFrame);
   if(destination==='calendar'){

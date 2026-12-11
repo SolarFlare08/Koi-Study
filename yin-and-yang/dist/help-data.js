@@ -751,7 +751,7 @@ export const helpTopics = [
   },
   {
     id:'calendar', group:'Calendar & planning', title:'Schedule tasks and navigate dates',
-    summary:'Open on today, then use the full calendar, task shelf, or Garden’s 5-hour view. Select Calendar again to return to today.',
+    summary:'Open on today, then use the full calendar, task shelf, or Garden’s 5-hour view. Select Calendar again or choose Today to reset to the current date. Use the date arrows or scroll sideways to browse other dates.',
     steps:['Open the Calendar tab. Use Day, 3 days, Week, or Month to choose the view.',
       'Use the date picker, Today, and previous/next controls to move through dates. Timed views open near the current time. Switching between Day, 3 days, and Week keeps the same time in view. Week views also scroll horizontally.',
       'Hover over an open time slot to see its dashed preview, including after you save a task. Use the arrow keys while the grid has focus to switch to the keyboard cursor.',

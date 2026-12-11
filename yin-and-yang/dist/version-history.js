@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.0.16',date:'2026-12-11',title:'Keep Calendar on today when it opens',changes:[
+    'Today is now the first date in a fresh Calendar view, so a scrollbar reset cannot jump back several weeks. Previous dates are still available with the arrow, date picker, or sideways scrolling.'
+  ]},
   {version:'7.0.15',date:'2026-12-11',title:'One overnight card across Calendar dates',changes:[
     'Week and 3 days connect overnight task bookings in a single card across the date headings. Timed marks still show where the booking falls, and separately scheduled linked tasks keep their own cards.',
     'Open Calendar, or select the active Calendar tab again, to go to today. Direct links and resumed edits keep their target date.'
