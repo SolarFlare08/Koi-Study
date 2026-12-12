@@ -667,13 +667,15 @@ export function focusTaskHolds(task,day,tasksById,now=Date.now()){
   return holds;
 }
 
+const optionalOrder=(a,b)=>Number(a.optional===true)-Number(b.optional===true);
+
 export function focusTaskQueue(tasks,date=new Date(),pinnedIds=[],tasksById=new Map(tasks.map(task=>[task.id,task]))){
   const day=dayKey(date);
   const ready=tasks.filter(task=>!focusTaskHolds(task,day,tasksById,+date).length);
   const scheduled=[...new Set(calendarBlocks(ready,date).filter(openFocusBlock).map(block=>block.task))];
   const queued=new Set(scheduled);
   const unscheduled=ready.filter(task=>!queued.has(task)&&taskStatus(task,date)==='todo');
-  const automatic=[...scheduled,...unscheduled.sort((a,b)=>taskPriority(a)-taskPriority(b))];
+  const automatic=[...scheduled,...unscheduled.sort((a,b)=>optionalOrder(a,b)||taskPriority(a)-taskPriority(b))];
   const rank=new Map(pinnedIds.map((id,index)=>[id,index]));
   return pinnedIds.length?automatic.sort((a,b)=>(rank.get(a.id)??pinnedIds.length)-(rank.get(b.id)??pinnedIds.length)):automatic;
 }
@@ -693,7 +695,7 @@ export function taskTimeFit(task,available,includeRest=false){
 }
 export function tasksWithinTime(queue,minutes,energy='',includeRest=false){
   return queue.filter(task=>!energy||task.energy===energy).map(task=>({task,fit:taskTimeFit(task,minutes,includeRest)}))
-    .filter(({fit})=>fit).sort((a,b)=>taskPriority(a.task)-taskPriority(b.task)||Number(a.fit.partial)-Number(b.fit.partial)||b.fit.minutes-a.fit.minutes)
+    .filter(({fit})=>fit).sort((a,b)=>optionalOrder(a.task,b.task)||taskPriority(a.task)-taskPriority(b.task)||Number(a.fit.partial)-Number(b.fit.partial)||b.fit.minutes-a.fit.minutes)
     .slice(0,5).map(({task})=>task);
 }
 

@@ -220,6 +220,7 @@ function loadTask(task) {
     energy:Object.hasOwn(taskEnergyLevels,task.energy)?task.energy:'',
     repeat,
     priority:task.priority === true,
+    optional:task.optional === true,
     calendarColor:taskCalendarColor(task.calendarColor),
     type:taskType(task.type),
     priorityLevel:[1,2,3,4].includes(task.priorityLevel)?task.priorityLevel:undefined,

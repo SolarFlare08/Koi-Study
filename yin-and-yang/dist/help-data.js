@@ -533,6 +533,7 @@ export const helpTopics = [
     summary:'Add descriptions, subtasks, comments, estimates, dates, and reminders.',
     steps:['Choose `Add task` in Garden or Planner. You can also use the `Add task` action in `Ctrl+K`.',
       'Enter the name. Add a description, next step, subtasks (one per line), and a comment if useful.',
+      'Check Optional beside Important for a task you only want to do if there’s time. Planner and Garden show an Optional badge, and Calendar marks it with a hollow diamond. Garden puts unscheduled optional tasks after regular work unless you pin them. Booked tasks stay in calendar order, and you can still complete or skip optional tasks.',
       'The full task editor uses the same layout in Garden, Planner, and Calendar. Set project, schedule, estimate, deadline, labels, and other properties on the right. On a narrow screen, choose `Jump to schedule` to reach the date field.',
       'Choose a Task type in the editor, such as Assignment, Exam prep, or Reading. The type gives the task a badge and a default Calendar color. Choose a different Task color to override it. In Planner, select Sort by → Task type to group the list.',
       'Open Task types in Planner to add a type, rename it, or pick its color. Use the up and down buttons to set the group order, then choose Save task types.',

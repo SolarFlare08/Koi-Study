@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.0',date:'2026-12-12',title:'Optional tasks',changes:[
+    'Mark tasks Optional from the task editor or Calendar. They stay visible on your schedule, and Garden puts unscheduled optional work after regular tasks unless pinned.'
+  ]},
   {version:'7.0.23',date:'2026-12-11',title:'See breaks inside Calendar bookings',changes:[
     'Planned task blocks shade the rest periods inside the same booking. Hover or focus a block for the planned focus and rest totals.'
   ]},

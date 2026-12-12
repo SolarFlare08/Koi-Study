@@ -8,7 +8,7 @@ import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendar
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
 import {checkedOffSessions,editCheckedOffTime,moveCheckedOffTime} from '../dist/focus-replay.js';
-import {calendarRestBands,taskCheckoffBooking} from '../dist/calendar.js';
+import {calendarRestBands,taskCheckoffBooking,tasksWithinTime} from '../dist/calendar.js';
 import {checkedOffPlacement} from '../dist/checked-off-drag.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
@@ -520,6 +520,21 @@ test('the focus queue follows calendar blocks before unscheduled priority',()=>{
   assert.deepEqual(focusTaskQueue(tasks,date,['later','done','unscheduled']).map(task=>task.id),['later','unscheduled','earlier']);
   custom.done=true;
   assert.deepEqual(focusTaskQueue(tasks,date).map(task=>task.id),['later','unscheduled']);
+});
+
+test('optional tasks survive reload and yield to regular work unless booked or pinned',()=>{
+  const date=new Date(2026,10,10),day=dayKey(date);
+  const state=freshState();
+  state.tasks=[
+    {id:'extra',text:'Extra reading',optional:true,priorityLevel:1,estimate:20,done:false,repeat:'none'},
+    {id:'work',text:'Required reading',estimate:20,done:false,repeat:'none'},
+    {id:'appointment',text:'Optional study group',optional:true,date:day,time:'09:00',estimate:30,done:false,repeat:'none'}
+  ];
+  const {tasks}=loadState({getItem:()=>JSON.stringify(state)});
+  assert.deepEqual(tasks.map(task=>task.optional),[true,false,true]);
+  assert.deepEqual(focusTaskQueue(tasks,date).map(task=>task.id),['appointment','work','extra']);
+  assert.deepEqual(focusTaskQueue(tasks,date,['extra']).map(task=>task.id),['extra','appointment','work']);
+  assert.deepEqual(tasksWithinTime(tasks,20).map(task=>task.id),['work','extra']);
 });
 
 test('replan fits unfinished past blocks around timed commitments and reports those with no room',()=>{

@@ -87,7 +87,7 @@ export function cleanTaskCopy(task,{title,subtasks,labels,references},newId=()=>
   return {
     id,text:title.trim(),description:task.description||'',projectId:task.projectId||'',sectionId:task.sectionId||'',
     estimate:task.estimate??null,cautiousEstimate:task.cautiousEstimate??null,minimumUsefulMinutes:task.minimumUsefulMinutes??null,
-    energy:task.energy||'',priority:priorityLevel!==4,priorityLevel,calendarColor:task.calendarColor||'',type:taskType(task.type),
+    energy:task.energy||'',priority:priorityLevel!==4,priorityLevel,optional:task.optional===true,calendarColor:task.calendarColor||'',type:taskType(task.type),
     labels:labels?[...(task.labels||[])]:[],subtasks:checklist,
     ...(reference?{reference}:{}),
     ...(references&&task.journalEntryIds?.length?{journalEntryIds:[...task.journalEntryIds]}:{}),
