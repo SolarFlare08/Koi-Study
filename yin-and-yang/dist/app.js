@@ -33,6 +33,7 @@ import {installJournal,loadJournal} from './journal.js';
 import {journalWorkSessions} from './journal-work.js';
 import {installTodayDashboard} from './today-dashboard.js';
 import {todayOverview,todayReflection} from './today-overview.js';
+import {changeTodayPriorities} from './today-priorities.js';
 import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId,stickyPinIds} from './sticky-notes.js';
 import {loadNoteAreas} from './notes-board.js';
 import {currentPageBookmark,ratingTier,radiantRatingLabels} from './reading-progress.js';
@@ -708,7 +709,7 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
   getPassageTargets:journalPassageTargets,savePassageAction:saveJournalPassageAction,
   onChange:()=>{if(inSchedule())renderCalendar();}
 });
-const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan:todayPlan,runAction:runTodayAction,openQuickAdd:openCompactQuickAdd,
+const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan:todayPlan,runAction:runTodayAction,openQuickAdd:openCompactQuickAdd,savePriority:saveTodayPriority,
   getOverview:(date,view)=>todayOverview(state,{date,now:new Date(),tasks:gardenTasks(),includePlanChanges:view==='review',
     events:visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),crochet:crochet.sessionBlocks(date)})});
 const stickyBoard=installStickyNotes({root:$('#notes-workspace'),getNotes:()=>state.stickyNotes,getTasks:gardenTasks,getRelated:relatedNoteTargets,saveNotes:saveStickyNotes,
@@ -1113,12 +1114,42 @@ function visitWorkspace(name){
 function todayPlan(){
   const now=new Date(),timer=state.timer;
   const tasks=gardenTasks(),current=focusedTask(now),next=nextGardenCommitment(now,tasks);
+  const ready=gardenFocusQueue(now,tasks);
   return {current,timerTitle:timer.mode==='break'?'Rest timer':'',...todayTimerStatus(),
     next:next?`${next.title} · ${commitmentTime(new Date(next.start),now)}`:'',
     tomorrow:todayTomorrow(now,tasks),
-    queue:gardenFocusQueue(now,tasks).filter(task=>task.id!==current?.id).slice(0,4).map(task=>({task,minutes:task.estimate})),
+    queue:ready.filter(task=>task.id!==current?.id).slice(0,4).map(task=>({task,minutes:task.estimate})),
+    priorityChoices:todayPriorityChoices(now,tasks,ready),
     attention:dueReminders(tasks,state.subscriptions,now).map(reminder=>({...reminder,detail:reminderDetail(reminder)})),
     inboxCount:availableCaptures().length};
+}
+function todayPriorityChoices(now,tasks=gardenTasks(),ready=gardenFocusQueue(now,tasks)){
+  const day=dayKey(now),booked=new Map();
+  for(const block of calendarBlocks(tasks,now)){
+    if(openFocusBlock(block)&&!booked.has(block.task.id))booked.set(block.task.id,block.taskDay||block.occurrence);
+  }
+  const projects=new Map(state.projects.map(project=>[project.id,project.name]));
+  const ordered=new Map([...ready,...tasks.slice().sort((a,b)=>a.text.localeCompare(b.text))]
+    .map(task=>[task.id,task]));
+  return [...ordered.values()].flatMap(task=>{
+    const status=taskStatus(task,now);
+    if(status==='skipped'||task.done)return [];
+    const occurrence=repeats(task)?status==='todo'?day:booked.get(task.id):null;
+    if(repeats(task)&&!occurrence)return [];
+    return [{taskId:task.id,title:task.text,project:projects.get(task.projectId),...(occurrence?{occurrence}:{})}];
+  });
+}
+function saveTodayPriority(day,id,remove){
+  const now=new Date();
+  if(day!==dayKey(now))return {error:'The date changed. Open Today again to choose priorities for the new day.'};
+  const choice=remove?{taskId:id}:todayPriorityChoices(now).find(item=>item.taskId===id);
+  if(!choice)return {error:'That task is no longer available to pin.'};
+  const entry={taskId:id,title:choice.title,...(choice.occurrence?{occurrence:choice.occurrence}:{})};
+  const previous=state.todayPriorities,next=changeTodayPriorities(previous,day,entry,remove);
+  if(!next)return {error:remove?'This task is already unpinned.':'Pin up to three tasks. Unpin one to make room.'};
+  state.todayPriorities=next;
+  if(!persist()){state.todayPriorities=previous;return {error:'Could not save today’s priorities.'};}
+  return {message:remove?'Task unpinned.':'Task pinned for today.'};
 }
 function todayTomorrow(now,tasks){
   const date=shiftDay(now,1),day=dayKey(date),pin=tomorrowPinFor(day);
@@ -1187,12 +1218,14 @@ function runTodayAction(action,fields,model,origin,restore){
     action='task';
     fields={taskId:reminder.id};
   }
-  if(action==='task'){
+  if(action==='task'||action==='priority-task'){
     if(!state.tasks.some(task=>task.id===fields.taskId)){
-      toast('This task is no longer in Planner.');origin.focus({preventScroll:true});return;
+      toast('This task is no longer in Planner.');
+      if(action==='priority-task')resume();else origin.focus({preventScroll:true});
+      return;
     }
     visitWorkspace('planner');
-    if(workspace==='planner')openTaskEditor(fields.taskId,$('#planner-heading'));
+    if(workspace==='planner')openTaskEditor(fields.taskId,$('#planner-heading'),action==='priority-task'?{returnToToday:resume}:null);
     return;
   }
   if(action==='timer'||action==='queue'){
@@ -7593,7 +7626,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   if(discardFocusPreview)focusCorrectionPreview=null;
   const resumeToday=restore&&takeTodayBlockReturn();
   if(!restore&&closed&&todayCalendarReturn?.panel===closed)todayCalendarReturn.panel=null;
-  const returnToSearch=closed==='task-editor'&&taskDraft?.returnToSearch;
+  const returnToEditorOrigin=closed==='task-editor'&&(taskDraft?.returnToToday||taskDraft?.returnToSearch);
   if(closed==='task-editor'){taskEditorBaseline=undefined;taskEditorOriginal=null;reviewedTaskEdit=null;}
   if(closed==='event-editor')eventEditorBaseline=undefined;
   if(closed==='capture')captureDraft=null;
@@ -7613,7 +7646,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   if(wasEvening)render();
   restoreScroll?.();
   if(resumeToday)resumeToday();
-  else if(restore&&returnToSearch)returnToSearch();
+  else if(restore&&returnToEditorOrigin)returnToEditorOrigin();
   else if(restore&&lastAnchor&&!returnToRecap(place)){
     if(returnSlot&&canUseCalendarCursor()){
       returnToCalendarSlot(returnSlot);
@@ -13685,7 +13718,7 @@ root.addEventListener('submit',e=>{
       state.activeTask=before;
       editorSaveFailed(e.target,e.submitter);return;
     }
-    const restoreScroll=editorScroll,editOrigin=lastAnchor,place=recapReturn,returnToSearch=taskDraft?.returnToSearch;
+    const restoreScroll=editorScroll,editOrigin=lastAnchor,place=recapReturn,returnToEditorOrigin=taskDraft?.returnToToday||taskDraft?.returnToSearch;
     closePanel(false,true);refreshTasks();
     if(captureKey&&returnToCaptureInbox){restoreScroll?.();finishCaptureFiling('Thought filed as a task.');return;}
     let noteField;
@@ -13717,7 +13750,7 @@ root.addEventListener('submit',e=>{
     else if(!existing&&task.journalEntryIds?.length)confirmChange('Task created and linked to its journal entry.',undefined,undefined,scheduled);
     else if(scheduled)confirmChange('Task scheduled.',undefined,undefined,scheduled);
     else announce(existing?'Task updated.':'Task added.');
-    returnToSearch?.();
+    returnToEditorOrigin?.();
   }
   if(e.target.id==='block-editor-form'){
     const task=state.tasks.find(item=>item.id===editingTaskId);

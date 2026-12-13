@@ -237,6 +237,38 @@ test('course skies connect earned exams in date order and keep legacy and standa
 });
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from '../dist/day-recap.js';
 import {todayOverview,todayReflection} from '../dist/today-overview.js';
+import {changeTodayPriorities,prioritiesOn} from '../dist/today-priorities.js';
+
+test('Today priorities stop at three and retain separate dated lists through reload',()=>{
+  const state=freshState(),today='2026-12-12',yesterday='2026-12-11';
+  const task=id=>({taskId:id,title:`Task ${id}`});
+  state.todayPriorities=changeTodayPriorities(state.todayPriorities,yesterday,task('old'));
+  for(const id of ['a','b','c'])state.todayPriorities=changeTodayPriorities(state.todayPriorities,today,task(id));
+  assert.equal(changeTodayPriorities(state.todayPriorities,today,task('d')),null);
+  assert.equal(changeTodayPriorities(state.todayPriorities,today,task('a')),null);
+  state.todayPriorities=changeTodayPriorities(state.todayPriorities,today,task('b'),true);
+  state.todayPriorities=changeTodayPriorities(state.todayPriorities,today,task('d'));
+  const loaded=loadState({getItem:()=>JSON.stringify(state)});
+  assert.deepEqual(prioritiesOn(loaded.todayPriorities,today).map(pin=>pin.taskId),['a','c','d']);
+  assert.deepEqual(prioritiesOn(loaded.todayPriorities,yesterday).map(pin=>pin.taskId),['old']);
+});
+
+test('Day review compares dated priorities with actual focus and all task completions',()=>{
+  const state=freshState(),day='2026-12-11',date=new Date(day+'T12:00'),at=time=>+new Date(day+'T'+time);
+  state.tasks=[{id:'a',text:'Submit problem set',done:true},{id:'b',text:'Read chapter'},{id:'c',text:'Lab notes',done:true}];
+  state.todayPriorities=[{day,entries:[{taskId:'a',title:'Old title'},{taskId:'b',title:'Read chapter'},{taskId:'c',title:'Lab notes'}]}];
+  state.taskActivity=[
+    {id:'a:once',taskId:'a',text:'Submit problem set',at:at('09:15')},
+    {id:'other:once',taskId:'other',text:'Another completed task',at:at('11:00')},
+    {id:'c:once',taskId:'c',text:'Lab notes',at:at('11:00')+86400000}
+  ];
+  state.history=[{id:'read',taskId:'b',taskTitle:'Read chapter',mode:'focus',outcome:'completed',finishedAt:at('10:20'),focusMs:20*60000}];
+  const overview=todayOverview(state,{date,now:new Date('2026-12-12T12:00'),tasks:state.tasks,events:[]});
+  assert.deepEqual(overview.priorities.map(({title,status,focus})=>[title,status,focus]),[
+    ['Submit problem set','completed',0],['Read chapter','worked',20*60000],['Lab notes','open',0]
+  ]);
+  assert.deepEqual(overview.finished.map(item=>item.taskId),['other','a']);
+});
 
 test('Today combines real activity with unioned booked time and generates a day-specific reflection',()=>{
   const state=freshState(),day='2026-12-09',date=new Date(day+'T12:00:00');

@@ -13,6 +13,7 @@ export const helpTopics = [
       'Select a scheduled block to open it in Calendar. Close its details to return to Plan. Open any ready task to review or edit it. Use `Start timer` or `Continue timer` to work with the current Garden timer.',
       'The Tomorrow card shows your pinned first task, saved handoff, booked time, and the next timed commitment. Choose `Open task`, `Book focus block`, or `Review booking` from the card. If there’s no pin, choose `Plan tomorrow` to pick one.',
       'Use `Quick add` from Plan or Day review to save a task with an optional date, estimate, or reminder. Saving keeps the same Today view, date, and scroll position. Find `Replan today` and `Note inbox` below Plan.',
+      'Under Today’s priorities, choose and pin up to three tasks. Use Unpin to make room for another task. Pins stay with that date. Day review shows which priorities you completed, worked on, skipped, or left open alongside the full Completed list.',
       'In Needs attention, look for Deadline, Follow-up, Subscription renewal, or Task reminder. Open the task, record a reply, or review the renewal directly from its row.',
       'Switch to `Review` and use the date picker or arrows to browse earlier dates. Compare the focus that is currently booked on that date with actual recorded focus. Overlapping focus bookings count once.',
       'Select a row under Recorded work to open that block in Calendar. Choose `Actual time` for the whole timeline. Close either to return to the same date and scroll position in Day review.',

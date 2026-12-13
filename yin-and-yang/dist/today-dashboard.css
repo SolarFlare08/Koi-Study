@@ -34,7 +34,7 @@
 .today-view-control button { padding: 4px 13px; color: var(--surface-muted); }
 .today-view-control [aria-pressed="true"] { color: var(--surface-ink); background: var(--surface-field); box-shadow: 0 1px 5px #122b251a; }
 .today-close { border: 1px solid var(--surface-line); }
-#today-dashboard button:focus-visible, #today-dashboard input:focus-visible {
+#today-dashboard button:focus-visible, #today-dashboard input:focus-visible, #today-dashboard select:focus-visible {
   outline: 2px solid var(--surface-accent);
   outline-offset: 2px;
 }
@@ -105,6 +105,17 @@
 .today-card h3 { margin: 0; font-size: 15px; }
 .today-card header p, .today-quiet { margin: 4px 0; color: var(--surface-muted); font-size: 12px; }
 .today-tomorrow { margin-top: 12px; }
+.today-priorities { margin-block: 12px; }
+.today-priority-count { color: var(--surface-muted); font-size: 12px; }
+.today-priority-status { display: block; padding: 0 3px 4px; }
+.today-priority-status[data-priority-status="completed"] { color: var(--surface-ink); font-weight: 700; }
+#today-dashboard .today-priority-remove { min-height: 28px; padding-inline: 8px; border: 1px solid var(--surface-line); }
+[data-today-priority-form] { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+[data-today-priority-form] select {
+  flex: 1 1 12rem; min-width: 0; min-height: 34px; padding: 4px 8px;
+  border: 1px solid var(--surface-control-line); border-radius: 8px;
+  color: var(--surface-ink); background: var(--surface-raised);
+}
 .today-tomorrow-main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; }
 .today-tomorrow-main > div, .today-tomorrow-main dl { padding: 10px 12px; background: var(--surface-raised); border-radius: 8px; overflow-wrap: anywhere; }
 .today-tomorrow-main h4 { margin: 2px 0 6px; font-size: 15px; }

@@ -2,6 +2,7 @@ import {shiftDay,timeLabel} from './calendar.js';
 import {journalWorkDuration} from './journal-work.js';
 import {dayKey} from './state.js';
 import {reminderKinds} from './reminders.js';
+import {todayPriorityLimit} from './today-priorities.js';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dateLabel=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric'});
@@ -11,6 +12,26 @@ const duration=ms=>ms?journalWorkDuration(ms):'0 min';
 const action=(name,label,extra='')=>`<button type="button" data-today-action="${name}" ${extra}>${label}</button>`;
 const taskButton=task=>action('task',escape(task.text),`data-task-id="${escape(task.id)}" class="today-text"`);
 const list=(items,render,empty)=>items.length?`<ul class="today-list">${items.map(render).join('')}</ul>`:`<p class="today-quiet">${empty}</p>`;
+
+function prioritiesMarkup(items,choices){
+  const planning=choices!==undefined,completed=items.filter(item=>item.status==='completed').length;
+  const labels={completed:'Completed',worked:'Worked on',open:planning?'Open':'Left open',skipped:'Skipped',unavailable:'Task unavailable'};
+  const candidates=choices?.filter(task=>!items.some(item=>item.taskId===task.taskId))||[];
+  if(!planning&&!items.length)return '';
+  return `<section class="today-card today-priorities" aria-labelledby="today-priorities-title">
+    <header><h3 id="today-priorities-title">${planning?'Today’s priorities':'Priorities for this day'}</h3>
+      <span class="today-priority-count">${planning?`${items.length} of ${todayPriorityLimit} pinned`:`${completed} of ${items.length} completed`}</span></header>
+    ${items.length?`<ul class="today-list">${items.map(item=>`<li>
+      <div>${item.available?action('priority-task',escape(item.title),`class="today-text" data-task-id="${escape(item.taskId)}"`):`<span>${escape(item.title)}</span>`}
+      <small class="today-priority-status" data-priority-status="${item.status}">${labels[item.status]}${item.focus?` · ${duration(item.focus)} focused`:''}</small></div>
+      ${planning?`<button type="button" class="today-priority-remove" data-remove-today-priority="${escape(item.taskId)}" aria-label="Unpin ${escape(item.title)}">Unpin</button>`:''}
+    </li>`).join('')}</ul>`:planning?'<p class="today-quiet">Pin the tasks that would make today feel complete.</p>':''}
+    ${planning&&items.length<todayPriorityLimit?(candidates.length?`<form data-today-priority-form>
+      <select name="task" aria-label="Task to pin" required><option value="">Choose a task</option>${candidates.map(task=>
+        `<option value="${escape(task.taskId)}">${escape([task.title,task.project].filter(Boolean).join(' · '))}</option>`).join('')}</select>
+      <button type="submit" class="today-primary">Pin task</button></form>`:'<p class="today-quiet">No eligible tasks to add.</p>'):''}
+  </section>`;
+}
 
 function sourceButton(source){
   return `<button type="button" class="today-text journal-passage-link" data-open-journal-source="${escape(source.entryId)}"
@@ -53,6 +74,7 @@ function planMarkup(model,plan){
       ${context?`<p>${escape(context)}</p>`:''}</div>
     ${action('timer',escape(timerLabel),'class="today-primary"')}
   </section>
+  ${prioritiesMarkup(model.priorities,plan.priorityChoices)}
   <div class="today-columns">
     <section class="today-card"><header><div><h3>Schedule</h3>${next?`<p>Next · ${escape(next)}</p>`:''}</div>${action('planned','Calendar')}</header>
       ${list(schedule,item=>{
@@ -120,6 +142,7 @@ function reviewMarkup(model){
       ${i<2?`<div class="today-meter" aria-hidden="true"><i style="--fill:${(i?model.booked:model.focus)/max*100}%"></i></div>`:''}</article>`).join('')}
   </section>
   ${extra.length?`<ul class="today-breakdown" aria-label="Other recorded time">${extra.map(([label,ms])=>`<li>${label} <strong>${duration(ms)}</strong></li>`).join('')}</ul>`:''}
+  ${prioritiesMarkup(model.priorities)}
   <div class="today-columns">
     <section class="today-card"><header><h3>Recorded work</h3>${action('actual','Actual time')}</header>
       ${list(model.strip,item=>`<li><span class="today-list-time">${item.at!==undefined?clock.format(item.at):timeLabel(item.minute)}</span>
@@ -138,7 +161,7 @@ function reviewMarkup(model){
   </nav>`;
 }
 
-export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd}){
+export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd,savePriority}){
   const heading=dialog.querySelector('h2'),body=dialog.querySelector('[data-today-body]');
   const dateInput=dialog.querySelector('[data-today-date]');
   const timerNotice=dialog.querySelector('.today-timer-notice');
@@ -158,9 +181,25 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
     body.scrollTop=0;
     saveStatus.hidden=true;
   }
+  function changePriority(id,remove){
+    const scrollTop=body.scrollTop;
+    const result=savePriority(model.day,id,remove);
+    if(!result.error){
+      render();body.scrollTop=scrollTop;
+      (body.querySelector('[data-today-priority-form] select')||body.querySelector('.today-priority-remove')||heading).focus({preventScroll:true});
+    }
+    saveStatus.hidden=false;
+    saveStatus.textContent=result.error||result.message;
+  }
+  dialog.addEventListener('submit',event=>{
+    if(!event.target.matches('[data-today-priority-form]'))return;
+    event.preventDefault();
+    changePriority(event.target.elements.task.value,false);
+  });
   dialog.addEventListener('click',event=>{
     const button=event.target.closest('button');
     if(!button)return;
+    if(button.dataset.removeTodayPriority){changePriority(button.dataset.removeTodayPriority,true);return;}
     if(button.hasAttribute('data-today-close')){dialog.close();return;}
     if(button.dataset.todayView){view=button.dataset.todayView;render();return;}
     if(button.hasAttribute('data-today-prev')||button.hasAttribute('data-today-next')){
@@ -185,14 +224,14 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
       });
       return;
     }
-    const {todayAction,blockKey,recordKind,recordId,reminderKey}=button.dataset;
+    const {todayAction,blockKey,recordKind,recordId,reminderKey,taskId}=button.dataset;
     const place={view,day,scrollTop:body.scrollTop};
     const resume=anchor=>{
       ({view,day}=place);
       show(anchor);
       const trigger=[...body.querySelectorAll('[data-today-action]')].find(({dataset})=>
         dataset.todayAction===todayAction&&dataset.blockKey===blockKey&&dataset.recordKind===recordKind&&
-        dataset.recordId===recordId&&dataset.reminderKey===reminderKey);
+        dataset.recordId===recordId&&dataset.reminderKey===reminderKey&&dataset.taskId===taskId);
       body.scrollTop=place.scrollTop;
       (trigger||heading).focus({preventScroll:true});
     };

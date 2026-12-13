@@ -5,6 +5,8 @@ import {actualScheduleSessions,actualScheduleTotals,replayBlocks} from './focus-
 import {journalWorkDuration,journalWorkSessions} from './journal-work.js';
 import {dayKey,taskStatus} from './state.js';
 import {planChangesOn} from './plan-history.js';
+import {actualDayEntries,distinctActualTime} from './actual-overlaps.js';
+import {prioritiesOn} from './today-priorities.js';
 
 // Count overlapping bookings once. Calendar can intentionally schedule two tasks together.
 function bookedMinutes(blocks){
@@ -14,6 +16,28 @@ function bookedMinutes(blocks){
     end=Math.max(end,block.end);
   }
   return minutes;
+}
+function priorityOutcomes(state,day,now,finished,focusBlocks){
+  const tasks=new Map(state.tasks.map(task=>[task.id,task]));
+  return prioritiesOn(state.todayPriorities,day).map(pin=>{
+    const task=tasks.get(pin.taskId);
+    const matches=item=>item.taskId===pin.taskId&&(!pin.occurrence||item.id===`${pin.taskId}:${pin.occurrence}`);
+    const completed=finished.some(matches)||!state.taskActivity.some(matches)&&
+      (task?.completedOn===day&&(!pin.occurrence||pin.occurrence===day)||
+       pin.occurrence===day&&task?.completions?.includes(day));
+    const focus=distinctActualTime(focusBlocks.filter(({segment,session})=>{
+      if(segment.pairedTask?.id===pin.taskId){
+        return !pin.occurrence||!segment.pairedTask.taskDay||pin.occurrence===segment.pairedTask.taskDay;
+      }
+      if(segment.taskId!==pin.taskId)return false;
+      const occurrence=segment.booking?.taskDay||segment.booking?.occurrence||session.calendarBlock?.taskDay||session.calendarBlock?.occurrence;
+      return !pin.occurrence||!occurrence||pin.occurrence===occurrence;
+    }).map(block=>block.actualEntry));
+    const skipped=task&&(task.excludedDays?.includes(pin.occurrence)||
+      task.optionalDroppedFrom===day||day===dayKey(now)&&taskStatus(task,now)==='skipped');
+    return {...pin,title:task?.text||pin.title,available:Boolean(task),focus,
+      status:completed?'completed':skipped?'skipped':focus?'worked':task?'open':'unavailable'};
+  });
 }
 
 export function todayOverview(state,{date,now,tasks,events,crochet=[],includePlanChanges=true}){
@@ -30,6 +54,8 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[],includePla
   const finished=state.taskActivity.filter(item=>item.at>=start&&item.at<end).sort((a,b)=>b.at-a.at);
   const sessions=actualScheduleSessions(state.history,state.timer,+now,state.taskActivity);
   const totals=actualScheduleTotals(replayBlocks(sessions,date),date);
+  const priorities=prioritiesOn(state.todayPriorities,day).length?priorityOutcomes(state,day,now,finished,
+    actualDayEntries(replayBlocks(sessions.filter(item=>item.mode==='focus'&&!item.checkedOff),date),date,state.actualTimeTrims)):[];
   const strip=[
     ...journalWorkSessions(state.history,day).map(item=>({
       id:item.id,title:item.title,at:item.startedAt,elapsed:item.duration,kind:'Focus',
@@ -49,7 +75,7 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[],includePla
     }))
   ].sort((a,b)=>(a.at??start+a.minute*60000)-(b.at??start+b.minute*60000));
   const totalByKind=kind=>strip.reduce((total,item)=>total+(item.kind===kind?item.elapsed:0),0);
-  return {day,date,schedule,finished,strip,planChanges:includePlanChanges?planChangesOn(state.planHistory,date):[],
+  return {day,date,schedule,finished,strip,priorities,planChanges:includePlanChanges?planChangesOn(state.planHistory,date):[],
     focus:totals.focus,rest:totals.break,booked:bookedMinutes(planned)*60000,
     crochet:totalByKind('Crochet'),logged:totalByKind('Logged'),attended:totalByKind('Attended')};
 }
