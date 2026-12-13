@@ -37,6 +37,13 @@ export const taskEnergyLevels={light:'Light',moderate:'Moderate',demanding:'Dema
 export const dayCapacityModes={light:{label:'Light',factor:0.5},normal:{label:'Normal',factor:1},full:{label:'Full',factor:1.5}};
 export const dayKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 export const taskFrequencies = { none:'Does not repeat', daily:'Every day', weekdays:'Weekdays', weekly:'Every week', monthly:'Every month', yearly:'Every year', interval:'Every N days' };
+export const calendarRhythms={
+  standard:{label:'Standard · 50 focus / 10 break',cycle:60,rest:10},
+  longer:{label:'Longer breaks · 45 focus / 15 break',cycle:60,rest:15},
+  frequent:{label:'Short, frequent breaks · 25 focus / 5 break',cycle:30,rest:5},
+  uninterrupted:{label:'Uninterrupted focus',cycle:1440,rest:0}
+};
+export const calendarRhythm=value=>Object.hasOwn(calendarRhythms,value)?value:'standard';
 const isDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value);
 const isTime = value => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const dateNumber = date => Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/86400000;
@@ -219,6 +226,9 @@ function loadTask(task) {
     time:isTime(task.time) ? task.time : '',
     occurrenceTimes:Object.fromEntries(Object.entries(task.occurrenceTimes||{}).filter(([day,time])=>isDay(day)&&(time===''||isTime(time)))),
     occurrenceMinutes:Object.fromEntries(Object.entries(task.occurrenceMinutes||{}).filter(([day,minutes])=>isDay(day)&&Number.isInteger(minutes)&&minutes>0&&minutes<=1440)),
+    ...(calendarRhythm(task.bookingRhythm)!=='standard'?{bookingRhythm:calendarRhythm(task.bookingRhythm)}:{}),
+    ...(task.occurrenceRhythms?{occurrenceRhythms:Object.fromEntries(Object.entries(task.occurrenceRhythms)
+      .filter(([day,rhythm])=>isDay(day)&&calendarRhythm(rhythm)!=='standard'))}:{}),
     ...(Array.isArray(task.seriesSchedules)?{seriesSchedules:[...new Map(task.seriesSchedules.map(normalizeSeriesSchedule)
       .filter(Boolean).map(rule=>[rule.from,rule])).values()].sort((a,b)=>a.from.localeCompare(b.from))}:{}),
     ...(Array.isArray(task.pinnedOccurrences)?{pinnedOccurrences:[...new Set(task.pinnedOccurrences.filter(isDay))]}:{}),
@@ -729,18 +739,22 @@ export function blockSplitPreview(minutes,focusMinutes=blockPhaseMinutes.focus){
   return phases;
 }
 
-export function calendarRestMs(cycle){
-  return Math.round(cycle/6000)*1000;
+export function calendarCycleMs(rhythm){
+  return calendarRhythms[calendarRhythm(rhythm)].cycle*60000;
 }
-export function calendarFocusBudget(available){
-  const hour=3600000,tail=available%hour;
-  return Math.floor(available/hour)*3000000+tail-calendarRestMs(tail);
+export function calendarRestMs(cycle,rhythm){
+  const {rest,cycle:minutes}=calendarRhythms[calendarRhythm(rhythm)];
+  return Math.round(cycle*rest/(minutes*1000))*1000;
+}
+export function calendarFocusBudget(available,rhythm){
+  const cycle=calendarCycleMs(rhythm),tail=available%cycle;
+  return Math.floor(available/cycle)*(cycle-calendarRestMs(cycle,rhythm))+tail-calendarRestMs(tail,rhythm);
 }
 
 function startBlockPhase(state, mode, taskId, available, split, now, calendarBlock, restAfter=0) {
   const ratio=split==='ratio';
-  const cycle=Math.min(available,3600000);
-  const rest=ratio&&mode==='focus'?calendarRestMs(cycle):0;
+  const cycle=Math.min(available,calendarCycleMs(calendarBlock.rhythm));
+  const rest=ratio&&mode==='focus'?calendarRestMs(cycle,calendarBlock.rhythm):0;
   const total=ratio?(mode==='focus'?cycle-rest:Math.min(available,restAfter)):
     split?Math.min(available,blockPhaseMinutes[mode]*60000):available;
   reset(state,mode);
@@ -748,10 +762,10 @@ function startBlockPhase(state, mode, taskId, available, split, now, calendarBlo
   startPause(state,now);
 }
 
-export function startBlockFocus(state, taskId, available, split, now=Date.now(), occurrence, blockId=null, taskDay=occurrence) {
+export function startBlockFocus(state, taskId, available, split, now=Date.now(), occurrence, blockId=null, taskDay=occurrence, rhythm) {
   state.activeTask=taskId;
   state.activeTaskDay=dayKey(new Date(now));
-  startBlockPhase(state,'focus',taskId,available,split,now,{occurrence,blockId,taskDay});
+  startBlockPhase(state,'focus',taskId,available,split,now,{occurrence,blockId,taskDay,...(rhythm?{rhythm:calendarRhythm(rhythm)}:{})});
 }
 
 function advanceTimer(state, now) {
@@ -767,10 +781,10 @@ function advanceTimer(state, now) {
     if(sequence.index+1<sequence.phases.length)loadRoutinePhase(state,sequence,sequence.index+1);
     else reset(state,'focus');
   }else if (block?.left>0) {
-    const {occurrence,blockId,taskDay}=block;
+    const {occurrence,blockId,taskDay,rhythm}=block;
     const restAfter=block.ratio?block.restAfter||0:0;
     const nextMode=block.ratio&&next==='break'&&!restAfter?'focus':next;
-    startBlockPhase(state,nextMode,block.taskId,block.left,block.ratio?'ratio':true,now,{occurrence,blockId,taskDay},restAfter);
+    startBlockPhase(state,nextMode,block.taskId,block.left,block.ratio?'ratio':true,now,{occurrence,blockId,taskDay,...(rhythm?{rhythm}:{})},restAfter);
   }
   else reset(state,block?'focus':next);
 }

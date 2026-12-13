@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.4',date:'2026-12-12',title:'Choose a rhythm for one Calendar block',changes:[
+    'Choose longer breaks, short frequent breaks, or uninterrupted focus from a task block. The timeline, resize preview, and timer use the selected rhythm. Repeating tasks can use a different rhythm for one occurrence.'
+  ]},
   {version:'7.1.3',date:'2026-12-12',title:'Preview focus and breaks while booking',changes:[
     'Calendar shows the end time and planned focus and break totals as you drag to create or resize a task block.'
   ]},

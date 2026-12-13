@@ -8,7 +8,7 @@ import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendar
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
 import {checkedOffSessions,editCheckedOffTime,moveCheckedOffTime} from '../dist/focus-replay.js';
-import {calendarBookingDragLabel,calendarRestBands,taskCheckoffBooking,tasksWithinTime} from '../dist/calendar.js';
+import {calendarBookingDragLabel,calendarRestBands,setCalendarBookingRhythm,taskCheckoffBooking,tasksWithinTime} from '../dist/calendar.js';
 import {checkedOffPlacement} from '../dist/checked-off-drag.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
@@ -29,6 +29,25 @@ test('planned rest falls at the end of each focus cycle inside one booking',()=>
   assert.deepEqual(calendarRestBands(60),[{start:50,length:10}]);
   assert.deepEqual(calendarRestBands(30),[{start:25,length:5}]);
   assert.deepEqual(calendarRestBands(90),[{start:50,length:10},{start:85,length:5}]);
+  assert.deepEqual(calendarRestBands(60,0,60,'frequent'),[{start:25,length:5},{start:55,length:5}]);
+  assert.deepEqual(calendarRestBands(60,0,60,'longer'),[{start:45,length:15}]);
+  assert.deepEqual(calendarRestBands(90,0,90,'uninterrupted'),[]);
+});
+
+test('a rhythm follows a moved recurring occurrence and leaves its neighboring bookings alone',()=>{
+  const day='2026-12-11',tomorrow='2026-12-12',state=freshState();
+  const task={id:'study',text:'Study',done:false,repeat:'daily',date:day,time:'14:00',estimate:60};
+  state.tasks=[task];
+  assert.equal(setCalendarBookingRhythm(task,null,day,'frequent'),true);
+  assert.equal(calendarTaskBlock(task,null,tomorrow).rhythm,undefined);
+  assert.equal(calendarTaskBlock(task,null,day).rhythm,'frequent');
+  moveTimedTaskBlock(task,day,null,tomorrow,[{to:600,minutes:60}]);
+  const [stored]=loadState({getItem:()=>JSON.stringify(state)}).tasks;
+  const block=calendarTaskBlock(stored,stored.blocks[0].id,tomorrow);
+  assert.equal(block.rhythm,'frequent');
+  const recorded=new Map([[calendarFocusKey(task.id,tomorrow,stored.blocks[0].id),50*60000]]);
+  assert.equal(calendarBlockProgress(stored,stored.blocks[0].id,tomorrow,recorded).status,'focused');
+  assert.equal(calendarTaskBlock(stored,null,tomorrow).rhythm,undefined);
 });
 
 test('planned rest keeps its position when a booking is clipped by a day or agenda window',()=>{

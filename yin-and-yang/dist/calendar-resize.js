@@ -21,7 +21,7 @@ export function resizeSource(state,target){
   }
   const task=state.tasks.find(item=>item.id===target.taskId);
   const slot=task&&calendarTaskBlock(task,target.blockId,date);
-  return slot&&!slot.pinned?{...target,task,start:minute(slot.start),end:minute(slot.start)+slot.minutes}:null;
+  return slot&&!slot.pinned?{...target,task,rhythm:slot.rhythm,start:minute(slot.start),end:minute(slot.start)+slot.minutes}:null;
 }
 
 export function resizePlacement(source,edge,columnDay,minuteInColumn,columnEnd=1440){
@@ -99,7 +99,9 @@ export function resizedCalendarItem(state,source,{start,end}){
   }else if(repeating(task)){
     if(!taskOccursOn(task,midnight(source.date)))return null;
     task.occurrenceTimes={...task.occurrenceTimes,[source.date]:''};
-    addTaskBlock(task,source.date,timeValue(start),minutes).taskDay=source.date;
+    const replacement=addTaskBlock(task,source.date,timeValue(start),minutes);
+    replacement.taskDay=source.date;
+    if(source.rhythm)replacement.rhythm=source.rhythm;
   }else{
     task.time=timeValue(start);task.estimate=minutes;
     if(task.occurrenceMinutes?.[source.date])task.occurrenceMinutes[source.date]=minutes;
@@ -151,7 +153,7 @@ export function installCalendarResize(grid,{canResize,getState,previewExtra,save
     drag.block.style.setProperty('--start',Math.max(0,start-offset));
     drag.block.style.setProperty('--length',Math.max(1,Math.min(columnEnd,end-offset)-Math.max(0,start-offset)));
     const conflicts=resizeConflicts(getState(),source,drag.draft,previewExtra);
-    const label=calendarBookingDragLabel(midnight(source.date),drag.draft,source.event?'event':'task');
+    const label=calendarBookingDragLabel(midnight(source.date),drag.draft,source.event?'event':'task',source.rhythm);
     const length=source.task?` · ${end-start} min total`:'';
     const overlap=conflicts.length?`Overlaps ${conflicts.join(', ')}`:'No timed overlaps';
     const text=`${label}${length} · ${overlap}`;

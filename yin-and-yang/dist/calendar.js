@@ -1,10 +1,11 @@
-import {calendarFocusBudget,calendarRestMs,canExtendCalendarTimer,dayKey,durationWords, normalizeSeriesSchedule, optionalCutoffPassed, repeatSettings, taskDroppedOn, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
+import {calendarCycleMs,calendarFocusBudget,calendarRestMs,calendarRhythm,canExtendCalendarTimer,dayKey,durationWords, normalizeSeriesSchedule, optionalCutoffPassed, repeatSettings, taskDroppedOn, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
 
-export function calendarRestBands(minutes, offset=0, length=minutes){
+export function calendarRestBands(minutes, offset=0, length=minutes, rhythm){
   const bands=[];
-  for(let cycleStart=0;cycleStart<minutes;cycleStart+=60){
-    const cycleEnd=Math.min(minutes,cycleStart+60);
-    const restMinutes=calendarRestMs((cycleEnd-cycleStart)*60000)/60000;
+  const cycle=calendarCycleMs(rhythm)/60000;
+  for(let cycleStart=0;cycleStart<minutes;cycleStart+=cycle){
+    const cycleEnd=Math.min(minutes,cycleStart+cycle);
+    const restMinutes=calendarRestMs((cycleEnd-cycleStart)*60000,rhythm)/60000;
     const start=Math.max(offset,cycleEnd-restMinutes);
     const end=Math.min(offset+length,cycleEnd);
     if(end>start)bands.push({start:start-offset,length:end-start});
@@ -48,12 +49,12 @@ export function calendarClockLabel(date,minutes,showDay=minutes>=1440){
   const time=timeLabel(minutes);
   return showDay?`${time} ${weekdayLabel.format(shiftDay(date,Math.floor(minutes/1440)))}`:time;
 }
-export function calendarBookingDragLabel(date,{start,end},kind){
+export function calendarBookingDragLabel(date,{start,end},kind,rhythm){
   const range=`${timeLabel(start)}–${calendarClockLabel(date,end)}`;
   const total=(end-start)*60000;
   if(kind==='event')return `${range} · ${end-start} min`;
-  const focus=calendarFocusBudget(total);
-  const split=`${durationWords(focus)} focus · ${durationWords(total-focus)} break`;
+  const focus=calendarFocusBudget(total,rhythm);
+  const split=`${durationWords(focus)} focus · ${focus===total?'No break':durationWords(total-focus)+' break'}`;
   return `${range} · ${kind==='create'?'If saved as a task: ':''}${split}`;
 }
 export function calendarBlockTimeLabel(block,slot=block.event||(block.task&&calendarTaskBlock(block.task,block.blockId,block.occurrence))){
@@ -167,7 +168,23 @@ export function calendarTaskBlock(task,blockId,occurrence){
   const end = new Date(date);
   end.setMinutes(timeMinutes(time) + minutes);
   const pinned=blockId?entry.pinned===true:task.pinnedOccurrences?.includes(occurrence);
-  return {start,end,minutes,taskDay:entry.taskDay||occurrence,...(entry.flexibility?{flexibility:entry.flexibility}:{}),...(pinned?{pinned:true}:{})};
+  const rhythm=calendarRhythm(blockId?entry.rhythm:task.repeat&&task.repeat!=='none'?task.occurrenceRhythms?.[occurrence]:task.bookingRhythm);
+  return {start,end,minutes,taskDay:entry.taskDay||occurrence,...(entry.flexibility?{flexibility:entry.flexibility}:{}),
+    ...(pinned?{pinned:true}:{}),...(rhythm!=='standard'?{rhythm}:{})};
+}
+
+export function setCalendarBookingRhythm(task,blockId,occurrence,value){
+  if(!calendarTaskBlock(task,blockId,occurrence))return false;
+  const rhythm=calendarRhythm(value);
+  if(blockId){
+    const block=task.blocks.find(item=>item.id===blockId);
+    if(rhythm==='standard')delete block.rhythm;else block.rhythm=rhythm;
+  }else if(task.repeat&&task.repeat!=='none'){
+    task.occurrenceRhythms={...task.occurrenceRhythms};
+    if(rhythm==='standard')delete task.occurrenceRhythms[occurrence];else task.occurrenceRhythms[occurrence]=rhythm;
+  }else if(rhythm==='standard')delete task.bookingRhythm;
+  else task.bookingRhythm=rhythm;
+  return true;
 }
 
 export function setStudyBlockPin(task,blockId,occurrence,pinned){
@@ -457,7 +474,7 @@ export function calendarBlockProgress(task,blockId,occurrence,totals,now=Date.no
     const finishedEarly=!overrunMs&&earlyFinishes?.get(key)<+scheduled.end;
     return {status:'done',...actual,...(finishedEarly?{finishedEarly}:{})};
   }
-  const target=calendarFocusBudget(scheduled.minutes*60000);
+  const target=calendarFocusBudget(scheduled.minutes*60000,scheduled.rhythm);
   const status=focusMs>=target?'focused':focusMs>0?'partial':scheduled.end<=now?'missed':'';
   return {status,...actual};
 }
@@ -916,6 +933,7 @@ export function applyCalendarReplan(task,sourceDay,move){
   const {day,parts,blockId}=move;
   const recurring=task.repeat&&task.repeat!=='none';
   const existing=task.blocks?.find(block=>block.id===blockId);
+  const rhythm=calendarTaskBlock(task,blockId,sourceDay)?.rhythm;
   const taskDay=existing?.taskDay||(recurring?sourceDay:undefined);
   const first=parts[0];
   if(existing){
@@ -931,6 +949,7 @@ export function applyCalendarReplan(task,sourceDay,move){
   for(const part of existing?parts.slice(1):parts){
     const block=addTaskBlock(task,day,timeValue(part.to),part.minutes);
     if(taskDay)block.taskDay=taskDay;
+    if(rhythm)block.rhythm=rhythm;
     const flexibility=existing?.flexibility||task.flexibility;
     if(flexibility)block.flexibility=flexibility;
   }
@@ -949,6 +968,7 @@ export function moveTimedTaskBlock(task,occurrence,blockId,date,parts){
   task.occurrenceMinutes[date]=first.minutes;
   for(const part of extra){
     const block=addTaskBlock(task,date,timeValue(part.to),part.minutes);
+    if(task.bookingRhythm)block.rhythm=task.bookingRhythm;
     if(task.flexibility)block.flexibility=task.flexibility;
   }
 }

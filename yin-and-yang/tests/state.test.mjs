@@ -182,6 +182,27 @@ test('new Calendar blocks reserve rest within the booking in a 5:1 ratio',()=>{
   }
 });
 
+test('a booking rhythm controls the timer’s complete phase sequence after reload',()=>{
+  const at=+new Date(2026,11,12,9),minute=60000;
+  for(const [rhythm,expected] of [
+    ['longer',[['focus',45],['break',15]]],
+    ['frequent',[['focus',25],['break',5],['focus',25],['break',5]]],
+    ['uninterrupted',[['focus',90]]]
+  ]){
+    let state=freshState();
+    const minutes=expected.reduce((sum,[,phase])=>sum+phase,0);
+    startBlockFocus(state,'reading',minutes*minute,'ratio',at,'2026-12-12',null,'2026-12-12',rhythm);
+    for(const [mode,length] of expected){
+      assert.equal(state.timer.mode,mode);
+      assert.equal(state.timer.total,length*minute);
+      state=loadState({getItem:()=>JSON.stringify(state)});
+      settle(state,state.timer.endAt);
+    }
+    assert.equal(state.timer.status,'idle');
+    assert.equal(state.history.at(-1).finishedAt,at+minutes*minute);
+  }
+});
+
 test('each running phase warns once at its own threshold, including after reload',()=>{
   const state=freshState(),start=100000;
   startPause(state,start);

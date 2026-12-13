@@ -47,7 +47,7 @@ import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromp
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
 import {installCheckedOffDrag} from './checked-off-drag.js';
-import {calendarFocusBudget,durationWords} from './state.js';
+import {calendarFocusBudget,calendarRhythm,calendarRhythms,durationWords} from './state.js';
 import {optionalCutoffPassed,taskDroppedOn} from './state.js';
 import {installCalendarResize,showCalendarDragTip} from './calendar-resize.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
@@ -79,7 +79,7 @@ import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar
 import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
 import {taskScheduleOn} from './state.js';
 import {calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
-import {calendarRestBands,overlappingBlockGroups} from './calendar.js';
+import {calendarRestBands,overlappingBlockGroups,setCalendarBookingRhythm} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,recordWaitingReply,waitingForRecord} from './task-readiness.js';
 import {dueReminders,reminderKinds,taskReminderDue} from './reminders.js';
@@ -1800,11 +1800,11 @@ function promptTaskBlockStart({taskId,blockId,occurrence},reviewed){
     `Next block · ${task.text}`,
     `Scheduled: ${shortScheduleDate(occurrence)} · ${calendarBlockTimeLabel({task,blockId,occurrence},slot)}`,
     timing.early?`Starts in ${blockLeadTime(+slot.start-now)}.`:'This block is now in progress.',
-`If started now: ${calendarBlockRhythm(timing.available)}.`
+`If started now: ${calendarBlockRhythm(timing.available,slot.rhythm)}.`
   ];
   if(task.waitingFor||waitingOn(task).length)return {text:[...lines,'This task is waiting on a prerequisite or follow-up.'].join('\n')};
   if(state.timer.id||state.timer.block||state.timer.sequence||state.timer.status!=='idle')return {text:[...lines,'Finish or reset the current timer before starting the block.'].join('\n')};
-  const signature=JSON.stringify([task.text,+slot.start,+slot.end,slot.taskDay,timing.early]);
+  const signature=JSON.stringify([task.text,+slot.start,+slot.end,slot.taskDay,slot.rhythm,timing.early]);
   if(reviewed!==signature)return {
     text:[...(reviewed?['The block changed. Review the updated timing.','']:[]),...lines].join('\n'),
     label:'Start block focus',
@@ -6126,6 +6126,10 @@ function calendarBlockPreview(){
     ${slot?.pinned?`<p class="study-block-pin-status">${icon('pin')} <strong>Pinned</strong> · Kept in place by planning tools</p>`:''}
     <p id="block-focus-time"></p>
     <p id="block-actual-focus"></p>
+    ${slot?`<label class="event-field" for="calendar-booking-rhythm">Block rhythm
+      <select id="calendar-booking-rhythm">${Object.entries(calendarRhythms).map(([key,{label}])=>
+        `<option value="${key}" ${calendarRhythm(slot.rhythm)===key?'selected':''}>${label}</option>`).join('')}</select>
+    </label>`:''}
     <section id="calendar-timing-detail" aria-label="Planned versus recorded time" hidden></section>
     ${links?.size?`<ul class="calendar-task-links" aria-label="Linked work">${[...links].map(link=>`<li>${escape(link)}</li>`).join('')}</ul>`:''}
     ${task&&slot?linkedBookingMarkup(task,blockId,occurrence):''}
@@ -6148,6 +6152,20 @@ function calendarBlockPreview(){
       ${lastAnchor.dataset.block?'<button type="button" class="text-button" id="edit-calendar-task">Edit task</button>':''}
     </div>
     ${task?taskColorPicker(task):''}`;
+}
+function saveBookingRhythm(select){
+  const {task:id,block,occurrence}=lastAnchor.dataset;
+  const task=state.tasks.find(item=>item.id===id);
+  const slot=task&&calendarTaskBlock(task,block,occurrence);
+  if(!slot)return;
+  const previous=calendarRhythm(slot.rhythm),next=calendarRhythm(select.value);
+  if(previous===next)return;
+  const capture=captureTaskChange(task,block?['blocks']:['bookingRhythm','occurrenceRhythms']);
+  setCalendarBookingRhythm(task,block,occurrence,next);
+  const undo=capture();
+  if(!persist()){undo?.(state);select.value=previous;return;}
+  refreshTasks();
+  confirmChange('Block rhythm saved for your next start.',undo);
 }
 function toggleStudyBlockPin(){
   const {task:id,block,occurrence}=lastAnchor.dataset;
@@ -6238,7 +6256,8 @@ function saveCalendarBlockFocus(task,blockId,occurrence,taskDay,timing,now,hando
   const restoreHandoff=stageStoppingPoint(handoff);
   const skipped=record(state,'skipped',now);
   pauseBundleForTask(task.id);
-  startBlockFocus(state,task.id,timing.available,'ratio',now,occurrence,blockId||null,taskDay||occurrence);
+  const slot=calendarTaskBlock(task,blockId,occurrence);
+  startBlockFocus(state,task.id,timing.available,'ratio',now,occurrence,blockId||null,taskDay||occurrence,slot?.rhythm);
   if(persist())return {skipped};
   Object.assign(state,{activeTask,activeTaskDay,activeBundle,timer});
   state.history.length=historyLength;
@@ -6246,8 +6265,8 @@ function saveCalendarBlockFocus(task,blockId,occurrence,taskDay,timing,now,hando
   return null;
 }
 
-function calendarBlockRhythm(available){
-  const focus=calendarFocusBudget(available),rest=available-focus;
+function calendarBlockRhythm(available,rhythm){
+  const focus=calendarFocusBudget(available,rhythm),rest=available-focus;
   return `${durationWords(focus)} focus${rest?` + ${durationWords(rest)} rest`:''}`;
 }
 
@@ -6260,6 +6279,8 @@ function updateBlockPreview(now){
   const blocked=Boolean(task?.waitingFor||prerequisites.length);
   start.disabled=!timing?.available||blocked;
   const slot=task&&calendarTaskBlock(task,block,occurrence);
+  const rhythm=$('#calendar-booking-rhythm');
+  if(rhythm&&rhythm!==document.activeElement)rhythm.value=calendarRhythm(slot?.rhythm);
   const full=$('#start-full-block-focus');
   full.hidden=!timing||+slot.start>=now;
   full.disabled=blocked;
@@ -6276,7 +6297,7 @@ function updateBlockPreview(now){
   const waitingText=task?.waitingFor?`Waiting for ${task.waitingFor.subject}`:prerequisites.length?`Waiting on ${prerequisites.map(item=>item.text).join(', ')}`:'';
   if(waiting.textContent!==waitingText)waiting.textContent=waitingText;
   const message=!timing?'This booking is unavailable for focus.':!timing.available?'This booking ended. Use the full booked time to start a new session now.':
-    `${calendarBlockRhythm(timing.available)} ${timing.early?'if you start now':'within the remaining block'}.`;
+    `${calendarBlockRhythm(timing.available,slot?.rhythm)} ${timing.early?'if you start now':'within the remaining block'}.`;
   const label=$('#block-focus-time');
   if(label.textContent!==message)label.textContent=message;
   const actual=$('#block-actual-focus');
@@ -7710,7 +7731,7 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const deltas=comparison?[comparison.start,comparison.end].filter(Boolean):[];
   const timingText=deltas.map(item=>item.label).join(' · ');
   const timingBadge=timingText?`<span class="calendar-block-timing">${deltas.map(({direction,label})=>`<span data-direction="${direction}">${label}</span>`).join('')}</span>`:'';
-  const rhythm=task&&slot?`Planned ${calendarBlockRhythm(slot.minutes*60000)}`:'';
+  const rhythm=task&&slot?`Planned ${calendarBlockRhythm(slot.minutes*60000,slot.rhythm)}`:'';
   const displayTime=[time,rhythm,timingText,focusText,progress?.finishedEarly||progress?.overrunMs?progressLabel:'',...(links||[])].filter(Boolean).join(' · ');
   const density=mini?` data-agenda-density="${length<14?'marker':length<28?'compact':'full'}"`:
     timeline?timelineBlockAttributes(length,slot?.pinned&&!block.event?`${name} · Pinned`:name,displayTime,block.overlapping):'';
@@ -7734,7 +7755,7 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const pinned=slot?.pinned?', pinned':'';
   const label=`Open ${escape(title)}${important?', important':''}${pinned}${overlap}${links?.size?', linked work':''}${rhythm?`, ${escape(rhythm)}`:''}`;
   const offset=clipOffset+(continues&&slot?1440-slot.start.getHours()*60-slot.start.getMinutes():0);
-  const restBands=calendarRestBands(slot?.minutes,offset,length).map(({start,length:restLength})=>
+  const restBands=calendarRestBands(slot?.minutes,offset,length,slot?.rhythm).map(({start,length:restLength})=>
     `<i class="calendar-rest-band" aria-hidden="true" style="--rest-start:${start};--rest-length:${restLength}"></i>`).join('');
   const fill=calendarFocusFillMinutes(progress.focusMs,offset,length);
   const shade=`--focus-fill-minutes:${fill};--focus-fill:${100*fill/length}%;`;
@@ -12816,6 +12837,7 @@ root.addEventListener('change',event=>{
     else $('#task-priority').value=['2','3'].includes(event.target.dataset.previous)?event.target.dataset.previous:'4';
   }
   if(event.target.id==='task-priority')$('#task-important').checked=event.target.value==='1';
+  if(event.target.id==='calendar-booking-rhythm'){saveBookingRhythm(event.target);return;}
   if(event.target.name==='optional'&&event.target.form?.id==='task-editor-form')syncOptionalCutoff(event.target.form);
   if(['task-calendar-color','task-type'].includes(event.target.id))updateTaskColorFields(event.target.form);
   if(event.target.id==='task-type'){
