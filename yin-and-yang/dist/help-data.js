@@ -934,9 +934,10 @@ export const helpTopics = [
       'Enter `Minutes lost` to recover unfinished blocks that overlapped that part of today. For example, enter 90 to review the last hour and a half. Leave the field empty to review all missed blocks today.',
       'Set `Stop scheduling at` to your cutoff, such as 9 PM, and update the suggestions.',
       'Review the draft, including the original and proposed times and anything that could not fit. The planner can suggest two shorter slots or tomorrow when a block will not fit today. Uncheck moves you do not want.',
+      'When a missed regular task won’t fit today, Replan can suggest moving a flexible Optional block to tomorrow to make room. Optional moves appear first, with the minutes shifted out of today’s planning window. If you leave an optional block in place, uncheck any recovery move that needs its time.',
       'Apply the selected moves. Use Undo in the confirmation message if you want to reverse them.'],
     tip:'Suggestions respect timed commitments and their buffers, unavailable hours, your cutoff, and fixed blocks. Completed work and blocks with recorded focus stay in place.',
-    action:'replan', actionLabel:'Open Replan today', related:['tomorrow','workload'], keywords:'missed overdue reschedule split cutoff'
+    action:'replan', actionLabel:'Open Replan today', related:['tomorrow','workload'], keywords:'missed overdue reschedule split cutoff optional overload'
   },
   {
     id:'project-last-visit', group:'Calendar & planning', title:'See what changed since your last project visit',

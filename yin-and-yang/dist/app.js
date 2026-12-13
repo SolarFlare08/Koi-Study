@@ -10699,10 +10699,14 @@ function applyTradeoff(index){
 function replanMarkup(){
   const {day,moves,unplaced,pinned=[],lostFrom,lostUntil}=replanPreview;
   const date=new Date(day+'T12:00:00').toLocaleDateString([],{dateStyle:'long'});
+  const optionalByKey=new Map(moves.filter(move=>move.releasedMinutes).map(move=>[calendarFocusKey(move.taskId,day,move.blockId),move.title]));
+  const selectedStatus=replanSelectionSummary(moves,moves);
   const proposed=moves.map((move,index)=>`<li><label>
     <input type="checkbox" name="move" value="${index}" checked>
-    <span><strong>${escape(move.title)}</strong><small>Originally ${timeLabel(move.from)} · ${move.minutes} min</small>
-      <small>${move.day===day?'Today':'Tomorrow'} · ${move.parts.map(part=>`${timeLabel(part.to)}–${timeLabel(part.to+part.minutes)}`).join(' + ')}</small></span>
+    <span><strong>${escape(move.title)}${move.optional?' <span class="task-optional-badge">Optional</span>':''}</strong><small>Originally ${timeLabel(move.from)} · ${move.minutes} min</small>
+      <small>${move.day===day?'Today':'Tomorrow'} · ${move.parts.map(part=>`${timeLabel(part.to)}–${timeLabel(part.to+part.minutes)}`).join(' + ')}</small>
+      ${move.releasedMinutes?`<small>${minutesLabel(move.releasedMinutes)} of today’s schedule moves out of the way.</small>`:''}
+      ${move.requires?`<small>Requires moving ${escape(move.requires.map(key=>optionalByKey.get(key)).join(', '))}.</small>`:''}</span>
   </label></li>`).join('');
   const noRoom=unplaced.map(move=>`<li>${escape(move.title)} · ${move.minutes} min</li>`).join('');
   const durationFor=target=>moves.filter(move=>move.day===target).reduce((sum,move)=>sum+move.minutes,0);
@@ -10717,17 +10721,28 @@ function replanMarkup(){
       <button type="submit" class="text-button">Update suggestions</button>
     </form>
     ${rest}
-    ${moves.length?'<p>Choose which missed blocks to move. Each keeps its original duration.</p>':''}
-    ${moves.length?`<form id="replan-form"><ul class="replan-moves">${proposed}</ul><div class="panel-actions"><button type="submit" class="panel-primary">Apply selected moves</button></div></form>`:''}
+    ${moves.length?'<p>Choose which blocks to move. Each keeps its original duration.</p>':''}
+    ${moves.length?`<form id="replan-form"><ul class="replan-moves">${proposed}</ul>${selectedStatus?`<p data-replan-selection role="status">${escape(selectedStatus)}</p>`:''}<div class="panel-actions"><button type="submit" class="panel-primary">Apply selected moves</button></div></form>`:''}
     ${unplaced.length?`<div class="replan-unplaced"><h3>Couldn’t fit these blocks</h3><ul>${noRoom}</ul></div>`:''}
     ${pinned.length?`<div class="replan-pinned"><h3>Pinned in place</h3><ul>${pinned.map(block=>`<li>${escape(block.title)} · ${timeLabel(block.from)}</li>`).join('')}</ul></div>`:''}
     ${!moves.length&&!unplaced.length?`<p>${pinned.length?'No other missed blocks to move.':lostFrom===undefined?'No missed blocks for unfinished tasks today.':'No unfinished blocks to move in this window.'}</p>`:''}`;
+}
+function replanSelectionSummary(moves,selected){
+  if(!moves.some(move=>move.releasedMinutes))return '';
+  const released=selected.reduce((sum,move)=>sum+(move.releasedMinutes||0),0);
+  return released?`${minutesLabel(released)} of optional bookings shift out of today’s planning window with these selections.`:'No optional bookings will shift out of today’s planning window.';
 }
 function updateReplanApply(){
   const form=$('#replan-form'),settings=$('#replan-cutoff-form');
   if(!form||!settings)return;
   const fields=settings.elements;
-  form.querySelector('[type="submit"]').disabled=!form.querySelector('input:checked')||
+  const {day,moves}=replanPreview;
+  const selected=new FormData(form).getAll('move').map(index=>moves[Number(index)]).filter(Boolean);
+  const keys=new Set(selected.map(move=>calendarFocusKey(move.taskId,day,move.blockId)));
+  const blocked=selected.find(move=>move.requires?.some(key=>!keys.has(key)));
+  const status=form.querySelector('[data-replan-selection]');
+  if(status)status.textContent=blocked?`Select the optional moves required for “${blocked.title}”, or uncheck that move.`:replanSelectionSummary(moves,selected);
+  form.querySelector('[type="submit"]').disabled=!selected.length||Boolean(blocked)||
     !fields.lostMinutes.validity.valid||Number(fields.lostMinutes.value)!==replanLostMinutes||fields.cutoff.value!==state.replanCutoff;
 }
 function applyReplan(form){

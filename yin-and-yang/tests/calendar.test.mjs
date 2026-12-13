@@ -509,6 +509,46 @@ test('lost-time recovery stays inside the window and respects existing commitmen
   assert.equal(tasks.find(item=>item.id==='interrupted').time,'14:45');
 });
 
+test('replan can defer optional bookings to recover regular work and names each required move',()=>{
+  const now=new Date(2026,10,10,15),day=dayKey(now),tomorrow='2026-11-11';
+  const task=(id,time,estimate,extra={})=>({id,text:id,repeat:'none',date:day,time,estimate,...extra});
+  const tasks=[
+    task('missed','13:00',60),
+    task('optional-a','15:00',30,{optional:true}),
+    task('optional-b','15:30',30,{optional:true}),
+    task('pinned','16:00',30,{optional:true,pinnedOccurrences:[day]}),
+    task('fixed','16:30',30,{optional:true,flexibility:{mode:'fixed'}})
+  ];
+  const plan=replanToday(tasks,[],now,null,{cutoff:17*60});
+  assert.deepEqual(plan.moves.map(move=>[move.taskId,move.day,move.to]),[
+    ['optional-a',tomorrow,540],['optional-b',tomorrow,570],['missed',day,900]
+  ]);
+  assert.deepEqual(plan.moves.slice(0,2).map(move=>move.releasedMinutes),[30,30]);
+  assert.deepEqual(plan.moves[2].requires,[
+    calendarFocusKey('optional-a',day,null),calendarFocusKey('optional-b',day,null)
+  ]);
+  assert.equal(tasks[1].date,day);
+  moveTimedTaskBlock(tasks[1],day,null,plan.moves[0].day,plan.moves[0].parts);
+  assert.equal(tasks[0].time,'13:00');
+  assert.equal(tasks[1].date,tomorrow);
+  assert.equal(tasks[2].date,day);
+});
+
+test('replan keeps optional bookings in place when recovery fits or their dates are protected',()=>{
+  const now=new Date(2026,10,10,15),day=dayKey(now);
+  const tasks=[
+    {id:'missed',text:'Required work',repeat:'none',date:day,time:'13:00',estimate:30},
+    {id:'due',text:'Optional today',repeat:'none',date:day,time:'15:00',estimate:30,optional:true,deadline:day},
+    {id:'study',text:'Optional study',repeat:'none',date:day,time:'15:30',estimate:30,optional:true,
+      flexibility:{mode:'flexible',tomorrow:false}}
+  ];
+  const booked=replanToday(tasks,[],now,null,{cutoff:17*60});
+  assert.deepEqual(booked.moves.map(move=>[move.taskId,move.day,move.to]),[['missed',day,960]]);
+  const overloaded=replanToday(tasks,[],now,null,{cutoff:16*60});
+  assert.deepEqual(overloaded.moves.map(move=>move.taskId),['missed']);
+  assert.notEqual(overloaded.moves[0].day,day);
+});
+
 test('the focus queue follows calendar blocks before unscheduled priority',()=>{
   const date=new Date(2026,10,10);
   const dated={id:'later',date:'2026-11-10',time:'14:00',repeat:'none'};

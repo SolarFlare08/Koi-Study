@@ -819,39 +819,86 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
   ].sort((a,b)=>a.start-b.start);
   const busy=busyFor(now,blocks);
   const busyTomorrow=options?busyFor(nextDate,calendarBlocks(tasks,nextDate)):[];
-  const missed=blocks.filter(block=>{
-    const missedTime=lostFrom===null?block.end<=elapsed:block.start<elapsed&&block.end>lostFrom;
-    return missedTime&&!block.task.waitingFor&&!block.continues&&block.task.id!==lockedTaskId&&openFocusBlock(block)&&
-      !focus.get(calendarFocusKey(block.task.id,block.occurrence,block.blockId));
-  });
+  const key=block=>calendarFocusKey(block.task.id,block.occurrence,block.blockId);
+  const movable=blocks.filter(block=>!block.task.waitingFor&&!block.continues&&
+    block.task.id!==lockedTaskId&&openFocusBlock(block)&&!focus.get(key(block)));
+  const missed=movable.filter(block=>lostFrom===null?block.end<=elapsed:block.start<elapsed&&block.end>lostFrom)
+    .sort((a,b)=>optionalOrder(a.task,b.task));
+  const deferred=new Set();
+  const optionalBookings=options?movable.filter(block=>block.task.optional&&block.start>=elapsed&&block.start<cutoff&&
+    (!block.task.deadline||block.task.deadline>=tomorrow)).flatMap(block=>{
+      const booking=calendarTaskBlock(block.task,block.blockId,block.occurrence);
+      const rules=booking?.flexibility;
+      return booking&&!booking.pinned&&rules?.mode!=='fixed'&&(rules?.mode!=='flexible'||rules.tomorrow)&&
+        block.start+booking.minutes<=minutesPerDay?[{block,booking}]:[];
+    }):[];
+  const limits=rules=>[rules?.earliest?timeMinutes(rules.earliest):0,
+    rules?.latest?Math.min(cutoff,timeMinutes(rules.latest)):cutoff];
+  const detailsFor=(block,minutes)=>({taskId:block.task.id,blockId:block.blockId||null,title:block.task.text,
+    from:block.start,minutes,...(block.task.optional?{optional:true}:{})});
+  const findParts=(occupied,from,until,minutes,split=false)=>{
+    const slots=openSlots(occupied,from,until);
+    const whole=slots.find(slot=>slot.end-slot.start>=minutes);
+    return whole?[{to:whole.start,minutes}]:split?splitAcrossTwoSlots(slots,minutes):null;
+  };
+  const reserve=(busy,parts)=>{
+    busy.push(...withCooldown(parts.map(part=>({start:part.to,end:part.to+part.minutes})),cooldown));
+    busy.sort((a,b)=>a.start-b.start);
+  };
   const moves=[], unplaced=[], pinned=[];
   for(const block of missed){
-    const {task,blockId,start}=block;
+    const {task,blockId}=block;
     const booking=calendarTaskBlock(task,blockId,block.occurrence);
     if(!booking)continue;
     const {minutes,flexibility}=booking;
-    const details={taskId:task.id,blockId:blockId||null,title:task.text,from:start,minutes};
+    const details=detailsFor(block,minutes);
     if(booking.pinned){pinned.push(details);continue;}
     if(flexibility?.mode==='fixed')continue;
-    const earliest=flexibility?.earliest?timeMinutes(flexibility.earliest):0;
-    const latest=flexibility?.latest?Math.min(cutoff,timeMinutes(flexibility.latest)):cutoff;
+    const [earliest,latest]=limits(flexibility);
     // Keep other original bookings occupied so applying a subset of the draft stays safe.
     const occupied=lostFrom!==null&&block.end>elapsed?
-      busy.filter(item=>item.task!==task||item.blockId!==blockId||item.occurrence!==block.occurrence):busy;
-    const slots=openSlots(occupied,Math.max(elapsed,earliest),latest);
-    const whole=slots.find(slot=>slot.end-slot.start>=minutes);
-    let parts=whole?[{to:whole.start,minutes}]:options?splitAcrossTwoSlots(slots,minutes):null;
+      busy.filter(item=>!item.task||key(item)!==key(block)):busy;
+    const from=Math.max(elapsed,earliest);
+    let parts=findParts(occupied,from,latest,minutes,Boolean(options));
+    let requires=[];
+    if(!parts&&!task.optional&&optionalBookings.length){
+      let available=occupied;
+      const draftTomorrow=[...busyTomorrow],candidates=[];
+      for(const {block:optional,booking} of optionalBookings){
+        const id=key(optional);
+        const busySlot=available.find(item=>item.task&&key(item)===id);
+        if(deferred.has(id)||!busySlot||busySlot.start>=latest||busySlot.end<=from)continue;
+        const [first,last]=limits(booking.flexibility);
+        const destination=findParts(draftTomorrow,Math.max(9*60,first),last,booking.minutes);
+        if(!destination)continue;
+        available=available.filter(item=>item!==busySlot);
+        candidates.push({id,busySlot,move:{...detailsFor(optional,booking.minutes),day:tomorrow,
+          to:destination[0].to,parts:destination,releasedMinutes:Math.min(optional.end,cutoff)-optional.start}});
+        reserve(draftTomorrow,destination);
+        parts=findParts(available,from,latest,minutes,true);
+        if(!parts)continue;
+        // Only include optional moves whose old blocks actually prevent this placement.
+        for(const {id,busySlot,move} of candidates){
+          if(!parts.some(part=>part.to<busySlot.end&&part.to+part.minutes>busySlot.start))continue;
+          moves.push(move);
+          requires.push(id);
+          deferred.add(id);
+          reserve(busyTomorrow,move.parts);
+        }
+        break;
+      }
+    }
     let targetDay=day, reserved=busy;
-    if(!parts&&options&&(flexibility?.mode!=='flexible'||flexibility.tomorrow)){
-      const next=openSlots(busyTomorrow,Math.max(9*60,earliest),latest).find(slot=>slot.end-slot.start>=minutes);
-      if(next){parts=[{to:next.start,minutes}];targetDay=tomorrow;reserved=busyTomorrow;}
+    if(!parts&&options&&(flexibility?.mode!=='flexible'||flexibility.tomorrow)&&(!task.optional||!task.deadline||task.deadline>=tomorrow)){
+      parts=findParts(busyTomorrow,Math.max(9*60,earliest),latest,minutes);
+      if(parts){targetDay=tomorrow;reserved=busyTomorrow;}
     }
     if(!parts){unplaced.push(details);continue;}
-    moves.push({...details,to:parts[0].to,...(options?{day:targetDay,parts}:{})});
-    reserved.push(...withCooldown(parts.map(part=>({start:part.to,end:part.to+part.minutes})),cooldown));
-    reserved.sort((a,b)=>a.start-b.start);
+    moves.push({...details,to:parts[0].to,...(options?{day:targetDay,parts}:{}),...(requires.length?{requires}:{})});
+    reserve(reserved,parts);
   }
-  return {day,moves,unplaced,...(pinned.length?{pinned}:{}),...(lostFrom===null?{}:{lostFrom,lostUntil:Math.floor(elapsed)})};
+  const suggestions=moves.sort((a,b)=>Number(Boolean(b.optional))-Number(Boolean(a.optional)));
+  return {day,moves:suggestions,unplaced,...(pinned.length?{pinned}:{}),...(lostFrom===null?{}:{lostFrom,lostUntil:Math.floor(elapsed)})};
 }
 
 export function applyCalendarReplan(task,sourceDay,move){

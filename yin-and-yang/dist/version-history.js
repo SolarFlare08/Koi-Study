@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.1',date:'2026-12-12',title:'Replan optional blocks first',changes:[
+    'When missed work won’t fit today, Replan can suggest moving optional bookings to tomorrow. Review the time freed and approve each move, including any move that needs a freed slot.'
+  ]},
   {version:'7.1.0',date:'2026-12-12',title:'Optional tasks',changes:[
     'Mark tasks Optional from the task editor or Calendar. They stay visible on your schedule, and Garden puts unscheduled optional work after regular tasks unless pinned.'
   ]},
