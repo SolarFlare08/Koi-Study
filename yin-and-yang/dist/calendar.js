@@ -564,6 +564,11 @@ export function calendarBlocks(tasks, date, events=[]) {
   return layoutBlocks(blocks);
 }
 
+export function focusPlanAgendaRange(date,earlier=false){
+  const now=clockMinute(date);
+  return {now,start:now-(earlier?5:2)*60,end:now+7*60};
+}
+
 // A rolling agenda has a single time axis, even when its source days are separate.
 export function calendarAgendaWindow(tasks,events,now,start,end){
   const days=[],visible=[],previous=new Map();

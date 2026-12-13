@@ -381,7 +381,8 @@ export const helpTopics = [
   {
     id:'focus-queue', group:'Focus & rest', title:'See today’s Calendar and order your focus tasks',
     summary:'Review today’s bookings alongside unfinished work, choose a task, or pin a focus order.',
-    steps:['In Garden, click `Current task` below the timer to open `Today’s plan`. The Calendar shows all-day items and timed blocks in time order. Select a block to see its details or choose `Open Calendar` to change the schedule.',
+    steps:['In Garden, click `Current task` below the timer to open `Today’s plan`. The agenda opens at the timed blocks from two hours ago through seven hours ahead, including blocks across midnight. Choose `5h back` for more history or `Now` to reset the window. Scroll up for today’s all-day items.',
+      'Select a block to see its details or choose `Open Calendar` to see or change the full schedule.',
       'Under `Unfinished work`, choose `Focus order`, `Unscheduled`, `Overdue`, or `Later & on hold`. Overdue includes passed deadlines. Unscheduled shows work without a time booked today or later.',
       'Select a ready task to focus on, or open a later or held task to edit it. In `Focus order`, drag rows or use their up/down arrows to pin a custom order for today.',
       'Choose `Use calendar order` to restore automatic ordering. Calendar blocks come first, followed by unscheduled tasks in priority order.',

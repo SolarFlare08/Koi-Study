@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.11',date:'2026-12-13',title:'Open Today’s plan around the current time',changes:[
+    'The agenda opens with two hours of recent blocks and seven hours ahead, even across midnight. Expand to five hours back or choose Now to reset the window.'
+  ]},
   {version:'7.1.10',date:'2026-12-12',title:'Turn Weekly Review into future schedule edits',changes:[
     'Preview and apply estimate or time changes for recurring work that repeatedly runs over or moves. The preview flags conflicts, and past occurrences and saved exceptions keep their times.'
   ]},

@@ -233,6 +233,20 @@
 .focus-plan-calendar > header { margin: 12px 16px 5px; }
 #focus-plan-open-calendar { display: inline-flex; align-items: center; gap: 5px; color: var(--ui-accent); font-size: 11px; }
 #focus-plan-open-calendar svg { width: 12px; height: 12px; }
+.focus-plan-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0 16px 6px;
+  padding-block: 4px;
+  border-block: 1px solid var(--surface-line);
+  color: var(--surface-muted);
+  font-size: 11px;
+}
+.focus-plan-window span { margin-inline-end: auto; }
+.focus-plan-window button { padding: 4px 6px; border-radius: 5px; color: var(--ui-accent); }
+.focus-plan-window button:is(:hover,[aria-pressed="true"]) { background: var(--surface-raised); }
 .focus-plan-agenda, .focus-plan-work { overflow: auto; scrollbar-width: thin; }
 .focus-plan-agenda { padding: 5px 16px 16px; }
 .focus-plan-work { padding: 12px 16px 16px; }
@@ -241,6 +255,11 @@
 .focus-plan-timeline { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .focus-plan-timeline li { display: grid; grid-template-columns: 54px minmax(0,1fr); align-items: start; }
 .focus-plan-timeline time { padding: 9px 4px 0 0; color: var(--surface-muted); font: 11px/1.3 'DM Sans',sans-serif; white-space: nowrap; }
+.focus-plan-timeline time small { display: block; font-size: 10px; }
+.focus-plan-timeline .focus-plan-now { align-items: center; color: var(--ui-accent); font-size: 11px; }
+.focus-plan-now time { padding-top: 0; color: inherit; }
+.focus-plan-now strong { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.focus-plan-now strong::after { content: ''; flex: 1; border-top: 1px solid currentColor; opacity: .45; }
 .focus-plan-entry {
   display: flex;
   width: 100%;

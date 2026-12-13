@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAgendaWindow, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAgendaWindow, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusPlanAgendaRange, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
 import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {ritualComplete} from '../dist/daily-rituals.js';
@@ -169,6 +169,23 @@ test('resizing and then moving checked-off work preserves the adjusted duration 
   assert.equal(undoMove(state),true);
   assert.equal(undoResize(state),true);
   assert.equal(checkedOffSessions(state.taskActivity)[0].focusMs,45*60000);
+});
+
+test('Today’s plan shows recent and upcoming bookings across midnight',()=>{
+  const date=new Date(2026,11,13,0,30);
+  const range=focusPlanAgendaRange(date);
+  assert.deepEqual(range,{now:30,start:-90,end:450});
+  const task=(id,date,time,estimate=30)=>({id,text:id,date,time,estimate});
+  const bookings=[
+    task('earlier','2026-12-12','21:00'),
+    task('overnight','2026-12-12','23:45',60),
+    task('morning','2026-12-13','07:00'),
+    task('outside','2026-12-13','07:30')
+  ];
+  const agenda=({start,end})=>calendarAgendaWindow(bookings,[],date,start,end)
+    .flatMap(day=>day.entries.map(entry=>entry.block.task.id));
+  assert.deepEqual(agenda(range),['overnight','morning']);
+  assert.deepEqual(agenda(focusPlanAgendaRange(date,true)),['earlier','overnight','morning']);
 });
 
 test('Garden agenda merges overnight cards by booking identity and lays out overlaps across dates',()=>{

@@ -82,7 +82,7 @@ import {taskReminderHeld,tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
 import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
 import {taskScheduleOn} from './state.js';
-import {calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
+import {calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences,focusPlanAgendaRange} from './calendar.js';
 import {calendarRestBands,overlappingBlockGroups,setCalendarBookingRhythm} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,recordWaitingReply,waitingForRecord} from './task-readiness.js';
@@ -6488,18 +6488,24 @@ const focusPlanViews={
   other:{title:'Later & on hold',empty:'No later or held tasks to review.'}
 };
 let focusPlanView='order';
+let focusPlanEarlier=false;
 
-function focusPlanCalendar(date,tasks,blocks,events){
+function focusPlanCalendar(date,tasks,events){
   const today=dayKey(date);
   const showTasks=!state.hiddenCalendars.includes('tasks');
-  const timed=blocks.filter(block=>block.event||showTasks);
-  if(showTasks){
-    for(const ritual of scheduledRituals(state.ritualSchedules,date,'timed')){
-      const {time,minutes}=state.ritualSchedules[ritual],start=timeMinutes(time);
-      timed.push({ritual,start,end:Math.min(1440,start+minutes)});
+  const range=focusPlanAgendaRange(date,focusPlanEarlier);
+  const days=calendarAgendaWindow(showTasks?tasks:[],events,date,range.start,range.end);
+  const timed=days.flatMap(({date,offset,from,to,entries})=>{
+    const key=dayKey(date),items=entries.map(({block})=>({block,date,at:offset+block.start}));
+    if(showTasks){
+      for(const ritual of scheduledRituals(state.ritualSchedules,date,'timed')){
+        const {time,minutes}=state.ritualSchedules[ritual],start=timeMinutes(time);
+        const end=Math.min(1440,start+minutes);
+        if(end>from&&start<to)items.push({block:{ritual,start,end},date,at:offset+start});
+      }
     }
-    timed.sort((a,b)=>a.start-b.start||a.end-b.end);
-  }
+    return items.map(item=>({...item,key}));
+  }).sort((a,b)=>a.at-b.at||a.block.end-b.block.end);
   const calendarItem=(title,label,attrs,tone,done=false)=>
     `<button type="button" class="focus-plan-entry" ${attrs} ${tone} data-done="${done}" aria-haspopup="dialog">
       <span><strong>${escape(title)}</strong><small>${escape(label)}${done?' · Done':''}</small></span>${icon('right')}</button>`;
@@ -6512,15 +6518,22 @@ function focusPlanCalendar(date,tasks,blocks,events){
     const ritualsToday=renderDailyRituals(today,scheduledRituals(state.ritualSchedules,date,'allDay'),false);
     if(ritualsToday)dayItems.push(ritualsToday);
   }
+  const now=`<li class="focus-plan-now"><time datetime="${today}T${timeValue(range.now)}">${timeLabel(range.now)}</time><strong>Now</strong></li>`;
+  const nowIndex=timed.findIndex(item=>item.at>range.now);
   return `${dayItems.length?`<section class="focus-plan-all-day" aria-label="All-day items"><h4>All day</h4>${dayItems.join('')}</section>`:''}
-    ${timed.length?`<ol class="focus-plan-timeline">${timed.map(block=>{
+    ${timed.length?`<ol class="focus-plan-timeline">${timed.map(({block,date,key},index)=>{
       const {event,task,ritual,blockId,occurrence}=block;
       const label=calendarBlockTimeLabel(block);
-      const item=ritual?renderDailyRituals(today,[ritual],false):event?eventItem(event,label):
+      const item=ritual?renderDailyRituals(key,[ritual],false):event?eventItem(event,label):
         calendarItem(task.text,label,`data-focus-plan-block data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${escape(occurrence)}" data-task-day="${escape(block.taskDay)}"`,
           taskColorAttributes(taskDisplayColor(task)),!openFocusBlock(block));
-      return `<li><time datetime="${timeValue(block.start)}">${timeLabel(block.start)}</time>${item}</li>`;
-    }).join('')}</ol>`:'<p class="workspace-empty">No timed blocks today.</p>'}`;
+      const weekday=key===today?'':`<small>${escape(weekdayFormat.format(date))}</small>`;
+      return `${index===nowIndex?now:''}<li><time datetime="${key}T${timeValue(block.start)}">${weekday}${timeLabel(block.start)}</time>${item}</li>`;
+    }).join('')}${nowIndex<0?now:''}</ol>`:'<p class="workspace-empty">No timed blocks in this window.</p>'}`;
+}
+function scrollFocusPlanAgenda(panel){
+  const agenda=panel?.querySelector('.focus-plan-agenda'),timeline=agenda?.querySelector('.focus-plan-timeline');
+  if(timeline)agenda.scrollTop+=timeline.getBoundingClientRect().top-agenda.getBoundingClientRect().top-5;
 }
 
 function focusTaskPicker(){
@@ -6559,7 +6572,12 @@ function focusTaskPicker(){
     <div class="focus-plan-layout">
       <section class="focus-plan-calendar" aria-labelledby="focus-plan-calendar-heading">
         <header><h3 id="focus-plan-calendar-heading">Calendar</h3><button type="button" class="text-button" id="focus-plan-open-calendar">Open Calendar ${icon('external')}</button></header>
-        <div class="focus-plan-agenda">${focusPlanCalendar(date,tasks,blocks,events)}</div>
+        <div class="focus-plan-window">
+          <span>${focusPlanEarlier?5:2}h back · 7h ahead</span>
+          <button type="button" class="text-button" id="focus-plan-earlier" aria-pressed="${focusPlanEarlier}" aria-label="Show up to 5 hours back">5h back</button>
+          <button type="button" class="text-button" id="focus-plan-now" aria-label="Return to the current time window">Now</button>
+        </div>
+        <div class="focus-plan-agenda" tabindex="0" aria-label="Calendar around the current time">${focusPlanCalendar(date,tasks,events)}</div>
       </section>
       <section class="focus-plan-work" aria-labelledby="focus-plan-work-heading">
         <header><h3 id="focus-plan-work-heading">Unfinished work</h3><button type="button" class="panel-primary" id="focus-task-add">Add task</button></header>
@@ -7557,7 +7575,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='day-recap')recapMove=null;
   if(id==='capture')activeCaptureContext=currentCaptureContext();
   if(id==='focus-goal')goalTimer=state.timer;
-  if(id==='focus-task')focusPlanView='order';
+  if(id==='focus-task'){focusPlanView='order';focusPlanEarlier=false;}
   if(id==='appearance')seasonPreview=effectiveAppearance.season;
   if(id==='garden-studio')studio.open();
   if(id==='task-types')taskTypeEditorBaseline=JSON.stringify(state.taskTypeCatalog);
@@ -7611,6 +7629,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   const initialFocus=panel.classList.contains('garden-settings-panel')||['replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','project-context','schedule-drop','garden-landmark','garden-comparison','garden-studio','garden-tools','focus-task'].includes(id)||id==='task-editor'&&editingTaskId?panel.querySelector('#panel-title'):firstControl;
   if(initialFocus.id==='panel-title')initialFocus.tabIndex=-1;
   if(!annotationForm||!annotationDraft.focus())initialFocus.focus({preventScroll:true});
+  if(id==='focus-task')scrollFocusPlanAgenda(panel);
 }
 function closePanel(restore=true,taskEditsResolved=false){
   if(activePanel==='garden-studio'&&!studio.canLeave())return false;
@@ -12727,6 +12746,13 @@ root.addEventListener('click',e=>{
     return;
   }
   if(activePanel==='focus-task'){
+    if(btn.id==='focus-plan-earlier'||btn.id==='focus-plan-now'){
+      focusPlanEarlier=btn.id==='focus-plan-earlier'&&!focusPlanEarlier;
+      refreshPanel();
+      scrollFocusPlanAgenda(visiblePanel());
+      $(`#${btn.id}`)?.focus({preventScroll:true});
+      return;
+    }
     if(Object.hasOwn(focusPlanViews,btn.dataset.focusPlanView)){
       if(focusPlanView===btn.dataset.focusPlanView)return;
       focusPlanView=btn.dataset.focusPlanView;
