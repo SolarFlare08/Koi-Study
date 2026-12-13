@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.5',date:'2026-12-12',title:'Choose what a Calendar checkoff credits',changes:[
+    'Review actual time after checking off a booked task. Credit the whole block, count only its planned focus, or enter an exact range. The whole booking remains the default and the plan stays in place.'
+  ]},
   {version:'7.1.4',date:'2026-12-12',title:'Choose a rhythm for one Calendar block',changes:[
     'Choose longer breaks, short frequent breaks, or uninterrupted focus from a task block. The timeline, resize preview, and timer use the selected rhythm. Repeating tasks can use a different rhythm for one occurrence.'
   ]},

@@ -7,12 +7,41 @@ import {ritualComplete} from '../dist/daily-rituals.js';
 import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
-import {checkedOffSessions,editCheckedOffTime,moveCheckedOffTime} from '../dist/focus-replay.js';
+import {checkedOffSessions,editCheckedOffTime,moveCheckedOffTime,setCheckedOffCredit} from '../dist/focus-replay.js';
 import {calendarBookingDragLabel,calendarRestBands,setCalendarBookingRhythm,taskCheckoffBooking,tasksWithinTime} from '../dist/calendar.js';
 import {checkedOffPlacement} from '../dist/checked-off-drag.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('checkoff credit can use booked focus or an exact range without changing the booking',()=>{
+  const day='2026-12-12',at=time=>+new Date(day+'T'+time),now=at('14:00');
+  const state=freshState();
+  const task={id:'report',text:'Report',date:day,time:'16:00',estimate:60,bookingRhythm:'longer',repeat:'none',done:false};
+  state.tasks=[task];
+  const bookedTime={from:at('16:00'),to:at('17:00'),occurrence:day,blockId:null,focusDuration:45*60000};
+  const undoCompletion=recordTaskCompletion(state,task,true,workDate(day),now,bookedTime);
+  const session=profile=>checkedOffSessions(profile.taskActivity)[0];
+  const expected=profile=>({...session(profile).segments[0],creditMode:session(profile).creditMode});
+  assert.equal(session(state).creditMode,'whole');
+  assert.equal(session(state).segments[0].at,at('13:00'));
+  const useFocus=setCheckedOffCredit(state,'report:once',expected(state),'focus',null,now);
+  assert.equal(session(state).segments[0].at,at('13:15'));
+  assert.equal(session(state).finishedAt,now);
+  assert.equal(undoCompletion(state),false);
+  const useActual=setCheckedOffCredit(state,'report:once',expected(state),'actual',{at:at('09:10'),end:at('09:30')},now);
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  assert.equal(session(restored).focusMs,20*60000);
+  assert.equal(session(restored).creditMode,'actual');
+  assert.equal(restored.tasks[0].time,'16:00');
+  assert.deepEqual(restored.taskActivity[0].bookedTime,bookedTime);
+  assert.equal(useFocus(restored),false);
+  assert.equal(useActual(restored),true);
+  assert.equal(session(restored).creditMode,'focus');
+  assert.equal(useFocus(restored),true);
+  assert.equal(session(restored).creditMode,'whole');
+  assert.equal(undoCompletion(restored),true);
+});
 
 test('booking drag previews use the timer split and distinguish tasks from events',()=>{
   const date=workDate('2026-12-11');

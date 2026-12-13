@@ -1,4 +1,5 @@
 import {sessionTaskHandoffs} from './session-handoff.js';
+import {calendarFocusBudget} from './state.js';
 
 const actions=new Set(['start','pause','park','resume','switch','pair','unpair','pair-finish','overtime','finish','early','skip']);
 const stops=new Set(['pause','park','finish','early','skip']);
@@ -182,19 +183,26 @@ export function replaySessions(history,timer,now,mode='focus'){
   });
 }
 
+export const checkoffCreditLabels={whole:'Whole block',focus:'Focus only',actual:'Enter actual time'};
+
 export function checkedOffSessions(completions){
-  return completions.flatMap(({id,taskId,text,projectId,at,bookedTime,actualStart,actualDuration})=>{
+  return completions.flatMap(({id,taskId,text,projectId,at,bookedTime,actualStart,actualDuration,creditMode})=>{
     const {from,to,occurrence,blockId}=bookedTime||{};
     if(!isDay(occurrence)||!Number.isFinite(from)||!Number.isFinite(to)||to<=from||
         Math.abs(from)>8.64e15||Math.abs(to)>8.64e15||to-from>25*3600000)return [];
     const bookedDuration=to-from;
-    const duration=Number.isFinite(actualDuration)&&actualDuration>0&&actualDuration<=25*3600000?actualDuration:bookedDuration;
+    const bookedFocus=Number.isFinite(bookedTime.focusDuration)&&bookedTime.focusDuration>0&&bookedTime.focusDuration<=bookedDuration?
+      bookedTime.focusDuration:calendarFocusBudget(bookedDuration);
+    const custom=Number.isFinite(actualDuration)&&actualDuration>0&&actualDuration<=25*3600000;
+    const mode=Object.hasOwn(checkoffCreditLabels,creditMode)?creditMode:custom?'actual':'whole';
+    const duration=mode==='focus'?bookedFocus:mode==='actual'&&custom?actualDuration:bookedDuration;
     const checkedOffEarly=Number.isFinite(at)&&at<from;
     const moved=Number.isFinite(actualStart)&&Math.abs(actualStart)<=8.64e15&&actualStart+duration<=8.64e15;
     const start=moved?actualStart:checkedOffEarly?at-duration:from;
     const finish=start+duration;
     return [{id:`checked-off:${id}`,completionId:id,taskId,taskTitle:text,projectId,mode:'focus',outcome:'completed',
-      checkedOff:true,checkedOffEarly,checkedOffMoved:moved,focusMs:duration,finishedAt:finish,calendarBlock:{occurrence,blockId},
+      checkedOff:true,checkedOffEarly,checkedOffMoved:moved,creditMode:mode,bookedDuration,bookedFocus,focusMs:duration,
+      finishedAt:finish,calendarBlock:{occurrence,blockId},
       events:[],segments:[{at:start,end:finish,taskId,title:text,projectId}]}];
   });
 }
@@ -213,22 +221,47 @@ export function editCheckedOffTime(state,id,expected,{at:start,end},now=Date.now
   if(!span||span.at!==expected.at||span.end!==expected.end||
       (start===span.at&&end===span.end)||!Number.isFinite(start)||!Number.isFinite(end)||
       Math.abs(start)>8.64e15||end>Math.min(now,8.64e15)||duration<=0||duration>25*3600000)return null;
+  const mode=duration===session.focusMs?session.creditMode:'actual';
+  return changeCheckoff(state,completion,{start,mode,duration:mode==='actual'?duration:undefined});
+}
+
+export function setCheckedOffCredit(state,id,expected,mode,manual,now=Date.now()){
+  const completion=state.taskActivity.find(item=>item.id===id);
+  const session=completion&&checkedOffSessions([completion])[0];
+  const span=session?.segments[0];
+  if(!span||span.at!==expected.at||span.end!==expected.end||
+      session.creditMode!==expected.creditMode||!Object.hasOwn(checkoffCreditLabels,mode))return null;
+  if(mode==='actual'){
+    const {at:start,end}=manual||{}, duration=end-start;
+    if(!Number.isFinite(start)||!Number.isFinite(end)||Math.abs(start)>8.64e15||
+      end>Math.min(now,8.64e15)||duration<=0||duration>25*3600000)return null;
+    return changeCheckoff(state,completion,{start,duration,mode});
+  }
+  const duration=mode==='focus'?session.bookedFocus:session.bookedDuration;
+  const start=session.checkedOffMoved?span.at:undefined;
+  if(start!==undefined&&start+duration>Math.min(now,8.64e15))return null;
+  return changeCheckoff(state,completion,{start,mode});
+}
+
+function changeCheckoff(state,completion,next){
   const booking=JSON.stringify(completion.bookedTime);
+  const id=completion.id;
+  const before={start:completion.actualStart,duration:completion.actualDuration,mode:completion.creditMode};
+  if(before.start===next.start&&before.duration===next.duration&&before.mode===next.mode)return null;
   const apply=(latest,expected,next)=>{
     const current=latest.taskActivity.find(item=>item.id===id);
     if(!current||current.at!==completion.at||JSON.stringify(current.bookedTime)!==booking||
-        current.actualStart!==expected.start||current.actualDuration!==expected.duration)return false;
-    const updated={...current,actualStart:next.start,actualDuration:next.duration};
+        current.actualStart!==expected.start||current.actualDuration!==expected.duration||current.creditMode!==expected.mode)return false;
+    const updated={...current,actualStart:next.start,actualDuration:next.duration,creditMode:next.mode};
     if(next.start===undefined)delete updated.actualStart;
     if(next.duration===undefined)delete updated.actualDuration;
+    if(next.mode===undefined)delete updated.creditMode;
     latest.taskActivity=latest.taskActivity.map(item=>item===current?updated:item);
     return true;
   };
-  const before={start:completion.actualStart,duration:completion.actualDuration};
-  const after={start,duration:duration===completion.bookedTime.to-completion.bookedTime.from?undefined:duration};
-  apply(state,before,after);
-  const undo=latest=>apply(latest,after,before);
-  undo.redo=latest=>apply(latest,before,after);
+  apply(state,before,next);
+  const undo=latest=>apply(latest,next,before);
+  undo.redo=latest=>apply(latest,before,next);
   return undo;
 }
 
