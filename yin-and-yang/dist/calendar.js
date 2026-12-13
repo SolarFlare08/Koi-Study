@@ -1,4 +1,4 @@
-import {calendarFocusBudget,calendarRestMs,canExtendCalendarTimer,dayKey, normalizeSeriesSchedule, repeatSettings, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
+import {calendarFocusBudget,calendarRestMs,canExtendCalendarTimer,dayKey, normalizeSeriesSchedule, optionalCutoffPassed, repeatSettings, taskDroppedOn, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
 
 export function calendarRestBands(minutes, offset=0, length=minutes){
   const bands=[];
@@ -147,7 +147,7 @@ export function scheduledTaskTime(task,occurrence){
 const scheduledTaskMinutes=(task,occurrence)=>task.occurrenceMinutes?.[occurrence]??(taskScheduleOn(task,occurrence).minutes||task.estimate||defaultBlockMinutes);
 
 export function calendarTaskBlock(task,blockId,occurrence){
-  if(task.skipped)return null;
+  if(task.skipped||taskDroppedOn(task,occurrence))return null;
   const date = new Date(`${occurrence}T00:00:00`);
   const entry = blockId
     ? task.blocks?.find(block => block.id === blockId && block.date === occurrence)
@@ -517,6 +517,7 @@ export function calendarBlocks(tasks, date, events=[]) {
   for (const task of tasks) {
     if(task.skipped)continue;
     for (const day of [today,yesterday]) {
+      if(taskDroppedOn(task,day))continue;
       const schedules=(task.blocks||[]).filter(entry=>entry.date===day&&(!entry.taskDay||!task.excludedDays?.includes(entry.taskDay)));
       const time=scheduledTaskTime(task,day);
       if(time&&taskOccursOn(task,day===today?date:previous))schedules.push({time,minutes:scheduledTaskMinutes(task,day)});
@@ -568,12 +569,12 @@ export function calendarAgendaWindow(tasks,events,now,start,end){
 }
 
 export function openFocusBlock({task,occurrence,taskDay=occurrence}){
-  return !task.done&&!task.skipped&&task.completedOn!==taskDay&&!task.completions?.includes(taskDay);
+  return !task.done&&!task.skipped&&!taskDroppedOn(task,occurrence)&&task.completedOn!==taskDay&&!task.completions?.includes(taskDay);
 }
 
 export function calendarAllDayTasks(tasks,date,showCompleted){
   const day=dayKey(date);
-  return tasks.filter(task=>!task.skipped&&!taskScheduleOn(task,day).time&&(taskOccursOn(task,date)||!task.date&&task.deadline===day)&&
+  return tasks.filter(task=>!task.skipped&&!taskDroppedOn(task,day)&&!taskScheduleOn(task,day).time&&(taskOccursOn(task,date)||!task.date&&task.deadline===day)&&
     (showCompleted||taskStatus(task,date)!=='done'));
 }
 
@@ -597,6 +598,7 @@ export function nextCalendarWorkDay(from,{tasks,events,showCompleted=false,hasFo
   for(const task of tasks){
     if(task.skipped)continue;
     for(const block of task.blocks||[]){
+      if(taskDroppedOn(task,block.date))continue;
       const start=parse(block.date);
       add(start,shiftDay(start,timeMinutes(block.time)+block.minutes>minutesPerDay?2:1));
     }
@@ -609,7 +611,7 @@ export function nextCalendarWorkDay(from,{tasks,events,showCompleted=false,hasFo
       const start=parse(rule.date),spacing=spacingDays(rule);
       const base=new Date(Math.max(+start,+next));
       const candidateEnd=spacing?shiftDay(base,spacing*(exceptions+1)+2):shiftDay(start,rule.time?2:1);
-      const endKey=[rule.repeatBefore,rules[index+1]?.from].filter(Boolean).sort()[0];
+      const endKey=[rule.repeatBefore,rules[index+1]?.from,task.optionalDroppedFrom].filter(Boolean).sort()[0];
       // A timed occurrence can continue one day past the end of its rule.
       const end=endKey?new Date(Math.min(+candidateEnd,+shiftDay(parse(endKey),rule.time?1:0))):candidateEnd;
       add(start,end);
@@ -659,6 +661,7 @@ export const taskReminderHeld=(task,now=Date.now())=>task.reminderHold===true&&t
 
 export function focusTaskHolds(task,day,tasksById,now=Date.now()){
   const holds=[];
+  if(optionalCutoffPassed(task,day))holds.push({kind:'optional-cutoff'});
   if(taskReminderHeld(task,now))holds.push({kind:'reminder',at:task.reminderAt});
   if(task.snoozedUntil>day)holds.push({kind:'snoozed',day:task.snoozedUntil});
   if(task.waitingFor)holds.push({kind:'waiting',subject:task.waitingFor.subject});
@@ -671,7 +674,7 @@ const optionalOrder=(a,b)=>Number(a.optional===true)-Number(b.optional===true);
 
 export function focusTaskQueue(tasks,date=new Date(),pinnedIds=[],tasksById=new Map(tasks.map(task=>[task.id,task]))){
   const day=dayKey(date);
-  const ready=tasks.filter(task=>!focusTaskHolds(task,day,tasksById,+date).length);
+  const ready=tasks.filter(task=>!taskDroppedOn(task,day)&&!focusTaskHolds(task,day,tasksById,+date).length);
   const scheduled=[...new Set(calendarBlocks(ready,date).filter(openFocusBlock).map(block=>block.task))];
   const queued=new Set(scheduled);
   const unscheduled=ready.filter(task=>!queued.has(task)&&taskStatus(task,date)==='todo');
@@ -820,7 +823,7 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
   const busy=busyFor(now,blocks);
   const busyTomorrow=options?busyFor(nextDate,calendarBlocks(tasks,nextDate)):[];
   const key=block=>calendarFocusKey(block.task.id,block.occurrence,block.blockId);
-  const movable=blocks.filter(block=>!block.task.waitingFor&&!block.continues&&
+  const movable=blocks.filter(block=>!block.task.waitingFor&&!block.continues&&!optionalCutoffPassed(block.task,day)&&
     block.task.id!==lockedTaskId&&openFocusBlock(block)&&!focus.get(key(block)));
   const missed=movable.filter(block=>lostFrom===null?block.end<=elapsed:block.start<elapsed&&block.end>lostFrom)
     .sort((a,b)=>optionalOrder(a.task,b.task));

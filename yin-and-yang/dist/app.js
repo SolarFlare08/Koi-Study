@@ -48,6 +48,7 @@ import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
 import {installCheckedOffDrag} from './checked-off-drag.js';
 import {calendarFocusBudget} from './state.js';
+import {optionalCutoffPassed,taskDroppedOn} from './state.js';
 import {installCalendarResize} from './calendar-resize.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
 import {installBatchMove} from './calendar-batch.js';
@@ -1568,7 +1569,7 @@ function focusedTask(date=new Date()){
   if(state.timer.mistakeId)return state.tasks.find(task=>task.id===state.timer.taskSnapshot?.id);
   if(state.timer.block)return state.tasks.find(task=>task.id===state.timer.block.taskId&&!task.waitingFor);
   const plan=state.timer.taskPlan;
-  const planned=plan&&plan.stage!=='final'&&state.tasks.find(task=>task.id===plan.taskId&&!task.skipped&&!task.waitingFor&&!taskReminderHeld(task,+date)&&taskStatus(task,date)!=='done');
+  const planned=plan&&plan.stage!=='final'&&state.tasks.find(task=>task.id===plan.taskId&&!task.skipped&&!task.waitingFor&&!taskReminderHeld(task,+date)&&!taskDroppedOn(task,dayKey(date))&&taskStatus(task,date)!=='done');
   if(planned)return planned;
   const queue=gardenFocusQueue(date);
   const sessionId=state.timer.mode==='focus'?state.timer.replay?.at(-1)?.taskId||state.timer.taskSnapshot?.id:null;
@@ -3079,6 +3080,7 @@ function checkTaskReminders(now){
   }
 }
 function reminderDetail(item){
+  if(item.kind==='optional-cutoff')return `Only if done by ${shortScheduleDate(item.day)}`;
   if(item.kind==='task')return taskReminderTime(item.at);
   if(item.kind==='follow-up')return `Waiting for ${item.subject} · ${shortScheduleDate(item.day)}`;
   if(item.kind==='renewal')return item.days?`Renews ${shortScheduleDate(item.day)}`:'Renews today';
@@ -3241,10 +3243,13 @@ function saveReminderSlot(form,button){
 }
 function taskReminderList(now){
   const reminders=reminderTasks(now);
+  const expired=gardenTasks().filter(task=>optionalCutoffPassed(task,dayKey(now)));
+  const review=expired.length?`<section><h3>Optional cutoffs passed</h3><ul>${expired.map(task=>
+    `<li><button type="button" data-edit-reminded-task="${escape(task.id)}"><strong>${escape(task.text)}</strong><small>Only if done by ${shortScheduleDate(task.optionalCutoff)}</small></button></li>`).join('')}</ul></section>`:'';
   const group=(heading,tasks)=>tasks.length?`<section><h3>${heading}</h3><ul>${tasks.map(task=>
     `<li><button type="button" data-edit-reminded-task="${escape(task.id)}"><strong>${escape(task.text)}</strong><small>${escape(taskReminderTime(task.reminderAt))}</small></button>
       <button type="button" class="text-button" data-clear-task-reminder="${escape(task.id)}" aria-label="Clear reminder for ${escape(task.text)}">Clear</button></li>`).join('')}</ul></section>`:'';
-  return group('Ready to revisit',reminders.filter(task=>task.reminderAt<=+now))+
+  return review+group('Ready to revisit',reminders.filter(task=>task.reminderAt<=+now))+
     group('Upcoming',reminders.filter(task=>task.reminderAt>+now))||
     '<p class="workspace-empty">No task reminders yet.</p>';
 }
@@ -5743,12 +5748,14 @@ function gardenTaskReadiness(task,archivedProject,now=new Date()){
     if(hold.kind==='reminder')return `Returns to the queue at ${taskReminderTime(hold.at)}.`;
     if(hold.kind==='snoozed')return `Snoozed until ${shortScheduleDate(hold.day)}.`;
     if(hold.kind==='waiting')return `Waiting for ${hold.subject}.`;
+    if(hold.kind==='optional-cutoff')return 'Review the optional cutoff before starting from Garden.';
     return `Blocked by ${hold.prerequisites.map(item=>item.text).join(', ')}.`;
   });
   if(archivedProject)reasons.push('This task belongs to an archived project.');
   const status=taskStatus(task,now);
   if(status!=='todo'&&!focusCalendarBlock(task,now)){
-    if(status==='done')reasons.push('Already completed.');
+    if(status==='skipped')reasons.push('Dropped or skipped.');
+    else if(status==='done')reasons.push('Already completed.');
     else if(!task.repeat||task.repeat==='none')reasons.push(`Scheduled for ${shortScheduleDate(task.date)}.`);
     else reasons.push('This repeating task has no occurrence scheduled today.');
   }
@@ -5774,6 +5781,45 @@ function taskJournalSources(ids,source){
     return entry?`<button type="button" data-open-journal-source="${escape(id)}">${escape(label)}</button>`:'<small>Journal entry unavailable</small>';
   }).join('')}</div>`;
 }
+function optionalCutoffField(task){
+  return `<label class="event-field" data-optional-cutoff ${task.optional?'':'hidden'}>Only if done by
+    <input type="date" name="optionalCutoff" value="${escape(task.optionalCutoff)}" ${task.optional?'':'disabled'}>
+  </label>`;
+}
+function syncOptionalCutoff(form,taskMode=true){
+  const field=form.querySelector('[data-optional-cutoff]');
+  const enabled=taskMode&&form.elements.optional.checked;
+  field.hidden=!enabled;
+  form.elements.optionalCutoff.disabled=!enabled;
+}
+function optionalCutoffReview(task){
+  if(!task||!optionalCutoffPassed(task,dayKey()))return '';
+  return `<section class="optional-cutoff-review" aria-labelledby="optional-review-title">
+    <h3 id="optional-review-title">Optional cutoff passed</h3>
+    <p>Only if done by ${shortScheduleDate(task.optionalCutoff)}. Choose what to do with this task.</p>
+    <div class="panel-actions">
+      <button type="button" class="text-button" data-optional-decision="drop">Drop task</button>
+      <button type="button" class="text-button" data-optional-decision="keep">Keep optional</button>
+      <button type="button" class="panel-primary" data-optional-decision="regular">Make regular</button>
+    </div>
+  </section>`;
+}
+function resolveOptionalCutoff(decision){
+  const task=state.tasks.find(item=>item.id===editingTaskId),day=dayKey();
+  if(!task||!optionalCutoffPassed(task,day))return;
+  if(decision==='drop'&&(focusTimerUsesTask(task.id)||state.courseSessions.some(item=>item.timer.courseContext.taskId===task.id))){
+    toast('End this task’s focus session before dropping it.');return;
+  }
+  if(confirmTaskEditorLeave(false,()=>resolveOptionalCutoff(decision)))return;
+  const capture=captureTaskChange(task,['optional','optionalCutoff','optionalDroppedFrom']);
+  task.optionalCutoff='';
+  if(decision==='regular')task.optional=false;
+  if(decision==='drop')task.optionalDroppedFrom=day;
+  const undo=capture();
+  if(!persist()){undo(state);return;}
+  closePanel();refreshTasks();
+  confirmChange({drop:'Optional task dropped.',keep:'Kept optional without a cutoff.',regular:'Changed to a regular task.'}[decision],undo);
+}
 function taskEditor(){
   const task=state.tasks.find(item=>item.id===editingTaskId);
   const values=task||taskDraft||{};
@@ -5789,6 +5835,8 @@ function taskEditor(){
   const completion=task?taskCompletionButton(task,taskOccurrence(lastAnchor),'task-detail-complete'):'';
   const labels=[...new Set([...state.plannerLabels,...state.tasks.flatMap(item=>item.labels||[])])];
   return `${header(escape(projectName),task?'Edit task':'Add task')}
+    ${optionalCutoffReview(task)}
+    ${task&&taskDroppedOn(task,dayKey())?'<p class="panel-subtle">Dropped after its optional cutoff.</p>':''}
     ${task?.skipped?'<p class="panel-subtle">Skipped · restore this task to put it back on your schedule.</p>':''}
     ${taskDraft?.seriesOccurrence?seriesEditLabel(taskDraft.seriesOccurrence,'series'):''}
     ${taskDraft?.seriesOccurrence&&task?.seriesSchedules?.length?'<p class="calendar-series-note">Changing the series schedule replaces earlier This and following settings. Skipped dates and booked blocks keep their dates.</p>':''}
@@ -5814,6 +5862,7 @@ function taskEditor(){
               <select id="task-calendar-color" name="calendarColor"><option value="">Automatic</option>${Object.entries(taskCalendarColors).map(([key,label])=>
                 `<option value="${key}" ${values.calendarColor===key?'selected':''}>${label}</option>`).join('')}<option value="custom" ${customCalendarColor(values.calendarColor)?'selected':''}>Custom</option></select>
             </label></div>
+          ${optionalCutoffField(values)}
           ${customColorFields(values.calendarColor,!customCalendarColor(values.calendarColor))}
           ${task?'':'<p class="task-type-default-status" data-task-type-default-status role="status"></p>'}
           ${taskTemplateFields(!task)}
@@ -6310,6 +6359,7 @@ function focusTaskPicker(){
     const [hold]=ready?[]:focusTaskHolds(task,today,tasksById,+date);
     const holdLabel=hold?.kind==='reminder'?`Reminder · ${taskReminderTime(hold.at)}`:hold?.kind==='snoozed'?`Snoozed until ${shortScheduleDate(hold.day)}`:
       hold?.kind==='waiting'?(hold.subject?`Waiting for ${hold.subject}`:'Waiting for a reply or material'):hold?.kind==='blocked'?'Blocked by prerequisites':
+      hold?.kind==='optional-cutoff'?'Review optional cutoff':
       !ready&&state.courseSessions.some(item=>item.timer.courseContext.taskId===task.id)?'Paused session':'';
     const dateLabel=todayStart!==undefined?timeLabel(todayStart):booked?`Booked ${shortScheduleDate(booked)}`:
       next===today?'Due today':next>today?shortScheduleDate(next):'No time set';
@@ -9504,7 +9554,7 @@ function finishOnePairedTask(id,button){
 function finishTaskFromDetails(button){
   const task=state.tasks.find(item=>item.id===button.dataset.finishTask);
   const day=new Date(button.dataset.completionDay+'T12:00:00');
-  if(!task||task.skipped||repeats(task)&&!taskOccursOn(task,day))return;
+  if(!task||task.skipped||taskDroppedOn(task,dayKey(day))||repeats(task)&&!taskOccursOn(task,day))return;
   const done=button.dataset.done!=='true';
   if((taskStatus(task,day)==='done')===done){
     if(activePanel==='focus-task')refreshPanel();
@@ -11411,6 +11461,7 @@ function calendarEventEditor(){
         <label class="event-field">Project<select name="projectId"><option value="">Inbox</option>${state.projects.filter(project=>!project.archived||project.id===projectId).map(project=>`<option value="${escape(project.id)}" ${project.id===projectId?'selected':''}>${escape(project.name)}</option>`).join('')}</select></label>
         <label class="event-all-day"><input type="checkbox" name="important" ${source&&taskPriority(source)===1?'checked':''}> Important</label>
         <label class="event-all-day"><input type="checkbox" name="optional" ${source?.optional?'checked':''}> Optional</label>
+        ${optionalCutoffField(source||{})}
       </div>
       ${calendarColorPicker('Color',color,inherited)}
       ${calendarColorPreview(title||`Untitled ${type}`,[allDay?'All day':timeLabel(timeMinutes(time(start))),type==='task'?'Tasks & rituals':state.calendars.find(item=>item.id===selectedCalendar)?.name,color?calendarColorName(color):type==='task'?'Task default':'Calendar default'].filter(Boolean).join(' · '),color||inherited)}
@@ -11433,6 +11484,7 @@ function syncCalendarEntry(form){
   form.querySelector('[data-save-calendar-entry]').textContent=eventDraft?.scope==='following'?'Save this and following':`Save ${type}`;
   for(const selector of ['[data-event-calendar]','[data-event-planning]'])form.querySelector(selector).hidden=task;
   form.querySelector('[data-entry-task]').hidden=!task;
+  syncOptionalCutoff(form,task);
   form.querySelector('[data-task-shorthand]').hidden=!task;
   form.querySelector('[data-event-end-date]').hidden=task&&allDay;
   elements.endDay.disabled=task&&allDay;
@@ -11520,7 +11572,7 @@ function saveCalendarEntry(form,submitter){
     const priorityLevel=fields.important||shorthand.important?1:existingTask&&taskPriority(existingTask)!==1?taskPriority(existingTask):4;
     task={prerequisiteIds:[],subtasks:[],comments:[],labels:[],...existingTask,
       projectId,sectionId:existingTask?.projectId===projectId?existingTask.sectionId||'':'',
-      priorityLevel,priority:priorityLevel!==4,optional:Object.hasOwn(fields,'optional'),
+      priorityLevel,priority:priorityLevel!==4,optional:Object.hasOwn(fields,'optional'),optionalCutoff:fields.optional?fields.optionalCutoff||'':'',
       id:existingTask?.id||crypto.randomUUID(),text:event.title,description:event.description,
       date:fields.startDay,time:allDay?'':fields.startTime,estimate:minutes,
       calendarColor:taskColorForEvent(color),...recurrence,
@@ -12036,6 +12088,9 @@ root.addEventListener('click',e=>{
       if(workspace==='crochet')crochet.focusProject(block.crochetSession.projectId);
     }
     return;
+  }
+  if(activePanel==='task-editor'&&e.target.closest('[data-optional-decision]')){
+    resolveOptionalCutoff(e.target.closest('[data-optional-decision]').dataset.optionalDecision);return;
   }
   if(activePanel==='task-reminders'){
     const edit=e.target.closest('[data-edit-reminded-task]');
@@ -12758,6 +12813,7 @@ root.addEventListener('change',event=>{
     else $('#task-priority').value=['2','3'].includes(event.target.dataset.previous)?event.target.dataset.previous:'4';
   }
   if(event.target.id==='task-priority')$('#task-important').checked=event.target.value==='1';
+  if(event.target.name==='optional'&&event.target.form?.id==='task-editor-form')syncOptionalCutoff(event.target.form);
   if(['task-calendar-color','task-type'].includes(event.target.id))updateTaskColorFields(event.target.form);
   if(event.target.id==='task-type'){
     applyTaskTypeDefaults(event.target.form);
@@ -13284,6 +13340,7 @@ root.addEventListener('submit',e=>{
       repeatEvery:Number(fields.get('repeatEvery'))||2,
       priority:priorityLevel!==4, priorityLevel,calendarColor:taskCalendarColor(fields.get('calendarColor')==='custom'?fields.get('customColor'):fields.get('calendarColor')),
       type:taskType(fields.get('taskType')),optional:fields.has('optional'),
+      optionalCutoff:fields.has('optional')?fields.get('optionalCutoff')||'':'',
       projectId:fields.get('projectId'), sectionId:fields.get('sectionId'), deadline:fields.get('deadline'),
       labels:taskLabels(fields.get('labels')),
       reminderAt:Number.isFinite(reminderAt)?reminderAt:null, reminderShown:existing?.reminderAt===reminderAt&&existing?.reminderShown===true,

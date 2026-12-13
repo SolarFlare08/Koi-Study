@@ -3,7 +3,7 @@ import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
 import {summarizeWeek,weeklyPlannedTime,weeklyProjectProgress,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
 import {installWeeklyReviewPrint} from './weekly-review-print.js';
-import {dayCapacityModes,dayKey,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
+import {dayCapacityModes,dayKey,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
 import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
 import {handoffLink,nextFocusSubtask} from './session-handoff.js';
@@ -106,15 +106,16 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   }
 
   function projectFor(task) { return state().projects.find(project=>project.id===task.projectId); }
-  function activeTasks({includeSkipped=false}={}) {
-    return state().tasks.filter(task=>!projectFor(task)?.archived&&(includeSkipped||!task.skipped));
+  function activeTasks({includeSkipped=false,includeDropped=false}={}) {
+    const today=dayKey();
+    return state().tasks.filter(task=>!projectFor(task)?.archived&&(includeSkipped||!task.skipped&&(includeDropped||!taskDroppedOn(task,today))));
   }
   function todayDate(task,now) { return nextTaskDate(task,now,true)===dayKey(now)||calendarBlocks([task],now).length>0; }
   function timeLayout() { return Boolean(calendarLayouts[layout]); }
 
   function matchingTasks(now=new Date()) {
     const tasks=view==='project'?state().tasks.filter(task=>task.projectId===selection):activeTasks({
-      includeSkipped:['inbox','label','filter','search'].includes(view)
+      includeSkipped:['inbox','label','filter','search'].includes(view),includeDropped:view==='calendar'
     });
     switch (view) {
       case 'calendar': return calendarProject==='all'?tasks:tasks.filter(task=>(projectFor(task)?.id||'inbox')===calendarProject);
@@ -191,6 +192,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
 
   function card(task, occurrence) {
     const current=occurrence||dayKey(), complete=taskStatus(task,parseDay(current))==='done';
+    const dropped=taskDroppedOn(task,dayKey());
     const project=projectFor(task), priority=taskPriority(task), recurring=task.repeat&&task.repeat!=='none';
     const title=escape(task.text), dateLabel=occurrence||task.date;
     const time=dateLabel&&scheduledTaskTime(task,dateLabel);
@@ -199,14 +201,14 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const waiting=!complete&&task.prerequisiteIds?.length
       ?unfinishedPrerequisites(task,new Map(state().tasks.map(item=>[item.id,item])))
       :[];
-    return `<article class="planner-task${complete?' planner-task-done':''}" data-task="${escape(task.id)}" ${taskColorAttributes(taskDisplayColor(task,state().taskTypeCatalog))} data-occurrence="${escape(current)}" data-priority="${priority}" draggable="${!task.skipped}">
-      <button type="button" class="planner-check" data-complete-task aria-pressed="${complete}" aria-label="${task.skipped?'Skipped':complete?'Reopen':'Complete'} ${title}" ${task.skipped?'disabled':''}>${task.skipped?'↷':complete?'✓':''}</button>
+    return `<article class="planner-task${complete?' planner-task-done':''}" data-task="${escape(task.id)}" ${taskColorAttributes(taskDisplayColor(task,state().taskTypeCatalog))} data-occurrence="${escape(current)}" data-priority="${priority}" draggable="${!task.skipped&&!dropped}">
+      <button type="button" class="planner-check" data-complete-task aria-pressed="${complete}" aria-label="${dropped?'Dropped':task.skipped?'Skipped':complete?'Reopen':'Complete'} ${title}" ${task.skipped||dropped?'disabled':''}>${task.skipped||dropped?'↷':complete?'✓':''}</button>
       <div class="planner-task-copy">
         <button type="button" class="planner-task-title" data-edit-task>${title}</button>
         ${task.description?`<p>${escape(task.description)}</p>`:''}
         <div class="planner-task-meta">
           ${task.skipped?'<span class="task-skip-badge">Skipped</span>':''}
-          ${task.optional?'<span class="task-optional-badge">Optional</span>':''}
+          ${dropped?'<span class="task-skip-badge">Dropped</span>':task.optional?`<span class="task-optional-badge">${optionalCutoffPassed(task,dayKey())?'Review optional cutoff':'Optional'}</span>`:''}
           ${taskTypeBadge(task,state().taskTypeCatalog)}
           ${dateLabel?`<span class="planner-task-date${dateLabel<dayKey()&&!complete?' is-overdue':''}">${icon('today')} ${dateLabel===dayKey()?'Today':dateLabel===dayKey(shiftDay(new Date(),1))?'Tomorrow':plainDate(dateLabel)}${time&&dateLabel>=dayKey()&&(recurring||task.date===dateLabel)?` ${scheduledTime(time)}`:''}${recurring?' ↻':''}</span>`:''}
           ${view==='inbox'?'':`<span class="planner-task-project">${project?icon('project'):icon('inbox')} ${escape(project?.name||'Inbox')}</span>`}

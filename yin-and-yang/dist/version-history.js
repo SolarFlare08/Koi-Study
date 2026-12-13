@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.2',date:'2026-12-12',title:'Cutoffs for optional tasks',changes:[
+    'Give optional work an Only if done by date. After it passes, review the task in Garden or Planner and choose Drop task, Keep optional, or Make regular. Dropping preserves earlier bookings.'
+  ]},
   {version:'7.1.1',date:'2026-12-12',title:'Replan optional blocks first',changes:[
     'When missed work won’t fit today, Replan can suggest moving optional bookings to tomorrow. Review the time freed and approve each move, including any move that needs a freed slot.'
   ]},

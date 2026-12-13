@@ -1020,6 +1020,9 @@ button.project-context-item:hover { color: var(--planner-accent); }
 
 .task-calendar-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 5px 0 12px; }
 .task-calendar-options label { font-size: 12px; color: var(--surface-ink); }
+.optional-cutoff-review { padding: 10px 12px; border: 1px solid var(--surface-line); border-radius: 8px; margin-block-end: 12px; background: var(--surface-field); }
+.optional-cutoff-review h3, .optional-cutoff-review p { margin: 0 0 6px; }
+.optional-cutoff-review .panel-actions { flex-wrap: wrap; }
 .task-type-badge {
   display: inline-flex;
   align-items: center;

@@ -1,4 +1,4 @@
-import {dayKey,taskColorAttributes,taskOccursOn,taskPriority,taskStatus,taskType,taskTypeDefinition} from './state.js';
+import {dayKey,taskColorAttributes,taskDroppedOn,taskOccursOn,taskPriority,taskStatus,taskType,taskTypeDefinition} from './state.js';
 import {openFocusBlock, scheduledTaskTime, shiftDay, timeValue, weekDays} from './calendar.js';
 import {taskReference} from './focus-reference.js';
 import {rubricPoints} from './rubric.js';
@@ -24,13 +24,17 @@ export function plannerDate(value, now = new Date()) {
 }
 
 export function nextTaskDate(task, start = new Date(), includeDone = false) {
-  if(task.skipped)return '';
-  if (!task.repeat || task.repeat === 'none') return task.date || task.deadline || '';
+  if(task.skipped||taskDroppedOn(task,dayKey(start)))return '';
+  if (!task.repeat || task.repeat === 'none'){
+    const day=task.date||task.deadline||'';
+    return taskDroppedOn(task,day)?'':day;
+  }
   if (!task.date) return '';
   const first = new Date(`${task.date}T00:00:00`);
   const from = first > start ? first : start;
   for (let offset = 0; offset <= 366; offset++) {
     const date = shiftDay(from,offset);
+    if(taskDroppedOn(task,dayKey(date)))break;
     if (taskOccursOn(task,date) && (includeDone || taskStatus(task,date) !== 'done')) return dayKey(date);
   }
   return '';
@@ -43,7 +47,7 @@ export function overdueTaskDate(task, now = new Date()) {
 }
 
 export function taskCompletionDate(task, preferred){
-  if(task.skipped)return null;
+  if(task.skipped||taskDroppedOn(task,dayKey(preferred)))return null;
   if(!task.repeat||task.repeat==='none'||taskOccursOn(task,preferred))return preferred;
   const next=nextTaskDate(task,preferred,true);
   return next?new Date(next+'T12:00:00'):null;
@@ -57,7 +61,7 @@ export function focusPlanWork(tasks,queue,blocks,date){
   }
   const unscheduled=[], overdue=[], other=[];
   for(const task of tasks){
-    if(task.skipped)continue;
+    if(task.skipped||taskDroppedOn(task,today))continue;
     if(!ready.has(task.id)&&taskStatus(task,date)==='done')continue;
     const next=nextTaskDate(task,date);
     const due=[overdueTaskDate(task,date),task.deadline<today?task.deadline:''].filter(Boolean).sort()[0];
@@ -87,7 +91,7 @@ export function cleanTaskCopy(task,{title,subtasks,labels,references},newId=()=>
   return {
     id,text:title.trim(),description:task.description||'',projectId:task.projectId||'',sectionId:task.sectionId||'',
     estimate:task.estimate??null,cautiousEstimate:task.cautiousEstimate??null,minimumUsefulMinutes:task.minimumUsefulMinutes??null,
-    energy:task.energy||'',priority:priorityLevel!==4,priorityLevel,optional:task.optional===true,calendarColor:task.calendarColor||'',type:taskType(task.type),
+    energy:task.energy||'',priority:priorityLevel!==4,priorityLevel,optional:task.optional===true,optionalCutoff:task.optionalCutoff||'',calendarColor:task.calendarColor||'',type:taskType(task.type),
     labels:labels?[...(task.labels||[])]:[],subtasks:checklist,
     ...(reference?{reference}:{}),
     ...(references&&task.journalEntryIds?.length?{journalEntryIds:[...task.journalEntryIds]}:{}),

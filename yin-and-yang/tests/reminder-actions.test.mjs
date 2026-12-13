@@ -4,6 +4,16 @@ import {dueReminders,reminderKinds} from '../dist/reminders.js';
 import {recordWaitingReply} from '../dist/task-readiness.js';
 import {subscriptionAlert} from '../dist/subscriptions.js';
 
+test('an optional cutoff includes the whole date and prompts once that date has passed',()=>{
+  const task={id:'reading',text:'Extra reading',optional:true,optionalCutoff:'2026-12-11'};
+  assert.deepEqual(dueReminders([task],[],new Date('2026-12-11T23:59')),[]);
+  const now=new Date('2026-12-12T00:00');
+  assert.equal(dueReminders([task],[],now)[0].kind,'optional-cutoff');
+  for(const update of [{done:true},{optional:false},{optionalDroppedFrom:'2026-12-12'}]){
+    assert.deepEqual(dueReminders([{...task,...update}],[],now),[]);
+  }
+});
+
 test('due reminders keep each distinct action and respect the configured renewal time',()=>{
   const today='2026-12-10';
   const now=new Date(today+'T09:30:00');

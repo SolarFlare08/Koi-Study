@@ -296,7 +296,7 @@ function studyDay(tasks,events,availability,day,from,end,capacity,cooldown){
 export function todayTradeoffs({task,tasks,events,availability,focus,locked,cutoff,capacity,cooldown,protectedBlock},now=new Date()){
   const today=dayKey(now),tomorrowDate=shiftDay(now,1),tomorrow=dayKey(tomorrowDate);
   const minutes=task.estimate||60;
-  if(task.done||task.waitingFor||task.snoozedUntil>today||task.deadline&&task.deadline<today||
+  if(task.done||task.optionalDroppedFrom||task.waitingFor||task.snoozedUntil>today||task.deadline&&task.deadline<today||
     task.repeat&&task.repeat!=='none'&&taskStatus(task,now)!=='todo'||
     unfinishedPrerequisites(task,new Map(tasks.map(item=>[item.id,item]))).length)return [];
   const from=Math.max(workdayStart,Math.ceil(minuteOfDay(now)));
@@ -450,7 +450,7 @@ export function projectHealth(state,now=new Date()){
 }
 
 export function canPlanDeadline(task) {
-  return !task.done && !task.skipped && Number.isInteger(task.estimate) && task.estimate > 0 && Boolean(task.deadline);
+  return !task.done && !task.skipped && !task.optionalDroppedFrom && Number.isInteger(task.estimate) && task.estimate > 0 && Boolean(task.deadline);
 }
 
 function bookedTaskTime(task, now, through, occurrence){
@@ -486,7 +486,7 @@ export function catchUpWork(tasks,history,tasksById,now=new Date(),activeTaskId)
   const pastWeek=Array.from({length:7},(_,index)=>shiftDay(now,-index-1));
   const weekStart=dayKey(pastWeek.at(-1));
   return tasks.flatMap(task=>{
-    if(task.done)return [];
+    if(task.done||task.optionalDroppedFrom)return [];
     const recurring=Boolean(task.repeat&&task.repeat!=='none');
     const missed=recurring?pastWeek.find(date=>taskStatus(task,date)==='todo'):null;
     const occurrence=missed?dayKey(missed):null;

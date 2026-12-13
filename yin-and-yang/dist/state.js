@@ -57,9 +57,18 @@ export function taskScheduleOn(task,day){
   return task.seriesSchedules?.findLast(rule=>rule.from<=day)||task;
 }
 
+export function taskDroppedOn(task,day){
+  return Boolean(task.optionalDroppedFrom&&day>=task.optionalDroppedFrom);
+}
+
+export function optionalCutoffPassed(task,day){
+  return Boolean(task.optional&&task.optionalCutoff&&task.optionalCutoff<day&&
+    !task.done&&!task.skipped&&!taskDroppedOn(task,day));
+}
+
 export function taskOccursOn(task, date) {
-  if(task.skipped)return false;
   const day = dayKey(date);
+  if(task.skipped||taskDroppedOn(task,day))return false;
   const rule=taskScheduleOn(task,day);
   if (!rule.date || rule.date > day || rule.repeatBefore&&day>=rule.repeatBefore ||
       task.repeat&&task.repeat!=='none'&&task.excludedDays?.includes(day)) return false;
@@ -82,8 +91,8 @@ export function normalizeSeriesSchedule(value){
 }
 
 export function taskStatus(task, date = new Date()) {
-  if(task.skipped)return 'skipped';
   const today = dayKey(date);
+  if(task.skipped||taskDroppedOn(task,today))return 'skipped';
   if (task.repeat === 'none' || !task.repeat) {
     if (task.done) return 'done';
     return task.date > today ? 'upcoming' : 'todo';
@@ -221,6 +230,8 @@ function loadTask(task) {
     repeat,
     priority:task.priority === true,
     optional:task.optional === true,
+    optionalCutoff:task.optional===true&&isDay(task.optionalCutoff)?task.optionalCutoff:'',
+    ...(isDay(task.optionalDroppedFrom)?{optionalDroppedFrom:task.optionalDroppedFrom}:{}),
     calendarColor:taskCalendarColor(task.calendarColor),
     type:taskType(task.type),
     priorityLevel:[1,2,3,4].includes(task.priorityLevel)?task.priorityLevel:undefined,

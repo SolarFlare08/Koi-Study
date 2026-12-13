@@ -577,6 +577,21 @@ test('optional tasks survive reload and yield to regular work unless booked or p
   assert.deepEqual(tasksWithinTime(tasks,20).map(task=>task.id),['work','extra']);
 });
 
+test('expired optional work waits for review and dropping it preserves past recurring bookings',()=>{
+  const cutoff='2026-12-11',today='2026-12-12',now=workDate(today);
+  const state=freshState();
+  state.tasks=[{id:'reading',text:'Bonus reading',done:false,optional:true,optionalCutoff:cutoff,
+    repeat:'daily',date:cutoff,time:'14:00',estimate:30,blocks:[{id:'extra',date:today,time:'16:00',minutes:30}]}];
+  const loaded=loadState({getItem:()=>JSON.stringify(state)});
+  assert.equal(loaded.tasks[0].optionalCutoff,cutoff);
+  assert.equal(focusTaskQueue(loaded.tasks,workDate(cutoff)).length,1);
+  assert.deepEqual(focusTaskQueue(loaded.tasks,now),[]);
+  loaded.tasks[0].optionalDroppedFrom=today;
+  const restored=loadState({getItem:()=>JSON.stringify(loaded)});
+  assert.equal(calendarBlocks(restored.tasks,workDate(cutoff)).length,1);
+  assert.deepEqual(calendarBlocks(restored.tasks,now),[]);
+});
+
 test('replan fits unfinished past blocks around timed commitments and reports those with no room',()=>{
   const date=new Date(2026,10,10,20,3), day='2026-11-10';
   const first={id:'first',text:'First',date:day,time:'12:00',estimate:30};

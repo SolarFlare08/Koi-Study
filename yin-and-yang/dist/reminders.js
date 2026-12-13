@@ -1,7 +1,8 @@
-import {dayKey,taskStatus} from './state.js';
+import {dayKey,optionalCutoffPassed,taskStatus} from './state.js';
 import {subscriptionReminder} from './subscriptions.js';
 
 export const reminderKinds={
+  'optional-cutoff':{label:'Optional cutoff passed',action:'Review task'},
   deadline:{label:'Deadline',action:'Open task'},
   'follow-up':{label:'Follow-up',action:'Record reply'},
   renewal:{label:'Subscription renewal',action:'Review renewal'},
@@ -13,6 +14,12 @@ export const taskReminderDue=(task,now)=>!task.waitingFor&&Number.isFinite(task.
 export function dueReminders(tasks,subscriptions,now){
   const today=dayKey(now),rows=[];
   for(const task of tasks){
+    if(optionalCutoffPassed(task,today)){
+      rows.push({kind:'optional-cutoff',id:task.id,title:task.text,day:task.optionalCutoff,
+        key:JSON.stringify(['optional-cutoff',task.id,task.optionalCutoff])});
+      continue;
+    }
+    if(taskStatus(task,now)==='skipped')continue;
     if(task.done||task.skipped||taskStatus(task,now)==='done')continue;
     const {id,text:title,deadline,waitingFor,reminderAt}=task;
     if(deadline&&deadline<=today)
