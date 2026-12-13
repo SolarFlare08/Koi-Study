@@ -7,6 +7,43 @@ import {createBackup,readBackup} from '../dist/backup.js';
 import {examPlan} from '../dist/exam-plans.js';
 import {handoffLink,saveSessionHandoff,sessionTaskHandoffs} from '../dist/session-handoff.js';
 import {journalWorkReflection,journalWorkSessions} from '../dist/journal-work.js';
+import {focusFollowUpBudget,scheduleFocusFollowUp} from '../dist/focus-follow-up.js';
+
+test('follow-up books only the chosen remaining time, saves a handoff, and can be undone',()=>{
+  const day='2026-12-12',now=new Date(day+'T14:00'),m=60000,state=freshState();
+  const task={id:'course',text:'Homework',date:day,time:'13:00',estimate:90,repeat:'none',done:false,
+    occurrenceMinutes:{[day]:25},blocks:[{id:'covered',date:day,time:'17:00',minutes:20}]};
+  const session={id:'done-for-now',taskId:task.id,mode:'focus',outcome:'completed',focusMs:25*m,day,
+    finishedAt:+new Date(day+'T13:25'),completionDay:day};
+  state.tasks=[task];state.history=[session];
+  assert.equal(focusFollowUpBudget(task,state.history,session,now).minutes,45);
+  const values={date:day,time:'15:30',minutes:25,location:'Problem 3b',note:'Check the sign on the boundary term'};
+  const {block,undo}=scheduleFocusFollowUp(state,task,session,values,now);
+  assert.equal(block.minutes,25);
+  assert.equal(task.estimate,90);
+  assert.equal(task.time,'13:00');
+  assert.equal(task.done,false);
+  assert.equal(task.resumeLocation,'Problem 3b');
+  assert.equal(state.history[0].followUp,'rescheduled');
+  assert.equal(state.history[0].nextHandoff.resumeNote,values.note);
+  assert.equal(pendingTaskCompletion(state),null);
+  assert.equal(scheduleFocusFollowUp(state,task,state.history[0],values,now),null);
+  assert.equal(undo(state),true);
+  assert.deepEqual(task.blocks,[{id:'covered',date:day,time:'17:00',minutes:20}]);
+  assert.equal(state.history[0].completionDay,day);
+});
+
+test('a later booking for a recurring follow-up stays tied to the original occurrence',()=>{
+  const day='2026-12-12',tomorrow='2026-12-13',now=new Date(day+'T14:00'),state=freshState();
+  const task={id:'reading',text:'Reading',date:day,time:'10:00',repeat:'daily',done:false};
+  const session={id:'stopped',taskId:task.id,mode:'focus',outcome:'skipped',focusMs:5*60000,
+    remainingMs:12*60000,day,finishedAt:+now,calendarBlock:{occurrence:day,blockId:null}};
+  state.tasks=[task];state.history=[session];
+  assert.equal(focusFollowUpBudget(task,state.history,session,now).minutes,12);
+  const result=scheduleFocusFollowUp(state,task,session,{date:tomorrow,time:'09:00',minutes:12,location:'Page 43',note:''},now);
+  assert.equal(result.block.taskDay,day);
+  assert.equal(result.block.date,tomorrow);
+});
 
 test('paired tasks credit both bookings without counting elapsed time twice',()=>{
   let state=freshState();

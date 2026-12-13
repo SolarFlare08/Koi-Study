@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.8',date:'2026-12-12',title:'Save a stopping point and book the remaining work',changes:[
+    'Plan a follow-up from the timer or Incomplete sessions. Save where you stopped and book the estimated time left after logged focus and existing bookings. You can change the suggested duration before saving.'
+  ]},
   {version:'7.1.7',date:'2026-12-12',title:'Review overlaps and count shared time once',changes:[
     'Actual time shows shared minutes and lets you mark overlaps intentional or trim either block on that date. Weekly Review and print totals count each minute once.'
   ]},

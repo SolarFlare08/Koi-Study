@@ -12,6 +12,7 @@ import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day
 import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
 import {currentFocusPause,editFocusPause,loadReplay,previewFocusCorrection,setPairedFocusTask} from './focus-replay.js';
 import {handoffLink,journalPassage,sessionHandoff,nextFocusSubtask,saveSessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
+import {focusFollowUpBudget,openFollowUpTask,scheduleFocusFollowUp} from './focus-follow-up.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
 import {countdownFinishTime,focusCompletionTaskId,pendingTaskCompletion} from './state.js';
 import {installExamPlans} from './exam-plans.js';
@@ -2988,7 +2989,9 @@ function answerFocusCompletion(done,button){
   const undo=done?markTask(task,true,day,button,false):null;
   state.history=history.map(session=>{
     if(session.completionDay!==key||focusCompletionTaskId(session)!==task.id)return session;
-    const updated={...session};delete updated.completionDay;return updated;
+    const updated={...session};delete updated.completionDay;
+    if(!done&&session.id===pending.session.id)updated.incomplete=true;
+    return updated;
   });
   if(!persist()){state.history=history;undo?.(state);return;}
   refreshTasks();
@@ -2999,6 +3002,10 @@ function answerFocusCompletion(done,button){
 }
 $('#focus-completion-done').onclick=event=>answerFocusCompletion(true,event.currentTarget);
 $('#focus-completion-open').onclick=event=>answerFocusCompletion(false,event.currentTarget);
+$('#focus-completion-follow-up').onclick=event=>{
+  const pending=pendingTaskCompletion(state);
+  if(pending)openFocusFollowUp(pending.session,pending.task,event.currentTarget);
+};
 function playTimerFinish(id,mode,missed){
   ringingTimerId=id;
   gardenAudio.finish(mode,missed);
@@ -4636,25 +4643,34 @@ function blockEditor(){
   if(!task)return header('PLANNER','Task unavailable');
   const block=task.blocks?.find(item=>item.id===editingBlockId);
   const occurrence=blockDraft?.scopeDay;
-  return `${header('PLANNER',occurrence?'Edit occurrence':block?'Edit block':'Add a block')}
+  const followUp=blockDraft?.followUp;
+  const minutes=followUp?blockDraft.minutes??'':block?.minutes||blockDraft?.minutes||task.estimate||60;
+  return `${header('PLANNER',followUp?'Plan follow-up':occurrence?'Edit occurrence':block?'Edit block':'Add a block')}
     ${occurrence?seriesEditLabel(occurrence,'occurrence'):''}
     <form id="block-editor-form" class="workspace-editor-form">
       <div class="workspace-editor-body">
       <p class="workspace-editor-context">${escape(task.text)}</p>
+      ${followUp?`<section class="calendar-resume-context">
+        <label class="event-field">Where you stopped<input name="followUpLocation" maxlength="240" value="${escape(followUp.handoff.resumeLocation)}" placeholder="Page 42, problem 8, or chapter3.md"></label>
+        <label class="event-field">Next step <span>(optional)</span><textarea name="followUpNote" rows="2" maxlength="500">${escape(followUp.handoff.resumeNote)}</textarea></label>
+      </section>`:''}
       <div class="task-editor-grid">
         <div><label class="field-label" for="block-date">Date</label><input id="block-date" name="date" type="date" value="${escape(block?.date||blockDraft?.date||task.date||dayKey())}" required></div>
         <div><label class="field-label" for="block-time">Time</label><input id="block-time" name="time" type="time" value="${escape(block?.time||blockDraft?.time||task.time||'09:00')}" required></div>
       </div>
       ${tomorrowScheduleButton()}
-      <label class="field-label" for="block-minutes">Duration (min)</label>
-      <input id="block-minutes" name="minutes" type="number" min="1" max="1440" value="${block?.minutes||blockDraft?.minutes||task.estimate||60}" required>
+      <label class="field-label" for="block-minutes">${followUp?'Time still needed (min)':'Duration (min)'}</label>
+      <input id="block-minutes" name="minutes" type="number" min="1" max="1440" value="${minutes}" required>
+      ${followUp?`<p class="panel-subtle">${escape(followUp.detail)}</p>
+        <button type="button" class="text-button" data-find-follow-up-opening>Find next opening</button>
+        <p class="event-error" data-follow-up-error role="alert" hidden></p>`:''}
       <div class="estimate-suggestion" data-estimate-suggestion hidden></div>
       ${schedulePreviewRegion()}
       <label class="block-pin-override" hidden><input type="checkbox" name="overridePin" disabled> Move this pinned block and keep it pinned</label>
       <p class="event-error" id="block-pin-error" role="alert" hidden></p>
       ${blockDraft?.originalOccurrence?'':flexibilityFields(block?.flexibility)}
       </div>
-      <footer class="panel-actions workspace-editor-footer">${block?'<button type="button" class="text-button workspace-editor-danger" id="delete-block">Remove block</button>':''}<button class="panel-primary" type="submit">Save block</button></footer>
+      <footer class="panel-actions workspace-editor-footer">${block?'<button type="button" class="text-button workspace-editor-danger" id="delete-block">Remove block</button>':''}<button class="panel-primary" type="submit">${followUp?'Save handoff & book':'Save block'}</button></footer>
     </form>`;
 }
 function timerRoutines(){
@@ -5253,10 +5269,54 @@ function manageCourseSession(form,button){
 function unfinishedFocus(){
   const tasks=new Map(gardenTasks().map(task=>[task.id,task]));
   return incompleteFocusSessions(state.history).flatMap(session=>{
-    const task=tasks.get(session.taskId);
+    const task=tasks.get(focusCompletionTaskId(session));
     if(!task||task.done||taskStatus(task,new Date(session.finishedAt))==='done')return [];
     return [{session,task}];
   });
+}
+function findFollowUpOpening(minutes,now=new Date()){
+  return nextGapForBlock(gardenTasks(),state.calendarEvents,state.availability,null,minutes,now,schedulingCutoff(),state.planningCooldown);
+}
+function openFocusFollowUp(session,task,anchor){
+  const now=new Date();
+  if(!openFollowUpTask(task,session,now)){toast('This task no longer has an open session to follow up.');return;}
+  const budget=focusFollowUpBudget(task,state.history,session,now);
+  const opened=findFollowUpOpening(budget.minutes||15,now);
+  const handoff=sessionTaskHandoffs(session).find(item=>item.taskId===task.id)?.handoff;
+  const detail=budget.estimateMs?
+    [`${durationWords(budget.estimateMs)} estimated`,budget.loggedMs?`${durationWords(budget.loggedMs)} logged`:'',
+      budget.bookedMs?`${durationWords(budget.bookedMs)} already booked ahead`:'',
+      budget.minutes?'Adjust the remaining time if needed.':'The estimate is covered. Enter any additional time you still need.'].filter(Boolean).join(' · '):
+    budget.minutes?'Suggested from the time left on the previous timer. Adjust it if needed.':'Enter the time you still expect to need.';
+  openBlockEditor(task.id,anchor,null,{
+    date:opened?.date||dayKey(shiftDay(now,1)),time:timeValue(opened?.start??540),minutes:budget.minutes,
+    followUp:{sessionId:session.id,handoff:{resumeLocation:task.resumeLocation||handoff?.resumeLocation,
+      resumeNote:task.resumeNote||handoff?.resumeNote||nextFocusSubtask(task)?.text},detail}
+  });
+}
+function updateFollowUpOpening(form){
+  const {minutes,date,time}=form.elements,error=form.querySelector('[data-follow-up-error]');
+  if(!minutes.reportValidity())return;
+  const opening=findFollowUpOpening(minutes.valueAsNumber);
+  error.hidden=Boolean(opening);
+  if(!opening){error.textContent='No opening fits in the next seven days. Choose a time or adjust the duration.';return;}
+  date.value=opening.date;time.value=timeValue(opening.start);
+  updateScheduleEditor(form);
+  announce('Next opening loaded. Save to book it.');
+}
+function saveFollowUpEditor(form,task){
+  const session=state.history.find(item=>item.id===blockDraft.followUp.sessionId);
+  const {date,time,minutes,followUpLocation,followUpNote}=form.elements;
+  const fail=message=>{const error=form.querySelector('[data-follow-up-error]');error.textContent=message;error.hidden=false;};
+  if(!openFollowUpTask(task,session,new Date()))return fail('This session changed. Reopen it to plan a follow-up.');
+  const result=scheduleFocusFollowUp(state,task,session,{date:date.value,time:time.value,minutes:minutes.valueAsNumber,
+    location:followUpLocation.value,note:followUpNote.value});
+  if(!result)return fail('Choose a future start and a valid duration.');
+  if(!persist()){result.undo(state);return fail('Could not save the handoff and booking.');}
+  const destination={taskId:task.id,blockId:result.block.id,date:result.block.date};
+  closePanel(false);refreshTasks();
+  if(workspace==='focus')timerButton.focus({preventScroll:true});
+  confirmChange(`Follow-up booked for ${minutesLabel(result.block.minutes)}.`,result.undo,`Booked follow-up for ${task.text}`,destination);
 }
 function incompleteFocusMarkup(){
   const entries=unfinishedFocus();
@@ -5269,7 +5329,7 @@ function incompleteFocusMarkup(){
         ${handoff?handoffDetails(handoff):'<p>No stopping point was saved.</p>'}
         ${session.review?.next?`<p>${escape(session.review.next)}</p>`:''}
         <div class="panel-actions"><button type="button" data-incomplete-action="resume" data-session-id="${escape(session.id)}" ${state.timer.id||!ready.has(task.id)?'disabled':''}>Resume</button>
-          <button type="button" data-incomplete-action="schedule" data-session-id="${escape(session.id)}">Reschedule</button>
+          <button type="button" data-incomplete-action="schedule" data-session-id="${escape(session.id)}">Plan follow-up</button>
           <button type="button" data-incomplete-action="close" data-session-id="${escape(session.id)}">Close out</button></div>
       </section>`;
     }).join('')}</div>`:'<p>No incomplete focus sessions to review.</p>'}`;
@@ -5282,9 +5342,7 @@ function actOnIncomplete(id,action,anchor){
   const minutes=Math.min(1440,Math.max(1,Math.ceil((session.remainingMs||0)/60000)||
     Math.max(0,(task.estimate||0)-Math.floor(session.focusMs/60000))||Math.round(state.settings.focus)));
   if(action==='schedule'){
-    const date=new Date();
-    date.setMinutes(Math.floor(date.getMinutes()/30)*30+30,0,0);
-    openBlockEditor(task.id,lastAnchor||anchor,null,{date:dayKey(date),time:timeValue(date.getHours()*60+date.getMinutes()),minutes,incompleteSessionId:id});
+    openFocusFollowUp(session,task,lastAnchor||anchor);
     return;
   }
   const previous=state.history,originalTimer=state.timer;
@@ -7104,6 +7162,7 @@ function panelContent(id){
         ${stoppingPointField(task)}<p class="event-error" role="alert" hidden></p>
         <div class="panel-actions"><button type="submit" class="text-button" value="break">Finish &amp; take a break</button><button type="submit" class="panel-primary" value="focus">${inBundle&&(!nextStep||!nextStep.ready)?'Finish task':'Finish &amp; keep going'}</button></div>
         ${sessionId?`<button type="submit" class="text-button end-session-only" value="end">Log time only · keep task open</button>`:''}
+        ${sessionId?`<button type="submit" class="text-button" value="follow-up">End session &amp; plan follow-up</button>`:''}
         ${sessionId&&shortenEarlyStudyBlock(task,state.timer,+date,false)?'<p class="panel-subtle">Ending this session releases the remaining time in its Calendar block.</p>':''}
       </form>`;
   }
@@ -12341,6 +12400,8 @@ root.addEventListener('click',e=>{
   }
   const tomorrow=e.target.closest('[data-schedule-tomorrow]');
   if(tomorrow){setScheduleTomorrow(tomorrow.form);return;}
+  const followUpOpening=e.target.closest('[data-find-follow-up-opening]');
+  if(followUpOpening){updateFollowUpOpening(followUpOpening.form);return;}
   const setup=e.target.closest('[data-start-focus-setup]');
   if(setup){startFocusSetup(setup.dataset.startFocusSetup);return;}
   const incomplete=e.target.closest('[data-incomplete-action]');
@@ -13175,7 +13236,7 @@ root.addEventListener('submit',e=>{
     if(form.id==='finish-focus-form'){
       if(!e.submitter)return;
       const {taskId,day,sessionId}=form.dataset;
-      if(e.submitter.value==='end'){
+      if(['end','follow-up'].includes(e.submitter.value)){
         checkCompletion();
         const task=state.tasks.find(item=>item.id===taskId);
         const running=sessionId&&currentHandoffSession(taskId)===sessionId;
@@ -13185,6 +13246,11 @@ root.addEventListener('submit',e=>{
         }
         const handoff=location.trim()?{resumeLocation:location.trim().slice(0,240)}:{};
         if(!saveTaskHandoff(task,handoff,sessionId,Boolean(running))){fail('Could not save the session.');return;}
+        if(e.submitter.value==='follow-up'){
+          refreshTasks();
+          openFocusFollowUp(state.history.find(item=>item.id===sessionId),task,finishTaskButton);
+          return;
+        }
         closePanel(false);refreshTasks();timerButton.focus({preventScroll:true});
         confirmChange(running?'Focus ended early. Your task is still open.':
           handoff.resumeLocation?'Stopping point saved for the previous session.':'That focus session already ended.');
@@ -13656,6 +13722,7 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='block-editor-form'){
     const task=state.tasks.find(item=>item.id===editingTaskId);
     if(!task)return;
+    if(blockDraft?.followUp){saveFollowUpEditor(e.target,task);return;}
     const {date:dayField,time:timeField,minutes:durationField,overridePin}=e.target.elements;
     const date=dayField.value,time=timeField.value,minutes=durationField.valueAsNumber;
     if(timingOverridesStudyPin(task,date,time,minutes)){
@@ -13692,22 +13759,13 @@ root.addEventListener('submit',e=>{
     Object.assign(block,{date,time,minutes});
     if(flexibility)block.flexibility=flexibility;else delete block.flexibility;
     const undo=finishUndo();
-    const previous=state.history,followUpId=blockDraft?.incompleteSessionId;
-    if(followUpId)state.history=previous.map(item=>item.id===followUpId&&!item.followUp?{...item,followUp:'rescheduled'}:item);
-    if(!persist()){undo?.(state);state.history=previous;return;}
+    if(!persist()){undo?.(state);return;}
     if(workspace==='calendar'||recapReturn)finishCalendarEdit();
     else{
       closePanel(false);refreshTasks();
       openSchedule('calendar',calendarToggle,new Date(`${date}T00:00:00`),Math.max(0,timeMinutes(time)-60));
     }
-    confirmChange(existing?'Block updated.':'Block scheduled.',followUpId?withUndoDetails(latest=>{
-      if(!undo?.(latest))return false;
-      latest.history=latest.history.map(item=>{
-        if(item.id!==followUpId||item.followUp!=='rescheduled')return item;
-        const restored={...item};delete restored.followUp;return restored;
-      });
-      return true;
-    },undo?.details):undo,`${existing?'Updated':'Scheduled'} ${task.text} for ${shortScheduleDate(date)} at ${timeLabel(timeMinutes(time))}`,{taskId:task.id,blockId:block.id,date});
+    confirmChange(existing?'Block updated.':'Block scheduled.',undo,`${existing?'Updated':'Scheduled'} ${task.text} for ${shortScheduleDate(date)} at ${timeLabel(timeMinutes(time))}`,{taskId:task.id,blockId:block.id,date});
   }
   if(e.target.id==='soundtrack-form'){saveSoundtrack(e.target);return;}
   if(e.target.id==='media-form'){
