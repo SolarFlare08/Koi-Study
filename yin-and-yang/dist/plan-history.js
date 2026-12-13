@@ -18,9 +18,9 @@ export function snapshotPlan(state){
     records.set('task:'+id,structuredClone(record));
   }
   for(const {id,title,start,end,day,endDay,manual,repeat,repeatEvery,repeatBefore,excludedDays,skippedOccurrence,
-    planSeriesId,planOccurrenceDay} of state.calendarEvents){
+    planSeriesId,planOccurrenceDay,cadenceDate} of state.calendarEvents){
     records.set('event:'+id,structuredClone({kind:'event',id,title,start,end,day,endDay,manual,repeat,repeatEvery,repeatBefore,
-      excludedDays,skippedOccurrence,planSeriesId,planOccurrenceDay}));
+      excludedDays,skippedOccurrence,planSeriesId,planOccurrenceDay,cadenceDate}));
   }
   return records;
 }
@@ -91,10 +91,27 @@ function addEventPositions(positions,event,days){
 
 export function planChangesOn(history=[],date){
   const from=+shiftDay(date,0),to=+shiftDay(date,1);
+  return planPositionsChanged(history,[dayKey(date),dayKey(shiftDay(date,-1))],from,to)
+    .map(({key,...change})=>change);
+}
+
+export function planMovesForReview(history,first,last,through){
+  const from=+shiftDay(first,0),to=+shiftDay(last,1),days=[];
+  for(let day=shiftDay(first,-1);+day<to;day=shiftDay(day,1))days.push(dayKey(day));
+  const moves=new Map();
+  for(const change of planPositionsChanged((history||[]).filter(item=>item.at>=from&&item.at<=through),days,from,to)){
+    if(!change.labels.includes('Moved')||change.before.allDay||change.after.allDay)continue;
+    const prior=moves.get(change.key);
+    moves.set(change.key,{...change,before:prior?.before||change.before});
+  }
+  return [...moves.values()].filter(move=>move.before.start!==move.after.start);
+}
+
+function planPositionsChanged(history,windowDays,from,to){
   const touches=slot=>slot&&slot.start<to&&Math.max(slot.start+1,slot.end)>from;
   const entries=[];
   for(const {at,changes} of history){
-    const days=new Set([dayKey(date),dayKey(shiftDay(date,-1))]);
+    const days=new Set(windowDays);
     for(const {before,after} of changes){
       for(const record of [before,after].filter(Boolean)){
         const day=record.kind==='task'?record.date||record.deadline:record.day||(Number.isFinite(record.start)?dayKey(new Date(record.start)):'');
@@ -126,7 +143,7 @@ export function planChangesOn(history=[],date){
           if(newLength>oldLength)labels.push('Lengthened');
         }
       }
-      if(labels.length)entries.push({at,title:(current||previous).title,labels,before:previous,after:current});
+      if(labels.length)entries.push({key,at,title:(current||previous).title,labels,before:previous,after:current});
     }
   }
   return entries.sort((a,b)=>a.at-b.at);

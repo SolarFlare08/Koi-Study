@@ -1,13 +1,63 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseCalendarImport,previewCalendarImport} from '../dist/calendar-import.js';
-import {calendarBlocks,allDayEvents} from '../dist/calendar.js';
+import {calendarBlocks,allDayEvents,calendarEventOccurrences,calendarTaskBlock} from '../dist/calendar.js';
 import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyStudySummary,weeklyTaskTypeTime,weeklyVisualTimeline} from '../dist/weekly-planning.js';
 import {actualDayEntries,actualOverlapPairs,distinctActualTime} from '../dist/actual-overlaps.js';
 import {replayBlocks,replaySessions} from '../dist/focus-replay.js';
 import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
 import {freshState,loadState} from '../dist/state.js';
 import {loadGardenSchedule,scheduledAppearance} from '../dist/garden-appearance.js';
+import {applyWeeklyEdit,previewWeeklyEdit,weeklyEditSuggestions} from '../dist/weekly-next-edits.js';
+import {recordPlanChanges,snapshotPlan} from '../dist/plan-history.js';
+
+test('Weekly Review previews repeat overruns and applies only to future unpinned task dates',()=>{
+  const state=freshState(),now=new Date('2026-12-12T14:00'),m=60000;
+  const task={id:'set',text:'Problem set',repeat:'daily',date:'2026-12-07',time:'10:00',estimate:30,pinnedOccurrences:['2026-12-14'],
+    seriesSchedules:[{from:'2026-12-16',date:'2026-12-16',repeat:'daily',repeatEvery:2,time:'13:00',minutes:25}]};
+  state.tasks=[task];
+  for(const [day,minutes] of [['2026-12-08',43],['2026-12-09',47]]){
+    const finish=+new Date(day+'T11:00');
+    state.history.push({id:day,mode:'focus',outcome:'completed',taskId:'set',finishedAt:finish,focusMs:minutes*m,
+      calendarBlock:{occurrence:day,blockId:null}});
+    state.taskActivity.push({id:`set:${day}`,taskId:'set',text:task.text,estimate:30,at:finish});
+  }
+  const [suggestion]=weeklyEditSuggestions(state,now,now);
+  assert.deepEqual([suggestion.proposed,suggestion.from,suggestion.samples],[45,'2026-12-15',2]);
+  const plan=previewWeeklyEdit(state,suggestion,45,now);
+  assert.deepEqual(plan.rows.map(({day,before,after})=>[day,before.minutes,after.minutes]),[['2026-12-15',30,54]]);
+  const undo=applyWeeklyEdit(state,plan);
+  assert.equal(calendarTaskBlock(task,null,'2026-12-09').minutes,30);
+  assert.equal(calendarTaskBlock(task,null,'2026-12-14').minutes,30);
+  assert.equal(calendarTaskBlock(task,null,'2026-12-15').minutes,54);
+  assert.equal(calendarTaskBlock(task,null,'2026-12-16').minutes,25);
+  assert.equal(undo(state),true);
+  assert.equal(calendarTaskBlock(task,null,'2026-12-15').minutes,30);
+});
+
+test('repeated event moves suggest the landing time and show conflicts without changing past occurrences',()=>{
+  const state=freshState(),now=new Date('2026-12-12T14:00'),at=(day,time)=>+new Date(day+'T'+time);
+  state.calendarEvents=[{id:'review',manual:true,repeat:'weekly',title:'Lab meeting',start:at('2026-11-30','09:00'),end:at('2026-11-30','09:30')}];
+  for(const day of ['2026-11-30','2026-12-07']){
+    const before=snapshotPlan(state),series=state.calendarEvents[0];
+    series.excludedDays=[...(series.excludedDays||[]),day];
+    state.calendarEvents.push({id:day,manual:true,repeat:'none',title:series.title,
+      planSeriesId:'review',planOccurrenceDay:day,start:at(day,'11:00'),end:at(day,'11:30')});
+    state.planHistory=recordPlanChanges(state.planHistory,before,snapshotPlan(state),at(day,'08:00'));
+  }
+  state.calendarEvents.push({id:'course',title:'Class',manual:true,start:at('2026-12-14','11:15'),end:at('2026-12-14','12:00')});
+  const [suggestion]=weeklyEditSuggestions(state,now,now);
+  assert.deepEqual([suggestion.proposed,suggestion.from,suggestion.samples],['11:00','2026-12-14',2]);
+  const preview=previewWeeklyEdit(state,suggestion,'11:00',now);
+  assert.deepEqual(preview.rows[0].conflicts,['Class']);
+  const undo=applyWeeklyEdit(state,preview,()=> 'next');
+  const occurrences=day=>calendarEventOccurrences(state.calendarEvents,new Date(day+'T12:00')).filter(event=>
+    event.title==='Lab meeting'&&event.start>=at(day,'00:00')&&event.start<at(day,'00:00')+86400000);
+  assert.equal(occurrences('2026-12-07')[0].start,at('2026-12-07','11:00'));
+  assert.equal(occurrences('2026-12-14')[0].start,at('2026-12-14','11:00'));
+  assert.equal(undo(state),true);
+  assert.equal(occurrences('2026-12-14')[0].start,at('2026-12-14','09:00'));
+});
 
 test('Weekly Review counts overlapping focus and activity once, even when marked intentional',()=>{
   const state=freshState(),day='2026-11-09',at=time=>+new Date(day+'T'+time),minute=60000;

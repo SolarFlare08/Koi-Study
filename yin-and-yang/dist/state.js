@@ -83,7 +83,7 @@ export function taskOccursOn(task, date) {
       task.repeat&&task.repeat!=='none'&&task.excludedDays?.includes(day)) return false;
   if (rule.repeat === 'daily') return true;
   if (rule.repeat === 'weekdays') return date.getDay() !== 0 && date.getDay() !== 6;
-  const first = new Date(`${rule.date}T00:00:00`);
+  const first = new Date(`${rule.cadenceDate||rule.date}T00:00:00`);
   if (rule.repeat === 'weekly') return first.getDay() === date.getDay();
   if (rule.repeat === 'interval') return (dateNumber(date)-dateNumber(first))%(rule.repeatEvery||2) === 0;
   if (rule.repeat === 'monthly' || rule.repeat === 'yearly') {
@@ -96,7 +96,9 @@ export function taskOccursOn(task, date) {
 export function normalizeSeriesSchedule(value){
   if(!isDay(value?.from)||!isDay(value.date)||value.date<value.from||!isTime(value.time)||
     !Number.isInteger(value.minutes)||value.minutes<1||value.minutes>1440)return null;
-  return {from:value.from,date:value.date,time:value.time,minutes:value.minutes,...repeatSettings(value.repeat,value.repeatEvery)};
+  return {from:value.from,date:value.date,time:value.time,minutes:value.minutes,...repeatSettings(value.repeat,value.repeatEvery),
+    ...(isDay(value.cadenceDate)&&value.cadenceDate<=value.date?{cadenceDate:value.cadenceDate}:{}),
+    ...(Number.isInteger(value.workEstimate)&&value.workEstimate>0&&value.workEstimate<=1440?{workEstimate:value.workEstimate}:{})};
 }
 
 export function taskStatus(task, date = new Date()) {
@@ -136,7 +138,8 @@ export function recordTaskCompletion(state, task, checked, occurrence = new Date
   const prior=state.taskActivity.find(event=>event.id===id);
   completeTask(task, checked, recurring ? occurrence : new Date(now));
   state.taskActivity = state.taskActivity.filter(event => event.id !== id);
-  if (checked) state.taskActivity.push({id, taskId:task.id, text:task.text, projectId:task.projectId||'', labels:[...(task.labels||[])], estimate:task.estimate||null, at:now, ...(bookedTime?{bookedTime}:{})});
+  const estimate=(recurring?taskScheduleOn(task,dayKey(occurrence)).workEstimate:null)||task.estimate||null;
+  if (checked) state.taskActivity.push({id, taskId:task.id, text:task.text, projectId:task.projectId||'', labels:[...(task.labels||[])], estimate, at:now, ...(bookedTime?{bookedTime}:{})});
   const taskUndo=finishUndo(),recorded=state.taskActivity.find(event=>event.id===id);
   const apply=(latest,from,to,change)=>{
     const current=latest.taskActivity.find(event=>event.id===id);

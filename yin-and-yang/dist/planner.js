@@ -22,6 +22,7 @@ import {rubricPoints,rubricSummary} from './rubric.js';
 import {eventOccurrenceDay} from './calendar.js';
 import {projectVisitChanges,projectVisitSnapshot,readProjectVisit,saveProjectVisit} from './project-changes.js';
 import {weeklyOverruns} from './weekly-overruns.js';
+import {applyWeeklyEdit,previewWeeklyEdit,weeklyEditSuggestions} from './weekly-next-edits.js';
 
 const views={search:'Search',inbox:'Inbox',today:'Today',upcoming:'Upcoming',review:'Weekly review',workload:'Workload',health:'Project health',bundles:'Task bundles',waiting:'Waiting for',filters:'Filters & Labels',reporting:'Reporting'};
 const workViewPresets={
@@ -64,6 +65,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   let view='today', selection='', layout='list', query='', date=new Date(), quick=null, expanded=new Set(), dialogAnchor=null;
   let parkedPlanner=null, calendarLayout='calendar', calendarProject='all';
   let reviewWeek=new Date();
+  let weeklyEditSelection='',weeklyEditChoices=new Map(),weeklyEditBaseline;
   let reviewTimeKind='';
   let reviewVisualPoints=new Map(),reviewVisualSelection='';
   let calendarImportDraft;
@@ -662,6 +664,56 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       ${rows?'<p>Focus and resumed pauses are measured separately. Setup and interruption details come from setup sessions and pause notes.</p>':''}</section>`;
   }
 
+  function weeklyNextEditsMarkup(choices){
+    weeklyEditChoices=new Map(choices.map(item=>[item.key,item]));
+    const selected=weeklyEditChoices.get(weeklyEditSelection),seen=selected&&previewWeeklyEdit(state(),selected,selected.proposed);
+    weeklyEditBaseline=seen?weeklyEditSignature(seen):null;
+    return `<section class="weekly-time weekly-next-edits" aria-labelledby="weekly-next-edits-title">
+      <h3 id="weekly-next-edits-title" tabindex="-1">Next week’s edits</h3>
+      ${choices.length?`<ul>${choices.map(item=>`<li><div><strong>${escape(item.title)}</strong><small>
+        ${item.samples} ${item.kind==='estimate'?'measured overruns':'moved occurrences'} ·
+        ${item.kind==='estimate'?`${item.before} → ${item.proposed} min estimated`:`${timeLabel(timeMinutes(item.before))} → ${timeLabel(timeMinutes(item.proposed))}`}
+      </small></div><button type="button" data-week-edit="${escape(item.key)}" aria-expanded="${item.key===weeklyEditSelection}">Preview ${item.kind==='estimate'?'estimate':'time'}</button></li>`).join('')}</ul>`:
+      '<p>No recurring task or editable event has enough repeated overruns or moves to suggest a change.</p>'}
+      ${selected?`<form id="weekly-next-edit-form">
+        <h4>${escape(selected.title)}</h4>
+        <label>${selected.kind==='estimate'?'<span>Focus estimate (min)</span>':'<span>Start time</span>'}
+          <input name="value" ${selected.kind==='estimate'?`type="number" min="1" max="${seen?.plan.fields.includes('estimate')?1440:1200}"`:'type="time"'} value="${selected.proposed}" required>
+        </label>
+        <div data-week-edit-preview aria-live="polite">${weeklyEditPreviewMarkup(seen)}</div>
+        <p data-week-edit-error role="alert" hidden></p>
+        <div class="planner-filter-actions"><button type="button" data-cancel-week-edit>Cancel</button>
+          <button type="submit" class="planner-primary" ${seen?'':'disabled'}>Apply to future occurrences</button></div>
+      </form>`:''}
+    </section>`;
+  }
+  function weeklyEditPreviewMarkup(preview){
+    if(!preview)return '<p>Enter a different valid estimate or start time.</p>';
+    const {suggestion,rows,plan}=preview;
+    const label=slot=>slot?`${timeLabel(new Date(slot.start).getHours()*60+new Date(slot.start).getMinutes())} · ${slot.minutes} min`:'Untimed';
+    const conflicts=rows.some(row=>row.conflicts.length);
+    return `<p>Starts ${plainDate(suggestion.from)}${plan.until?` and runs until the saved schedule change on ${plainDate(plan.until)}`:''}.
+      Past occurrences and saved exceptions keep their times.</p>
+      ${plan.fields?.includes('estimate')?`<p>Future estimate · ${suggestion.before} → ${preview.value} min</p>`:
+        `<ul>${rows.map(row=>`<li><div><strong>${plainDate(row.day)}</strong>
+          <small>${escape(label(row.before))} → ${escape(label(row.after))}${row.changed?'':' · Kept in place'}</small>
+          ${row.conflicts.length?`<small>Conflicts · ${escape(row.conflicts.join(', '))}</small>`:''}</div></li>`).join('')}</ul>`}
+      ${conflicts?'<label><input type="checkbox" name="allowOverlap"> Apply despite the listed conflicts</label>':''}`;
+  }
+  function weeklyEditSignature(preview){
+    return JSON.stringify([preview.suggestion.from,preview.value,preview.source,preview.rows]);
+  }
+  function currentWeeklyEdit(form,choice=weeklyEditChoices.get(weeklyEditSelection)){
+    const field=form.elements.value;
+    return field.validity.valid&&previewWeeklyEdit(state(),choice,choice?.kind==='estimate'?field.valueAsNumber:field.value);
+  }
+  function updateWeeklyEditPreview(form,preview=currentWeeklyEdit(form)){
+    weeklyEditBaseline=preview?weeklyEditSignature(preview):null;
+    form.querySelector('[data-week-edit-preview]').innerHTML=weeklyEditPreviewMarkup(preview);
+    form.querySelector('[type=submit]').disabled=!preview;
+    form.querySelector('[data-week-edit-error]').hidden=true;
+  }
+
   function weeklyTaskTypeMarkup(groups){
     const max=Math.max(1,...groups.map(group=>Math.max(group.planned,group.actual)));
     const shown=new Set([...content.querySelectorAll('[data-week-task-type][open]')].map(item=>item.dataset.weekTaskType));
@@ -699,12 +751,14 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const completions=reportEvents(state(),{type:'task'}).filter(event=>event.day>=week.first&&event.day<=week.last).length;
     const crochet=loadCrochet(storage,{includeTimer:false});
     const actual=weeklyActualTime(state(),reviewWeek,Date.now(),day=>crochetSessionBlocks(crochet,day));
+    const overruns=weeklyOverruns(state(),reviewWeek);
     const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty workspace-empty">Nothing here.</p>';
     return header+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${actual.focusCount}</dd></div><div><dt>Focus time</dt><dd>${hours(actual.focusMs/60000)}</dd></div><div><dt>Actual time</dt><dd>${hours(actual.actualMs/60000)}</dd></div></dl>
       ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
       ${weeklyTaskTypeMarkup(weeklyTaskTypeTime(state(),tasks,reviewWeek))}
-      ${weeklyOverrunMarkup(weeklyOverruns(state(),reviewWeek))}
+      ${weeklyNextEditsMarkup(weeklyEditSuggestions(state(),reviewWeek,new Date(),overruns))}
+      ${weeklyOverrunMarkup(overruns)}
       ${weeklyGoalsMarkup(week)}
       ${listGroup('review-carried','Still open from earlier weeks',rows(week.carried.map(task=>({task,key:task.date||task.deadline})),true),{count:week.carried.length})}
       ${listGroup('review-unfinished','Open this week',rows(week.unfinished),{count:week.unfinished.length})}
@@ -1617,8 +1671,16 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     }
     if(data.reviewStep){
       reviewVisualSelection='';
+      weeklyEditSelection='';
       reviewWeek=data.reviewStep==='0'?new Date():shiftDay(reviewWeek,Number(data.reviewStep));
       renderContent();content.querySelector(`[data-review-step="${data.reviewStep}"]`)?.focus();return;
+    }
+    if(data.weekEdit||Object.hasOwn(data,'cancelWeekEdit')){
+      const selected=data.weekEdit;
+      weeklyEditSelection=weeklyEditSelection===selected?'':selected||'';
+      const top=content.scrollTop;
+      renderContent();content.scrollTop=top;
+      ($('#weekly-next-edit-form input[name="value"]')||$('#weekly-next-edits-title'))?.focus({preventScroll:true});return;
     }
     if(data.weekPoint&&reviewVisualPoints.has(data.weekPoint)){
       reviewVisualSelection=data.weekPoint;
@@ -1727,6 +1789,24 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
 
   root.addEventListener('submit',event=>{
     const form=event.target;
+    if(form.id==='weekly-next-edit-form'){
+      event.preventDefault();
+      const choice=weeklyEditSuggestions(state(),reviewWeek).find(item=>item.key===weeklyEditSelection);
+      const preview=choice&&currentWeeklyEdit(form,choice);
+      const fail=message=>{const error=form.querySelector('[data-week-edit-error]');error.hidden=false;error.textContent=message;};
+      if(!preview||weeklyEditSignature(preview)!==weeklyEditBaseline){
+        updateWeeklyEditPreview(form,preview||null);
+        fail('The schedule changed. Review the updated preview before applying.');return;
+      }
+      if(preview.rows.some(row=>row.conflicts.length)&&!form.elements.allowOverlap?.checked){
+        fail('Adjust the proposal or confirm the listed conflicts.');return;
+      }
+      const undo=applyWeeklyEdit(state(),preview);
+      if(!commit()){undo?.(state());renderContent();return;}
+      weeklyEditSelection='';renderContent();$('#weekly-next-edits-title')?.focus({preventScroll:true});
+      notify('Future occurrences updated.',undo,`Updated future occurrences of ${choice.title}`);
+      return;
+    }
     if(form.id==='study-capacity-form'){
       event.preventDefault();
       state().studyCapacity=Number(form.elements.minutes.value);
@@ -1744,6 +1824,9 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   });
 
   root.addEventListener('input',event=>{
+    if(event.target.name==='value'&&event.target.form?.id==='weekly-next-edit-form'){
+      updateWeeklyEditPreview(event.target.form);return;
+    }
     const input=event.target;
     if (input.id==='planner-search') { query=input.value.trim(); renderContent(); }
     if (input.id==='planner-quick-name'&&quick) {

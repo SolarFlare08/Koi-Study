@@ -239,7 +239,7 @@ export function followingTaskSchedule(task,fields,makeId=()=>globalThis.crypto.r
 
 export function eventSeriesRule(event){
   return {date:eventOccurrenceDay(event),repeat:event.repeat,repeatEvery:event.repeatEvery,
-    repeatBefore:event.repeatBefore,excludedDays:event.excludedDays};
+    repeatBefore:event.repeatBefore,excludedDays:event.excludedDays,cadenceDate:event.cadenceDate};
 }
 
 export function splitFollowingEvent(series,event,from){

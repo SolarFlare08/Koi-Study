@@ -135,6 +135,13 @@
 .planner-task-meta span { display: inline-flex; align-items: center; gap: 3px; overflow-wrap: anywhere; }
 .task-skip-badge { padding: 1px 6px; border: 1px solid currentColor; border-radius: 5px; font-weight: 600; }
 .task-optional-badge { display: inline-flex; width: fit-content; padding: 1px 6px; border: 1px solid currentColor; border-radius: 5px; font-size: 11px; }
+.weekly-next-edits ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.weekly-next-edits li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 7px 9px; border: 1px solid var(--planner-line); border-radius: 7px; }
+.weekly-next-edits li small { display: block; color: var(--planner-muted); }
+.weekly-next-edits [data-week-edit] { padding: 5px 8px; border: 1px solid var(--planner-line); border-radius: 6px; }
+.weekly-next-edits form { padding: 10px; border: 1px solid var(--planner-line); border-radius: 8px; }
+.weekly-next-edits form h4 { margin: 0 0 8px; }
+.weekly-next-edits label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 :is(.calendar-all-day-task,.planner-month-task)[data-optional]::before,
 .calendar-block[data-optional] > strong::before { content: '◇'; margin-inline-end: .3em; }
 .planner-task-meta svg { width: 12px; height: 12px; }

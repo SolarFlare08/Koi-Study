@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.10',date:'2026-12-12',title:'Turn Weekly Review into future schedule edits',changes:[
+    'Preview and apply estimate or time changes for recurring work that repeatedly runs over or moves. The preview flags conflicts, and past occurrences and saved exceptions keep their times.'
+  ]},
   {version:'7.1.9',date:'2026-12-12',title:'Pin three priorities for Today',changes:[
     'Pin up to three tasks in Today. Day review shows how that date’s priorities went alongside all completed tasks.'
   ]},

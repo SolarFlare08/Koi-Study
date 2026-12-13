@@ -1015,6 +1015,12 @@ export const helpTopics = [
     action:'review', actionLabel:'Open Weekly review', related:['weekly-visual-timeline','workload','reporting','tomorrow'],
     keywords:'overrun patterns find cause underestimate setup interruption task type logged pauses print summary weekly study personal review reading crochet private notes save pdf'
   },
+  {id:'weekly-next-edits',group:'Calendar & planning',title:'Apply next week’s edits from Weekly Review',
+    summary:'Preview better estimates and times for recurring work.',
+    steps:['In Planner → Weekly Review, open Next week’s edits. Suggestions appear when recent recorded focus exceeds a recurring task’s estimate at least twice, or when distinct occurrences of a recurring task or editable event move at least twice.',
+      'Choose Preview estimate or Preview time. Adjust the estimate or start time and check the upcoming dates and any listed conflicts. A timed estimate includes room in the booking for the standard Calendar breaks.',
+      'Choose Apply to future occurrences. Past dates, one-off exceptions, and pins stay in place. A later schedule already saved for the task still takes effect. Use Undo to reverse the edit.'],
+    related:['weekly-review','resize-calendar'],keywords:'weekly review preview estimate moves recurring future occurrences conflicts'},
   {
     id:'weekly-visual-timeline',group:'Calendar & planning',title:'Read the Weekly Review timeline',
     summary:'Compare the time you booked with recorded focus, open gaps, and milestones.',
