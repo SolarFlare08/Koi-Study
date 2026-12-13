@@ -1272,6 +1272,16 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .actual-day-totals [data-kind="activity"]::before { background: var(--overlay-activity); }
 .actual-day-totals [data-kind="crochet"]::before { background: #be7971; }
 .actual-day-totals [data-kind="attendance"]::before { background: var(--overlay-attendance); }
+.calendar-date .actual-overlap-button {
+  max-width: 100%; padding: 3px 5px; margin: 2px auto; border: 1px solid var(--planner-line);
+  border-radius: 5px; background: var(--surface-field); color: var(--planner-ink); font-size: 11px;
+}
+.calendar-date .actual-overlap-button:hover { border-color: var(--planner-accent); }
+.actual-overlap-list { display: grid; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.actual-overlap-list li { padding: 9px; border: 1px solid var(--surface-line); border-radius: 7px; background: var(--surface-field); }
+.actual-overlap-list li p { margin: 4px 0; }
+:is(.actual-overlap-list,.actual-overlap-trim) .panel-actions { flex-wrap: wrap; gap: 5px; }
+.actual-overlap-trim input { min-width: 0; max-width: 100%; }
 #app #calendar-panel .event-attendance-block {
   background: color-mix(in srgb,var(--overlay-attendance) 24%,var(--surface-paper));
   border-inline-start-color: var(--overlay-attendance);

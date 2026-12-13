@@ -2,10 +2,50 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseCalendarImport,previewCalendarImport} from '../dist/calendar-import.js';
 import {calendarBlocks,allDayEvents} from '../dist/calendar.js';
-import {summarizeWeek,weeklyPlannedTime,weeklyStudySummary,weeklyVisualTimeline} from '../dist/weekly-planning.js';
+import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyStudySummary,weeklyTaskTypeTime,weeklyVisualTimeline} from '../dist/weekly-planning.js';
+import {actualDayEntries,actualOverlapPairs,distinctActualTime} from '../dist/actual-overlaps.js';
+import {replayBlocks,replaySessions} from '../dist/focus-replay.js';
 import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
 import {freshState,loadState} from '../dist/state.js';
 import {loadGardenSchedule,scheduledAppearance} from '../dist/garden-appearance.js';
+
+test('Weekly Review counts overlapping focus and activity once, even when marked intentional',()=>{
+  const state=freshState(),day='2026-11-09',at=time=>+new Date(day+'T'+time),minute=60000;
+  const date=new Date(at('14:00'));
+  state.history=[
+    {id:'first',mode:'focus',outcome:'completed',taskTitle:'Reading',finishedAt:at('11:00'),focusMs:60*minute},
+    {id:'second',mode:'focus',outcome:'completed',taskTitle:'Practice',finishedAt:at('11:30'),focusMs:60*minute}
+  ];
+  state.actualActivities=[{id:'study',day,title:'Offline study',kind:'study',start:645,end:675}];
+  const focusBlocks=actualDayEntries(replayBlocks(replaySessions(state.history),date),date);
+  const entries=[...focusBlocks.map(block=>block.actualEntry),{id:'activity',from:at('10:45'),to:at('11:15')}];
+  assert.equal(distinctActualTime(entries,2),45*minute);
+  const pair=actualOverlapPairs(entries)[0];
+  state.intentionalActualOverlaps=[pair.id];
+  const saved=loadState({getItem:()=>JSON.stringify(state)});
+  assert.equal(actualOverlapPairs(entries,saved.intentionalActualOverlaps)[0].intentional,true);
+  assert.equal(weeklyActualTime(saved,date).actualMs,90*minute);
+  assert.equal(weeklyActualTime(saved,date).focusMs,90*minute);
+  saved.actualTimeTrims=[{id:focusBlocks[1].actualEntry.id,from:at('11:00'),to:at('11:15')}];
+  const trimmed=loadState({getItem:()=>JSON.stringify(saved)});
+  assert.equal(weeklyActualTime(trimmed,date).actualMs,75*minute);
+  assert.equal(weeklyActualTime(trimmed,date).focusMs,75*minute);
+  assert.equal(weeklyTaskTypeTime(trimmed,[],date)[0].actual,75*minute);
+  assert.equal(trimmed.history[1].focusMs,60*minute);
+});
+
+test('overlaps detect exact clock minutes on both sides of midnight',()=>{
+  const first=new Date(2026,10,9),next=new Date(2026,10,10),minute=60000;
+  const midnight=+next;
+  const history=[{id:'one',mode:'focus',finishedAt:midnight+15*minute,focusMs:30*minute},
+    {id:'two',mode:'focus',finishedAt:midnight+10*minute,focusMs:20*minute}];
+  const sessions=replaySessions(history);
+  for(const day of [first,next]){
+    const entries=actualDayEntries(replayBlocks(sessions,day),day).map(block=>block.actualEntry);
+    assert.equal(distinctActualTime(entries,2),10*minute);
+    assert.equal(actualOverlapPairs(entries).length,1);
+  }
+});
 
 test('weekly planned time counts overlaps once and attributes focus segments, pauses and skips',()=>{
   const state=freshState(),day='2026-11-09',at=time=>+new Date(day+'T'+time),ms=60000;

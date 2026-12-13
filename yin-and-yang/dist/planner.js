@@ -1,7 +1,8 @@
 import {calendarProgressLabel,calendarAllDayTasks,calendarBlockIsVisible,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
-import {summarizeWeek,weeklyPlannedTime,weeklyProjectProgress,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
+import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyProjectProgress,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
+import {crochetSessionBlocks,loadCrochet} from './crochet.js';
 import {installWeeklyReviewPrint} from './weekly-review-print.js';
 import {dayCapacityModes,dayKey,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
 import {reviewDayCapacity} from './day-capacity.js';
@@ -673,7 +674,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         <ul>${group.tasks.map(task=>`<li>${task.available?`<button type="button" data-week-task="${escape(task.id)}">${escape(task.title)}</button>`:`<span>${escape(task.title)}</span>`}
           <span class="weekly-type-values">${compare(task)}</span></li>`).join('')}</ul>
       </details>`).join('')||'<p>Book a task or log a focus session to see time by type.</p>'}
-      ${groups.length?'<p>Overlapping bookings count separately. Shared focus time is split between paired tasks.</p>':''}
+      ${groups.length?'<p>Planned bookings count separately. Shared Actual focus is divided between the tasks that overlap.</p>':''}
     </section>`;
   }
 
@@ -696,8 +697,10 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         }).join('')}</div>`;
     }
     const completions=reportEvents(state(),{type:'task'}).filter(event=>event.day>=week.first&&event.day<=week.last).length;
+    const crochet=loadCrochet(storage,{includeTimer:false});
+    const actual=weeklyActualTime(state(),reviewWeek,Date.now(),day=>crochetSessionBlocks(crochet,day));
     const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty workspace-empty">Nothing here.</p>';
-    return header+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${week.focus.length}</dd></div><div><dt>Focus time</dt><dd>${hours(week.focus.reduce((sum,item)=>sum+item.focusMs,0)/60000)}</dd></div></dl>
+    return header+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${actual.focusCount}</dd></div><div><dt>Focus time</dt><dd>${hours(actual.focusMs/60000)}</dd></div><div><dt>Actual time</dt><dd>${hours(actual.actualMs/60000)}</dd></div></dl>
       ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
       ${weeklyTaskTypeMarkup(weeklyTaskTypeTime(state(),tasks,reviewWeek))}

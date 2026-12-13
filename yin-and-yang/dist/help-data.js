@@ -796,6 +796,7 @@ export const helpTopics = [
     id:'focus-replay', group:'Calendar & planning', title:'See actual time and replay sessions',
     summary:'See where you spent time on focus and breaks in a separate calendar view.',
     steps:['Open Calendar and choose `Actual time`. Use Day, 3 days, or Week. Each day’s header adds up recorded focus, breaks, and manually logged time. Choose All projects to include breaks and logged activities.',
+      'When Actual blocks share time, choose Review overlaps in the day header. Mark a pair intentional or choose either block to trim its range on that date. Undo restores the previous range or mark. Weekly Review and its print summary count shared clock time once, including intentional overlaps.',
       'Drag an empty time range to log a class, commute, or other activity. You can also click an empty slot or use Log activity to enter its times directly. Open a purple activity to edit or delete it. It appears in Actual time and Overlay.',
       'Select a timer block to see its start, pauses, resumptions, and end. Focus blocks also show task switches. Blank periods are untracked. Calendar bookings and imported events don’t create actual time records.',
       'Open a finished focus block in `Actual time` and expand `Correct recorded focus`. Choose the recorded segment, then choose `Remove time` or `Assign to another task`. Enter a range inside the segment.',

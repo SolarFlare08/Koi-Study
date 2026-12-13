@@ -5,8 +5,9 @@ import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, taskCheckoffBooking, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue, tomorrowFocusSlot} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
-import {actualScheduleSessions,actualScheduleTotals,checkedOffSessions,checkoffCreditLabels,editCheckedOffTime,setCheckedOffCredit,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
+import {actualScheduleSessions,checkedOffSessions,checkoffCreditLabels,editCheckedOffTime,setCheckedOffCredit,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
+import {actualDayEntries,actualOverlapPairs,distinctActualTime} from './actual-overlaps.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
 import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
 import {currentFocusPause,editFocusPause,loadReplay,previewFocusCorrection,setPairedFocusTask} from './focus-replay.js';
@@ -470,7 +471,7 @@ function applyConfirmedUndo(entry){
   stickyBoard.render();
   renderCaptures();
   if(activePanel==='task-editor'||activePanel==='calendar-block')updateTaskCompletionButton();
-  if(activePanel==='focus-task')refreshPanel();
+  if(activePanel==='focus-task'||activePanel==='actual-overlaps')refreshPanel();
   if(activePanel==='plan-tomorrow')syncTomorrowPinStatus($('#plan-tomorrow-form'));
   forgetUndo(entry.undo);
   entry.undo.afterApply?.();
@@ -6942,6 +6943,7 @@ function runAdminSandbox(action){
 }
 
 function panelContent(id){
+  if(id==='actual-overlaps')return actualOverlapMarkup();
   if(id==='early-break')return earlyBreakMarkup();
   if(id==='subscriptions')return subscriptionsMarkup();
   if(id==='waiting-reply')return waitingReplyMarkup();
@@ -8233,7 +8235,7 @@ function focusReplayMarkup(){
 function actualBlockMarkup(block,columnDay){
   if(block.crochetSession){
     const {crochetSession:session,start,end,lane,lanes,elapsed}=block;
-    const detail=`${replayClock(session.from)}–${replayClock(session.to)} · ${durationWords(elapsed)} crochet`;
+    const detail=`${replayClock(block.actualEntry?.from??session.from)}–${replayClock(block.actualEntry?.to??session.to)} · ${durationWords(elapsed)} crochet`;
     return `<button type="button" class="calendar-block replay-block crochet-session-block" data-crochet-session="${escape(session.id)}"
       ${calendarOverlapAttributes(block.overlapGroup,session.title)}
       ${timelineBlockAttributes(end-start,session.title,detail)} aria-haspopup="dialog" aria-label="${escape(session.title+', '+detail)}"
@@ -8255,16 +8257,18 @@ function actualBlockMarkup(block,columnDay){
   const {session,segment,start,end,lane,lanes}=block;
   const rest=session.mode==='break';
   const title=rest?'Break':spanTitle(segment);
-  const editable=session.checkedOff&&scheduleLayer==='actual';
+  const adjusted=block.actualEntry&&(block.actualEntry.from!==block.actualEntry.originalFrom||block.actualEntry.to!==block.actualEntry.originalTo);
+  const editable=session.checkedOff&&scheduleLayer==='actual'&&!adjusted;
   const handles=editable?`${start===0&&dayKey(new Date(segment.at))!==columnDay?'':'<span data-checkoff-edge="start" aria-hidden="true"></span>'}
     ${end===1440&&dayKey(new Date(segment.end-1))!==columnDay?'':'<span data-checkoff-edge="end" aria-hidden="true"></span>'}`:'';
   const note=session.checkedOff?'Checked off':session.previewCorrection?'Preview':segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
-  const label=`${title}, ${replayClock(segment.at)} to ${replayClock(segment.end)}, ${note}`;
+  const from=block.actualEntry?.from??segment.at,to=block.actualEntry?.to??segment.end;
+  const label=`${title}, ${replayClock(from)} to ${replayClock(to)}, ${note}`;
   return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"
     ${calendarOverlapAttributes(block.overlapGroup,title)}
     ${session.previewCorrection?'data-replay-preview':''}
     ${editable?'data-checkoff-edit':''}
-    data-replay-segment="${block.index}" data-replay-kind="${rest?'rest':'focus'}" data-replay-status="${note.toLowerCase()}"${timelineBlockAttributes(end-start,title,`${replayClock(segment.at)}–${replayClock(segment.end)} · ${note}`)} aria-haspopup="dialog" title="${escape(label)}" aria-label="${escape(label)}"
+    data-replay-segment="${block.index}" data-replay-kind="${rest?'rest':'focus'}" data-replay-status="${note.toLowerCase()}"${timelineBlockAttributes(end-start,title,`${replayClock(from)}–${replayClock(to)} · ${note}`)} aria-haspopup="dialog" title="${escape(label)}" aria-label="${escape(label)}"
     style="--start:${start};--length:${end-start};--lane:${lane};--lanes:${lanes}"><strong>${escape(title)}</strong>
     <span class="calendar-block-time">${timeLabel(start)} – ${timeLabel(end)} · ${note}</span>${handles}</button>`;
 }
@@ -8273,6 +8277,85 @@ function actualReplayKey(now){
   return JSON.stringify([state.history.length,state.history.at(-1)?.id,t.id,t.status,t.replay?.length,t.replay?.at(-1)?.at,
     state.taskActivity.length,state.taskActivity.at(-1)?.id,state.taskActivity.at(-1)?.at,
     crochet.sessionRevision(),['running','overtime'].includes(t.status)?Math.floor(+now/60000):null]);
+}
+function actualTimelineDay(date,sessions,project='all',attendance){
+  const replays=replayBlocks(sessions,date,project);
+  const raw=[...replays,...attendanceBlocks(attendance??(project==='all'?visibleAttendance():[]),date)];
+  if(project==='all')raw.push(...actualActivityBlocks(state.actualActivities,dayKey(date)),...crochet.sessionBlocks(date));
+  return [...actualDayEntries(raw,date,state.actualTimeTrims),...replays.filter(block=>block.segment.at===block.segment.end)];
+}
+let overlapReviewDay,overlapTrimId;
+function reviewOverlapEntries(){
+  const date=new Date(overlapReviewDay+'T12:00:00');
+  const sessions=actualScheduleSessions(state.history,state.timer,Date.now(),state.taskActivity);
+  return actualTimelineDay(date,sessions,$('#calendar-project').value).flatMap(block=>block.actualEntry?[block.actualEntry]:[]);
+}
+function actualOverlapMarkup(){
+  const entries=reviewOverlapEntries(),pairs=actualOverlapPairs(entries,state.intentionalActualOverlaps);
+  const entry=entries.find(item=>item.id===overlapTrimId);
+  const head=header(escape(shortScheduleDate(overlapReviewDay)),'Actual overlaps');
+  if(entry&&!entry.live){
+    const trimmed=entry.from!==entry.originalFrom||entry.to!==entry.originalTo;
+    return `${head}<h3>${escape(entry.title)}</h3>
+      <p>Trim this date’s Actual block within ${escape(spanTime({at:entry.originalFrom,end:entry.originalTo}))}.</p>
+      <form id="actual-overlap-trim" class="actual-overlap-trim" data-from="${entry.from}" data-to="${entry.to}">
+        <div class="task-editor-grid">
+          <label>Actual start<input type="datetime-local" name="start" step=".001" value="${localFocusTime(entry.from)}" required></label>
+          <label>Actual end<input type="datetime-local" name="end" step=".001" value="${localFocusTime(entry.to)}" required></label>
+        </div><p class="event-error" role="alert" hidden></p>
+        <div class="panel-actions"><button type="button" class="text-button" data-overlap-back>Back to overlaps</button>
+          ${trimmed?'<button type="submit" class="text-button" value="reset">Restore original range</button>':''}
+          <button type="submit" class="panel-primary">Save range</button></div>
+      </form>`;
+  }
+  const time=distinctActualTime(entries,2);
+  const adjust=entry=>`<button type="button" class="text-button" data-adjust-overlap="${escape(entry.id)}" ${entry.live?'disabled':''}>Adjust ${escape(entry.title)}</button>`;
+  return `${head}${pairs.length?`<p><strong>${durationWords(time)} shared</strong> on this date. Weekly totals count the shared minutes once.</p>
+    <ul class="actual-overlap-list">${pairs.map(pair=>`<li>
+      <strong>${escape(pair.first.title)} and ${escape(pair.second.title)}</strong>
+      <p>${durationWords(pair.to-pair.from)} shared · ${escape(spanTime({at:pair.from,end:pair.to}))}${pair.intentional?' · Intentional':''}</p>
+      <div class="panel-actions">${adjust(pair.first)}${adjust(pair.second)}
+      <button type="button" class="text-button" data-mark-overlap="${escape(pair.id)}" ${pair.first.live||pair.second.live?'disabled':''}>${pair.intentional?'Remove intentional mark':'Mark intentional'}</button></div>
+      ${pair.first.live||pair.second.live?'<small>Finish the running session to review its final range.</small>':''}
+    </li>`).join('')}</ul>`:'<p>No overlapping Actual blocks on this date.</p>'}`;
+}
+function refreshActualOverlapReview(){
+  renderCalendar();refreshPanel();
+  const panel=visiblePanel();
+  if(!panel)return;
+  const button=calendarPanel.querySelector(`[data-review-actual-overlaps="${overlapReviewDay}"]`);
+  lastAnchor=button||calendarScroll;
+  const focus=panel.querySelector('#actual-overlap-trim input')||panel.querySelector('#panel-title');
+  focus?.setAttribute('tabindex',focus.matches('input')?'0':'-1');
+  focus?.focus({preventScroll:true});
+}
+function saveActualOverlapChange(field,id,value,message){
+  const key=field==='actualTimeTrims'?item=>item.id:item=>item;
+  const previous=state[field],before=previous.find(item=>key(item)===id);
+  const apply=(profile,expected,next)=>{
+    if(JSON.stringify(profile[field].find(item=>key(item)===id))!==JSON.stringify(expected))return false;
+    profile[field]=profile[field].filter(item=>key(item)!==id);
+    if(next!==undefined)profile[field].push(next);
+    return true;
+  };
+  if(!apply(state,before,value))return false;
+  if(!persist()){state[field]=previous;return false;}
+  const undo=latest=>apply(latest,value,before);
+  undo.redo=latest=>apply(latest,before,value);
+  overlapTrimId=null;refreshActualOverlapReview();
+  confirmChange(message,undo);
+  return true;
+}
+function saveActualOverlapTrim(form,restore){
+  const entry=reviewOverlapEntries().find(item=>item.id===overlapTrimId);
+  const fail=message=>{const error=form.querySelector('[role="alert"]');error.hidden=false;error.textContent=message;};
+  if(!entry||entry.live||entry.from!==Number(form.dataset.from)||entry.to!==Number(form.dataset.to))return fail('This range changed. Go back and reopen it.');
+  const from=readCheckedOffDate(form.elements.start),to=readCheckedOffDate(form.elements.end);
+  if(!restore&&(from===null||to===null||to<=from||from<entry.originalFrom||to>entry.originalTo))
+    return fail('Choose a positive range inside this date’s original block.');
+  const value=restore||from===entry.originalFrom&&to===entry.originalTo?undefined:{id:entry.id,from,to};
+  if(!saveActualOverlapChange('actualTimeTrims',entry.id,value,restore?'Original Actual range restored.':'Actual range updated.'))
+    fail('Could not save the Actual range.');
 }
 function selectedCrochetSession(){
   const day=lastAnchor?.closest('[data-date]')?.dataset.date;
@@ -8372,10 +8455,8 @@ let actualActivityDraft=null;
 function occupiedActualTime(day,except,now){
   const date=new Date(day+'T12:00:00');
   const sessions=actualScheduleSessions(state.history,state.timer,now,state.taskActivity);
-  return [...replayBlocks(sessions,date).filter(block=>block.segment.end>block.segment.at),
-    ...attendanceBlocks(state.eventAttendance,date),
-    ...crochet.sessionBlocks(date),
-    ...actualActivityBlocks(state.actualActivities,day).filter(block=>block.activity.id!==except)];
+  return actualTimelineDay(date,sessions,'all',state.eventAttendance)
+    .filter(block=>block.actualEntry&&(!block.activity||block.activity.id!==except));
 }
 function openActualActivity(anchor,draft){
   actualActivityDraft=draft;
@@ -8525,16 +8606,17 @@ function renderPlannerDays(now=new Date()){
     const dayLabel=escape(date.toLocaleDateString([],{dateStyle:'full'}));
     const heading=workspace==='calendar'?`<button class="calendar-day-heading" type="button" data-calendar-day="${key}" aria-label="Open day view for ${dayLabel}">${stamp}</button>`:`<div class="calendar-day-heading">${stamp}</div>`;
     const project=$('#calendar-project').value;
-    const actualBlocks=sessions?replayBlocks(sessions,date,project):[];
-    const activities=sessions&&project==='all'?actualActivityBlocks(state.actualActivities,key):[];
-    const crochetBlocks=sessions&&project==='all'?crochet.sessionBlocks(date):[];
-    const attended=attendanceBlocks(attendance,date);
-    const totals=sessions?actualScheduleTotals(actualBlocks,date):null;
-    const activityMinutes=activities.reduce((sum,block)=>sum+block.end-block.start,0);
-    const crochetTime=crochetBlocks.reduce((sum,block)=>sum+block.elapsed,0);
-    const attendanceTime=attended.reduce((sum,block)=>sum+block.elapsed,0);
-    const dailyTotals=totals?`<div class="actual-day-totals">${totals.focus?`<span data-kind="focus">${durationWords(totals.focus)} focus</span>`:''}${totals.break?`<span data-kind="rest">${durationWords(totals.break)} rest</span>`:''}${activityMinutes?`<span data-kind="activity">${minutesLabel(activityMinutes)} logged</span>`:''}${attendanceTime?`<span data-kind="attendance">${durationWords(attendanceTime)} attended</span>`:''}${crochetTime?`<span data-kind="crochet">${durationWords(crochetTime)} crochet</span>`:''}${!totals.focus&&!totals.break&&!activityMinutes&&!attendanceTime&&!crochetTime?'<span>No time recorded</span>':''}</div>`:'';
-    const header=`${heading}${dailyTotals}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create?subscriptionRenewalsMarkup(date):''}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
+    const actualBlocks=sessions?actualTimelineDay(date,sessions,project,attendance):[];
+    const actualEntries=actualBlocks.flatMap(block=>block.actualEntry?[block.actualEntry]:[]);
+    const kinds={focus:'focus',break:'rest',activity:'logged',attendance:'attended',crochet:'crochet'};
+    const totals=Object.entries(kinds).map(([kind,label])=>{
+      const ms=distinctActualTime(actualEntries.filter(entry=>entry.kind===kind));
+      return ms?`<span data-kind="${kind==='break'?'rest':kind}">${durationWords(ms)} ${label}</span>`:'';
+    }).join('');
+    const shared=actual?distinctActualTime(actualEntries,2):0;
+    const overlapButton=shared?`<button type="button" class="actual-overlap-button" data-review-actual-overlaps="${key}" aria-haspopup="dialog">${durationWords(shared)} shared · Review overlaps</button>`:'';
+    const dailyTotals=sessions?`<div class="actual-day-totals">${totals||'<span>No time recorded</span>'}</div>`:'';
+    const header=`${heading}${dailyTotals}${overlapButton}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create?subscriptionRenewalsMarkup(date):''}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
       ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>{
         const links=taskLinks?.get(task.id);
         return `<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(taskDisplayColor(task))} ${task.optional?'data-optional':''} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${task.optional?', optional':''}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,task.optional?'Optional':'',...(links||[])].filter(Boolean).join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</button>`;
@@ -8545,13 +8627,13 @@ function renderPlannerDays(now=new Date()){
       const continuous=continuousTaskDay(planned,plannedOn(nextDate,events));
       planned=continuous.blocks;dayEnd=continuous.end;
       if(overlay&&dayEnd>1440){
-        for(const block of replayBlocks(sessions,nextDate,project)){
+        for(const block of actualTimelineDay(nextDate,sessions,project,[]).filter(item=>item.segment)){
           if(block.start<dayEnd-1440)actualBlocks.push({...block,start:block.start+1440,end:Math.min(dayEnd,block.end+1440)});
         }
       }
     }
     const plannedLayout=actual?[]:layoutBlocks([...planned,...timedCalendarRituals(date)]);
-    const actualLayout=layoutBlocks([...actualBlocks,...activities,...attended,...crochetBlocks]);
+    const actualLayout=layoutBlocks(actualBlocks);
     if(workspace==='calendar'){
       const groups=overlappingBlockGroups([...planned,...actualLayout]);
       for(const [block,group] of groups)block.overlapGroup=group;
@@ -11926,6 +12008,8 @@ calendarPanel.addEventListener('click',event=>{
     return;
   }
   if(scheduleLayer!=='planned'&&event.target.closest('[data-calendar-layout]'))returnToCalendarMonth=false;
+  const overlapReview=event.target.closest('[data-review-actual-overlaps]');
+  if(overlapReview){overlapReviewDay=overlapReview.dataset.reviewActualOverlaps;overlapTrimId=null;openPanel('actual-overlaps',overlapReview);return;}
   const activityBlock=event.target.closest('[data-actual-activity]');
   const crochetBlock=event.target.closest('[data-crochet-session]');
   if(crochetBlock){openPanel('crochet-session',crochetBlock);return;}
@@ -12216,6 +12300,18 @@ root.addEventListener('click',e=>{
       if(workspace==='crochet')crochet.focusProject(block.crochetSession.projectId);
     }
     return;
+  }
+  if(activePanel==='actual-overlaps'){
+    const adjust=e.target.closest('[data-adjust-overlap]'),mark=e.target.closest('[data-mark-overlap]');
+    if(adjust){overlapTrimId=adjust.dataset.adjustOverlap;refreshActualOverlapReview();return;}
+    if(e.target.closest('[data-overlap-back]')){overlapTrimId=null;refreshActualOverlapReview();return;}
+    if(mark){
+      const pair=actualOverlapPairs(reviewOverlapEntries(),state.intentionalActualOverlaps).find(item=>item.id===mark.dataset.markOverlap);
+      if(!pair||pair.first.live||pair.second.live){refreshActualOverlapReview();return;}
+      if(!saveActualOverlapChange('intentionalActualOverlaps',pair.id,pair.intentional?undefined:pair.id,
+        pair.intentional?'Intentional mark removed.':'Overlap marked intentional.'))toast('Could not save the overlap.');
+      return;
+    }
   }
   if(activePanel==='task-editor'&&e.target.closest('[data-optional-decision]')){
     resolveOptionalCutoff(e.target.closest('[data-optional-decision]').dataset.optionalDecision);return;
@@ -13060,6 +13156,7 @@ root.addEventListener('submit',e=>{
   e.preventDefault();
   if(e.target.id==='waiting-reply-form')return saveWaitingReply(e.target);
   if(e.target.id==='checked-off-credit-form')return saveCheckedOffCredit(e.target);
+  if(e.target.id==='actual-overlap-trim')return saveActualOverlapTrim(e.target,e.submitter?.value==='reset');
   if(e.target.id==='focus-correction-form')return applyFocusCorrectionForm(e.target,e.submitter);
   if(e.target.id==='reminder-slot-form')return saveReminderSlot(e.target,e.submitter);
   if(e.target.id==='task-types-form')return saveTaskTypeCatalog(e.target);

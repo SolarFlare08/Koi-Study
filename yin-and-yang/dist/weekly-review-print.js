@@ -1,10 +1,9 @@
 import {shiftDay} from './calendar.js';
-import {loadCrochet} from './crochet.js';
-import {replaySessions} from './focus-replay.js';
+import {crochetSessionBlocks,loadCrochet} from './crochet.js';
 import {countReadingChapters,readingShelf} from './reading-shelf.js';
 import {validReadingDay} from './reading-progress.js';
 import {dayKey} from './state.js';
-import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
+import {summarizeWeek,weeklyActualTime,weeklyStudySummary} from './weekly-planning.js';
 
 const sections={focus:'Focus time',completed:'Completed tasks',reading:'Reading',crochet:'Crochet',upcoming:'Open work to carry forward'};
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -19,19 +18,7 @@ export function weeklyPrintData(state,tasks,crochet,date){
   const within=day=>Boolean(day&&day>=first&&day<=last);
   const start=+atDay(first),end=+shiftDay(atDay(last),1);
   const {completed,upcoming,nextSteps}=weeklyStudySummary(state,week);
-  const focusByDay=week.timeline.map(({key,day})=>({day:key,start:+day,end:+shiftDay(day,1),ms:0}));
-  let focusCount=0;
-  for(const {segments} of replaySessions(state.history.filter(item=>item.finishedAt>=start))){
-    let recorded=false;
-    for(const span of segments){
-      for(const day of focusByDay){
-        const ms=Math.max(0,Math.min(day.end,span.end)-Math.max(day.start,span.at));
-        day.ms+=ms;
-        if(ms)recorded=true;
-      }
-    }
-    if(recorded)focusCount++;
-  }
+  const {focusByDay,focusCount,focusMs,actualMs}=weeklyActualTime(state,date,Date.now(),day=>crochetSessionBlocks(crochet,day),false);
   const projectNames=new Map(state.projects.map(project=>[project.id,project.name]));
   const notes=nextSteps.map(item=>({section:'focus',title:`Handoff · ${item.title} · ${projectNames.get(item.projectId)||'Inbox'}`,
     text:[item.location,item.next].filter(Boolean).join('\n')}));
@@ -75,7 +62,7 @@ export function weeklyPrintData(state,tasks,crochet,date){
       }
     }
   }
-  return {first,last,focusByDay,focusCount,focusMs:focusByDay.reduce((total,day)=>total+day.ms,0),
+  return {first,last,focusByDay,focusCount,focusMs,actualMs,
     completed:completed.map(task=>({...task,project:projectNames.get(task.projectId)||'Inbox'})),
     upcoming,reading,chapters:countReadingChapters(rituals),
     crochet:[...projects.values()].filter(row=>row.sessions||row.checkpoints||row.patternChanges||row.days||row.grams),
@@ -91,6 +78,7 @@ export function weeklyPrintMarkup(data,selected,noteIds,hideZeroFocus=false){
   const days=data.focusByDay.filter(row=>!hideZeroFocus||row.ms);
   return `<header><h1>Weekly review</h1><p>${fullDate(data.first)} – ${fullDate(data.last)}</p></header>
     ${section('focus',()=>`<p><strong>${minutes(data.focusMs)} min</strong> across ${number(data.focusCount,'recorded session')}.</p>
+      <p>${minutes(data.actualMs)} min in Actual time across all recorded activities, with shared minutes counted once.</p>
       ${days.length?`<table><thead><tr><th scope="col">Day</th><th scope="col">Focus minutes</th></tr></thead>
         <tbody>${days.map(row=>`<tr><th scope="row">${shortDate(row.day)}</th><td>${minutes(row.ms)}</td></tr>`).join('')}</tbody></table>`:'<p>No focus time recorded this week.</p>'}`)}
     ${section('completed',()=>`<p>${number(data.completed.length,'task')} completed.</p>${listOr(data.completed,item=>

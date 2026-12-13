@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.7',date:'2026-12-12',title:'Review overlaps and count shared time once',changes:[
+    'Actual time shows shared minutes and lets you mark overlaps intentional or trim either block on that date. Weekly Review and print totals count each minute once.'
+  ]},
   {version:'7.1.6',date:'2026-12-12',title:'End a break early and see what fits',changes:[
     'End a break early to record the rest you took and see the time you recovered. Garden can suggest one task or starting step before your next commitment, or continue your current booking or routine.'
   ]},
