@@ -1,4 +1,4 @@
-import {addTaskBlock,calendarBlocks,calendarTaskBlock,calendarEventOccurrences,calendarClockLabel,eventOccurrenceDay,shiftDay,timeLabel,timeValue} from './calendar.js';
+import {addTaskBlock,calendarBlocks,calendarBookingDragLabel,calendarTaskBlock,calendarEventOccurrences,calendarClockLabel,eventOccurrenceDay,shiftDay,timeValue} from './calendar.js';
 import {dayKey,taskOccursOn} from './state.js';
 import {undoSlot,withUndoDetails} from './task-undo.js';
 
@@ -113,6 +113,12 @@ export function resizedCalendarItem(state,source,{start,end}){
   },source,start,minutes);
 }
 
+export function showCalendarDragTip(tip,x,y){
+  if(!tip.isConnected)document.body.append(tip);
+  tip.style.left=Math.max(8,Math.min(x+14,innerWidth-tip.offsetWidth-8))+'px';
+  tip.style.top=Math.max(8,Math.min(y+12,innerHeight-tip.offsetHeight-8))+'px';
+}
+
 export function installCalendarResize(grid,{canResize,getState,previewExtra,save,notify,minuteAt}){
   let drag=null,suppressClick=false;
   const tip=document.createElement('div');tip.className='calendar-resize-tip';tip.setAttribute('role','status');
@@ -145,10 +151,12 @@ export function installCalendarResize(grid,{canResize,getState,previewExtra,save
     drag.block.style.setProperty('--start',Math.max(0,start-offset));
     drag.block.style.setProperty('--length',Math.max(1,Math.min(columnEnd,end-offset)-Math.max(0,start-offset)));
     const conflicts=resizeConflicts(getState(),source,drag.draft,previewExtra);
-    tip.textContent=`${timeLabel(start)}–${calendarClockLabel(midnight(source.date),end)} · ${end-start} min · ${conflicts.length?'Overlaps '+conflicts.join(', '):'No timed overlaps'}`;
-    if(!tip.isConnected)document.body.append(tip);
-    tip.style.left=Math.max(8,Math.min(event.clientX+14,innerWidth-tip.offsetWidth-8))+'px';
-    tip.style.top=Math.max(8,Math.min(event.clientY+12,innerHeight-tip.offsetHeight-8))+'px';
+    const label=calendarBookingDragLabel(midnight(source.date),drag.draft,source.event?'event':'task');
+    const length=source.task?` · ${end-start} min total`:'';
+    const overlap=conflicts.length?`Overlaps ${conflicts.join(', ')}`:'No timed overlaps';
+    const text=`${label}${length} · ${overlap}`;
+    if(tip.textContent!==text)tip.textContent=text;
+    showCalendarDragTip(tip,event.clientX,event.clientY);
   });
   grid.addEventListener('pointerup',event=>{
     if(event.pointerId!==drag?.pointer)return;

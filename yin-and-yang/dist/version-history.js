@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.3',date:'2026-12-12',title:'Preview focus and breaks while booking',changes:[
+    'Calendar shows the end time and planned focus and break totals as you drag to create or resize a task block.'
+  ]},
   {version:'7.1.2',date:'2026-12-12',title:'Cutoffs for optional tasks',changes:[
     'Give optional work an Only if done by date. After it passes, review the task in Garden or Planner and choose Drop task, Keep optional, or Make regular. Dropping preserves earlier bookings.'
   ]},

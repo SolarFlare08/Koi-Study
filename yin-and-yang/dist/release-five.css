@@ -237,7 +237,8 @@
 [data-resize-edge=start] { top:0; } [data-resize-edge=end] { bottom:0; }
 .calendar-block :is([data-resize-edge]:hover,[data-resize-edge]:active) { background:color-mix(in srgb,currentColor 22%,transparent); }
 .calendar-block.calendar-resizing { z-index:4; outline:2px solid var(--surface-accent); cursor:ns-resize; }
-.calendar-resize-tip { position:fixed; z-index:100; max-width:min(320px,calc(100vw - 16px)); padding:7px 10px; border-radius:7px; background:#173436; color:#fff7e8; box-shadow:0 5px 15px #10273344; font-size:12px; pointer-events:none; overflow-wrap:anywhere; }
+.calendar-resize-tip,.calendar-create-tip { position:fixed; z-index:100; max-width:min(320px,calc(100vw - 16px)); padding:7px 10px; border-radius:7px; background:#173436; color:#fff7e8; box-shadow:0 5px 15px #10273344; font-size:12px; pointer-events:none; overflow-wrap:anywhere; }
+.calendar-resizing > .calendar-rest-band { visibility: hidden; }
 .task-rubric { margin:10px 0; padding:9px; border:1px solid var(--surface-line); border-radius:8px; }
 .task-rubric summary { cursor:pointer; font-weight:650; }
 .task-rubric fieldset { margin-top:10px; min-width:0; }

@@ -291,6 +291,13 @@ export function countdownFinishTime(text,now=new Date()){
   if(finish.getHours()!==hour||finish.getMinutes()!==minute)return null;
   return finish;
 }
+export function durationWords(ms){
+  const seconds=Math.round(ms/1000);
+  if(!seconds)return 'less than 1 sec';
+  const minutes=Math.floor(seconds/60),extra=seconds%60;
+  return [minutes&&`${minutes} min`,extra&&`${extra} sec`].filter(Boolean).join(' ');
+}
+
 export function formatDuration(ms) {
   const seconds = Math.ceil(ms / 1000);
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;

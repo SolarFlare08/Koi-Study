@@ -47,9 +47,9 @@ import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromp
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
 import {installCheckedOffDrag} from './checked-off-drag.js';
-import {calendarFocusBudget} from './state.js';
+import {calendarFocusBudget,durationWords} from './state.js';
 import {optionalCutoffPassed,taskDroppedOn} from './state.js';
-import {installCalendarResize} from './calendar-resize.js';
+import {installCalendarResize,showCalendarDragTip} from './calendar-resize.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
 import {installBatchMove} from './calendar-batch.js';
 import {installBrush} from './calendar-brush.js';
@@ -78,7 +78,7 @@ import {taskReminderHeld,tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
 import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
 import {taskScheduleOn} from './state.js';
-import {calendarAgendaWindow,calendarBlockTimeLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
+import {calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences} from './calendar.js';
 import {calendarRestBands,overlappingBlockGroups} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,recordWaitingReply,waitingForRecord} from './task-readiness.js';
@@ -6166,12 +6166,6 @@ function extensionTime(timestamp){
     weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',hour12:true
   });
 }
-function durationWords(ms){
-  const seconds=Math.round(ms/1000);
-  if(!seconds)return 'less than 1 sec';
-  const minutes=Math.floor(seconds/60),extra=seconds%60;
-  return [minutes&&`${minutes} min`,extra&&`${extra} sec`].filter(Boolean).join(' ');
-}
 function calendarExtensionPreview(){
   const plan=extensionPreview;
   if(!plan)return `${header('CALENDAR BLOCK','Extend block')}<p>This running block is no longer available to extend.</p>`;
@@ -8860,12 +8854,16 @@ function calendarPointerMinute(event,column){
 const calendarCreatePreview=document.createElement('span');
 calendarCreatePreview.className='calendar-slot-preview calendar-create-preview';
 calendarCreatePreview.setAttribute('aria-hidden','true');
+const calendarCreateTip=document.createElement('div');
+calendarCreateTip.className='calendar-create-tip';
+calendarCreateTip.setAttribute('role','status');
 let calendarCreateDrag=null,calendarCreateScrollFrame=0,suppressCalendarCreateClick=false;
 function clearCalendarCreateDrag(){
   calendarCreateDrag=null;
   cancelAnimationFrame(calendarCreateScrollFrame);
   calendarCreateScrollFrame=0;
   calendarCreatePreview.remove();
+  calendarCreateTip.remove();
 }
 function drawCalendarCreateDrag(){
   const drag=calendarCreateDrag;
@@ -8879,13 +8877,18 @@ function drawCalendarCreateDrag(){
     range.end=Math.min(range.end,drag.gap.end);
   }
   drag.range=range;
-  if(range.end<=range.start){calendarCreatePreview.remove();return;}
+  if(range.end<=range.start){calendarCreatePreview.remove();calendarCreateTip.remove();return;}
   calendarCreatePreview.style.top=timelineTop(range.start);
   calendarCreatePreview.style.setProperty('--start',range.start);
   calendarCreatePreview.style.setProperty('--length',range.end-range.start);
   calendarCreatePreview.toggleAttribute('data-log-activity',drag.actual);
-  calendarCreatePreview.textContent=`${timeLabel(range.start)} – ${timeLabel(range.end)} · ${minutesLabel(range.end-range.start)}`;
+  calendarCreatePreview.textContent=drag.actual?`${timeLabel(range.start)} – ${timeLabel(range.end)} · ${minutesLabel(range.end-range.start)}`:'';
   if(calendarCreatePreview.parentElement!==column)column.append(calendarCreatePreview);
+  if(!drag.actual){
+    const label=calendarBookingDragLabel(new Date(column.dataset.date+'T00:00:00'),range,'create');
+    if(calendarCreateTip.textContent!==label)calendarCreateTip.textContent=label;
+    showCalendarDragTip(calendarCreateTip,drag.x,y);
+  }
 }
 function scrollCalendarCreateDrag(){
   calendarCreateScrollFrame=0;
@@ -8922,7 +8925,7 @@ calendarScroll.addEventListener('pointermove',event=>{
       calendarSlotPreview.remove();
       suppressCalendarCreateClick=true;
     }
-    drag.y=event.clientY;
+    drag.x=event.clientX;drag.y=event.clientY;
     drawCalendarCreateDrag();
     if(calendarCreateDrag&&!calendarCreateScrollFrame)calendarCreateScrollFrame=requestAnimationFrame(scrollCalendarCreateDrag);
     return;

@@ -1,4 +1,4 @@
-import {calendarFocusBudget,calendarRestMs,canExtendCalendarTimer,dayKey, normalizeSeriesSchedule, optionalCutoffPassed, repeatSettings, taskDroppedOn, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
+import {calendarFocusBudget,calendarRestMs,canExtendCalendarTimer,dayKey,durationWords, normalizeSeriesSchedule, optionalCutoffPassed, repeatSettings, taskDroppedOn, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
 
 export function calendarRestBands(minutes, offset=0, length=minutes){
   const bands=[];
@@ -47,6 +47,14 @@ const clockMinute=date=>date.getHours()*60+date.getMinutes();
 export function calendarClockLabel(date,minutes,showDay=minutes>=1440){
   const time=timeLabel(minutes);
   return showDay?`${time} ${weekdayLabel.format(shiftDay(date,Math.floor(minutes/1440)))}`:time;
+}
+export function calendarBookingDragLabel(date,{start,end},kind){
+  const range=`${timeLabel(start)}–${calendarClockLabel(date,end)}`;
+  const total=(end-start)*60000;
+  if(kind==='event')return `${range} · ${end-start} min`;
+  const focus=calendarFocusBudget(total);
+  const split=`${durationWords(focus)} focus · ${durationWords(total-focus)} break`;
+  return `${range} · ${kind==='create'?'If saved as a task: ':''}${split}`;
 }
 export function calendarBlockTimeLabel(block,slot=block.event||(block.task&&calendarTaskBlock(block.task,block.blockId,block.occurrence))){
   if(!slot)return `${timeLabel(block.start)}–${timeLabel(block.end)}`;

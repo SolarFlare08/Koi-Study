@@ -8,11 +8,22 @@ import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendar
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
 import {checkedOffSessions,editCheckedOffTime,moveCheckedOffTime} from '../dist/focus-replay.js';
-import {calendarRestBands,taskCheckoffBooking,tasksWithinTime} from '../dist/calendar.js';
+import {calendarBookingDragLabel,calendarRestBands,taskCheckoffBooking,tasksWithinTime} from '../dist/calendar.js';
 import {checkedOffPlacement} from '../dist/checked-off-drag.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
+
+test('booking drag previews use the timer split and distinguish tasks from events',()=>{
+  const date=workDate('2026-12-11');
+  assert.equal(calendarBookingDragLabel(date,{start:840,end:900},'create'),
+    '2 PM–3 PM · If saved as a task: 50 min focus · 10 min break');
+  assert.equal(calendarBookingDragLabel(date,{start:840,end:855},'task'),
+    '2 PM–2:15 PM · 12 min 30 sec focus · 2 min 30 sec break');
+  assert.equal(calendarBookingDragLabel(date,{start:1410,end:1500},'task'),
+    '11:30 PM–1 AM Sat · 75 min focus · 15 min break');
+  assert.equal(calendarBookingDragLabel(date,{start:840,end:900},'event'),'2 PM–3 PM · 60 min');
+});
 
 test('planned rest falls at the end of each focus cycle inside one booking',()=>{
   assert.deepEqual(calendarRestBands(60),[{start:50,length:10}]);
