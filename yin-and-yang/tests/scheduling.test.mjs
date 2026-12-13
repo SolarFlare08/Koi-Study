@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {addTaskBlock,applyCalendarReplan,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,breakReturnWindow,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {loadRitualSchedules} from '../dist/daily-rituals.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
@@ -9,6 +9,15 @@ import {calendarTaskLinks} from '../dist/project-planning.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('early break fit respects calendar buffers and uses only reclaimed time on an open day',()=>{
+  const now=date(12,14),until=+date(12,14,8);
+  const meetings=[{...event('Class',date(12,14,35),date(12,15,20)),bufferBefore:10}];
+  assert.equal(breakReturnWindow([],meetings,[],now,until,{buffer:5}).minutes,25);
+  assert.equal(breakReturnWindow([],meetings,[],date(12,14,26),until,{buffer:5}).minutes,0);
+  assert.equal(breakReturnWindow([],[],[],now,until).minutes,8);
+  assert.equal(breakReturnWindow([],[],[],date(12,14,5),until).minutes,3);
+});
 
 test('reminder slots respect a running timer, event buffers, and timed rituals',()=>{
   const state=freshState(),task={id:'reminded',text:'Review',repeat:'none'};

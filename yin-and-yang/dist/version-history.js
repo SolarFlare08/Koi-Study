@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.6',date:'2026-12-12',title:'End a break early and see what fits',changes:[
+    'End a break early to record the rest you took and see the time you recovered. Garden can suggest one task or starting step before your next commitment, or continue your current booking or routine.'
+  ]},
   {version:'7.1.5',date:'2026-12-12',title:'Choose what a Calendar checkoff credits',changes:[
     'Review actual time after checking off a booked task. Credit the whole block, count only its planned focus, or enter an exact range. The whole booking remains the default and the plan stays in place.'
   ]},

@@ -795,6 +795,14 @@ export function skipPhase(state, now=Date.now()) {
   advanceTimer(state,now);
   return h;
 }
+export function finishBreakEarly(state,now=Date.now()){
+  const timer=state.timer,savedMs=remaining(state,now);
+  if(timer.mode!=='break'||!timer.id||!['running','paused'].includes(timer.status)||savedMs<=0)return null;
+  const session=record(state,'completed',now,{early:true});
+  if(!session)return null;
+  advanceTimer(state,now);
+  return {session,savedMs};
+}
 export function record(state, outcome, now=Date.now(), {early=false}={}) {
   const t=state.timer;
   if(!t.id || state.history.some(h=>h.id===t.id)) return null;

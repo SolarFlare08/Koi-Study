@@ -47,7 +47,8 @@ import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromp
 import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
 import {installCheckedOffDrag} from './checked-off-drag.js';
-import {calendarFocusBudget,calendarRhythm,calendarRhythms,durationWords} from './state.js';
+import {calendarFocusBudget,calendarRhythm,calendarRhythms,durationWords,finishBreakEarly} from './state.js';
+import {breakReturnWindow} from './scheduling.js';
 import {optionalCutoffPassed,taskDroppedOn} from './state.js';
 import {installCalendarResize,showCalendarDragTip} from './calendar-resize.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
@@ -2900,6 +2901,11 @@ function render(){
   timerButton.innerHTML=icon(running?'pause':'play')+`<span>${overtime?'Finish overtime':running?'Pause':t.status==='paused'?'Continue':t.mode==='focus'?'Begin focus':'Begin rest'}</span>`;
   $('[data-mode="focus"]').setAttribute('aria-pressed',t.mode==='focus');
   $('[data-mode="break"]').setAttribute('aria-pressed',t.mode==='break');
+  const endBreak=t.mode==='break'&&Boolean(t.id)&&remaining(state,+clock)>0;
+  const skip=$('#skip-timer'),skipLabel=endBreak?'End break early':'Skip session';
+  skip.toggleAttribute('data-end-break',endBreak);
+  $('#end-break-label').hidden=!endBreak;
+  if(skip.title!==skipLabel){skip.title=skipLabel;skip.setAttribute('aria-label',skipLabel);}
   app.classList.toggle('focus-running',running||overtime);
   const progress=todayProgress(state);
   if(progress.completed!==lastBlossoms){$('#blossoms').innerHTML=blossomMarkup(progress.completed);lastBlossoms=progress.completed;}
@@ -3578,7 +3584,10 @@ $('#reset-timer').onclick=()=>action(()=>{
   else reset(state);
   if(goal)state.timer.goal=goal;
 });
-$('#skip-timer').onclick=()=>action(()=>{const skipped=skipPhase(state);toast(skipped?.outcome==='completed'?'Overtime recorded.':skipped?'Session skipped. It won’t count as completed.':`${state.timer.mode==='focus'?'Focus':'Rest'} timer ready.`);});
+$('#skip-timer').onclick=()=>{
+  if(state.timer.mode==='break'&&state.timer.id){endEarlyBreak();return;}
+  action(()=>{const skipped=skipPhase(state);toast(skipped?.outcome==='completed'?'Overtime recorded.':skipped?'Session skipped. It won’t count as completed.':`${state.timer.mode==='focus'?'Focus':'Rest'} timer ready.`);});
+};
 document.querySelectorAll('[data-mode]').forEach(el=>el.onclick=()=>{if(el.dataset.mode===state.timer.mode)return;action(()=>{if(state.timer.id){const session=record(state,'skipped');toast(session?.outcome==='completed'?'Overtime recorded.':'Unfinished session marked skipped.');}reset(state,el.dataset.mode);});});
 currentTaskButton.onclick=()=>{
   if(activePanel==='focus-task'){closePanel();return;}
@@ -5417,13 +5426,13 @@ function startClassFitTask(id,buffer){
   if(!task){updateClassFitResults();toast('The available time changed. Pick a task that still fits.');return;}
   startFittedFocus(task,taskTimeFit(task,slot.minutes,true).minutes,now,{buffer});
 }
-function startFittedFocus(task,minutes,now,{buffer,step}={}){
+function startFittedFocus(task,minutes,now,{buffer,step,stepId}={}){
   const {activeTask,activeTaskDay,activeBundle,timer}=state,oldBuffer=state.settings.classBuffer;
   const subtasks=task.subtasks;
   state.activeTask=task.id;state.activeTaskDay=dayKey(now);pauseBundleForTask(task.id);
   if(buffer!==undefined)state.settings.classBuffer=buffer;
   if(step)task.subtasks=[step,...(subtasks||[]).filter(item=>item.id!==step.id)];
-  if(!startTaskTiming(state,task.id,minutes,step?.id))reset(state,'focus');
+  if(!startTaskTiming(state,task.id,minutes,step?.id||stepId))reset(state,'focus');
   toggleFocusTimer(task,+now);
   if(!persist()){
     Object.assign(state,{activeTask,activeTaskDay,activeBundle,timer});state.settings.classBuffer=oldBuffer;
@@ -5433,6 +5442,62 @@ function startFittedFocus(task,minutes,now,{buffer,step}={}){
   closePanel(false);refreshTasks();timerButton.focus({preventScroll:true});
   announce(step?`First step saved. ${minutes}-minute setup started.`:`Focus started for ${task.text}.`);
   return true;
+}
+
+let earlyBreakReview;
+function endEarlyBreak(){
+  const previous=state.timer;
+  checkCompletion();
+  if(state.timer!==previous)return;
+  const now=Date.now(),historyLength=state.history.length,result=finishBreakEarly(state,now);
+  if(!result)return;
+  if(!persist()){state.timer=previous;state.history.length=historyLength;toast('Could not save the shortened break.');return;}
+  earlyBreakReview={savedMs:result.savedMs,until:now+result.savedMs,replacing:previous.block};
+  refreshTasks();wake();
+  announce(`Break ended early. ${durationWords(result.savedMs)} freed.`);
+  openPanel('early-break',$('#skip-timer'));
+}
+function earlyBreakSuggestion(now){
+  const tasks=gardenTasks(),events=visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars);
+  const {minutes,next}=breakReturnWindow(tasks,events,state.availability,now,earlyBreakReview.until,{
+    buffer:state.settings.classBuffer??5,cooldown:state.planningCooldown,replacing:earlyBreakReview.replacing
+  });
+  const task=focusWindowTasks(gardenFocusQueue(now).filter(item=>item.id!==next?.taskId),minutes)[0];
+  const fit=task&&taskTimeFit(task,minutes,true);
+  return {minutes,next,task,fit,step:fit?.partial?nextFocusSubtask(task):null};
+}
+function earlyBreakMarkup(){
+  const timer=state.timer;
+  const headerMarkup=header('GARDEN','Break ended early');
+  const saved=`<p><strong>${durationWords(earlyBreakReview.savedMs)} freed</strong></p>`;
+  if(timer.block&&timer.id){
+    const task=state.tasks.find(item=>item.id===timer.block.taskId),step=nextFocusSubtask(task);
+    return `${headerMarkup}${saved}<p>${task?`Focus resumed on <strong>${escape(task.text)}</strong>.`:'The next phase of your booking has started.'}</p>
+      ${step?`<p>Next step · ${escape(step.text)}</p>`:''}`;
+  }
+  if(timer.sequence||timer.taskPlan?.stage==='second'){
+    const phase=timer.sequence?.phases[timer.sequence.index];
+    return `${headerMarkup}${saved}<p>${phase?`<strong>${escape(phase.name)}</strong> is ready.`:'Your next focus phase is ready.'}</p>
+      <div class="panel-actions"><button class="panel-primary" type="button" id="early-break-next-phase">Continue ${phase?'routine':'focus'}</button></div>`;
+  }
+  const now=new Date(),{minutes,next,task,fit,step}=earlyBreakSuggestion(now);
+  const boundary=next?` before ${escape(next.title)} at ${clockFormat.format(next.start)}`:' in the time you got back';
+  return `${headerMarkup}${saved}
+    <p>${minutes?`${minutesLabel(minutes)} available${boundary}.`:`There’s no open time right now${next?boundary:''}.`}</p>
+    ${fit?`<section class="early-break-suggestion" aria-label="Suggested focus">
+      <strong>${escape(task.text)}</strong><p>${step?`${minutesLabel(fit.minutes)} on ${escape(step.text)}`:
+        `${minutesLabel(fit.minutes)} ${fit.partial?'to get started':'of focus'}`}${fit.restMs?` · ${durationWords(fit.restMs)} of planned rest`:''}</p>
+      <div class="panel-actions"><button class="panel-primary" type="button" id="early-break-start" data-task-id="${escape(task.id)}" data-step-id="${escape(step?.id)}" data-minutes="${fit.minutes}">Start focus</button></div>
+    </section>`:minutes?'<p>No ready task with an estimate or a minimum useful time fits this opening.</p>':''}`;
+}
+function startEarlyBreakSuggestion(button){
+  checkCompletion();
+  if(classFitLocked()||state.timer.mode!=='focus'){refreshPanel();return;}
+  const now=new Date(),{task,fit,step}=earlyBreakSuggestion(now);
+  if(!fit||task.id!==button.dataset.taskId||(step?.id||'')!==button.dataset.stepId||fit.minutes!==Number(button.dataset.minutes)){
+    refreshPanel();toast('The available time changed. Review the updated suggestion.');return;
+  }
+  if(!startFittedFocus(task,fit.minutes,now,{stepId:step?.id}))toast('Could not save the focus session.');
 }
 
 function availableCaptures(freshNative){
@@ -6877,6 +6942,7 @@ function runAdminSandbox(action){
 }
 
 function panelContent(id){
+  if(id==='early-break')return earlyBreakMarkup();
   if(id==='subscriptions')return subscriptionsMarkup();
   if(id==='waiting-reply')return waitingReplyMarkup();
   if(id==='task-reminders')return taskRemindersMarkup();
@@ -12245,6 +12311,14 @@ root.addEventListener('click',e=>{
     openPanel(id,gardenSettingsSections.some(([section])=>section===id)?$('#garden-tools'):gardenToolAnchor(id));return;
   }
   if(e.target.closest('#open-break-ideas')){openPanel('break-ideas',gardenToolAnchor('pagoda'));return;}
+  const breakStart=e.target.closest('#early-break-start');
+  if(breakStart){startEarlyBreakSuggestion(breakStart);return;}
+  if(e.target.closest('#early-break-next-phase')){
+    if(state.timer.status==='idle'&&(state.timer.sequence||state.timer.taskPlan?.stage==='second')){
+      closePanel(false);timerButton.click();timerButton.focus({preventScroll:true});
+    }
+    return;
+  }
   if(e.target.closest('#next-break-idea')){breakIdeaIndex++;renderBreakSuggestion();return;}
   const removeIdea=e.target.closest('[data-remove-break-idea]');
   if(removeIdea){

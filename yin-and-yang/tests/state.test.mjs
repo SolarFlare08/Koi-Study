@@ -1,7 +1,34 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {freshState,startPause,startBlockFocus,skipPhase,remaining,settle,recoverTimer,record,reset,consumeTimerWarning,parseDuration,formatTypedDuration,todayProgress,loadState,STORAGE_KEY,dayKey,taskStatus,completeTask} from '../dist/state.js';
-import {countdownFinishTime,incompleteFocusSessions,loadRoutinePhase,loadFocusSetups} from '../dist/state.js';
+import {countdownFinishTime,finishBreakEarly,incompleteFocusSessions,loadRoutinePhase,loadFocusSetups} from '../dist/state.js';
+
+test('ending a break early credits elapsed rest and preserves the next booked phase',()=>{
+  const start=+new Date(2026,11,12,14),minute=60000,state=freshState();
+  startBlockFocus(state,'reading',60*minute,'ratio',start,'2026-12-12',null,'2026-12-12','frequent');
+  assert.equal(finishBreakEarly(state,start+minute),null);
+  settle(state,start+25*minute);
+  const result=finishBreakEarly(state,start+27*minute);
+  assert.equal(result.savedMs,3*minute);
+  assert.equal(result.session.breakMs,2*minute);
+  assert.equal(result.session.finishedAt,start+27*minute);
+  assert.equal(result.session.outcome,'completed');
+  assert.equal(state.timer.mode,'focus');
+  assert.equal(state.timer.block.taskId,'reading');
+  assert.equal(state.timer.total,25*minute);
+});
+
+test('a paused break returns only its remaining timer time and has no spillover from the pause',()=>{
+  const at=+new Date(2026,11,12,14),minute=60000,state=freshState();
+  reset(state,'break');
+  startPause(state,at);
+  startPause(state,at+minute);
+  const result=finishBreakEarly(state,at+30*minute);
+  assert.equal(result.savedMs,4*minute);
+  assert.equal(result.session.breakMs,minute);
+  assert.equal(state.timer.mode,'focus');
+  assert.equal(state.timer.status,'idle');
+});
 
 test('countdown finish times accept clock phrases and calculate from the current second',()=>{
   const now=new Date(2026,11,4,15,57,29,123);

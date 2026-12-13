@@ -427,6 +427,7 @@ export const helpTopics = [
     summary:'Keep a personal list of 2-, 5-, and 10-minute ways to take a break.',
     steps:['In Garden, open `Settings` → `Timer` → `Manage break ideas`. Name the activity, choose 2, 5, or 10 minutes, and select `Add idea`.',
       'During Rest, open `Session tools` → `Break idea` beneath the timer. Garden suggests an activity at the longest saved length that fits the time left.',
+      'Choose End break early beside the timer to record the rest you took and see how much time you got back. Garden suggests one ready task or a starting step that fits before your next commitment, allowing for buffers. If nothing is scheduled today, it uses the time you recovered. When a Calendar booking or routine has another phase, Garden continues that plan.',
       'Choose `Another idea` when more than one activity fits at that length. Use `Remove` to take an idea off your list.'],
     action:'focus', actionLabel:'Open Garden', related:['timer','backup']
   },

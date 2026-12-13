@@ -519,6 +519,9 @@
 #app .sky .start-button:hover { background: var(--scene-muted); }
 #app .sky .timer-actions > .icon-button { border: 1px solid var(--scene-line); }
 #app .sky .timer-actions > .icon-button:hover { background: color-mix(in srgb,var(--scene-ink) 12%,var(--scene-paper)); }
+#app .sky #skip-timer[data-end-break] { width: auto; gap: 5px; padding-inline: 8px; font-size: 11px; white-space: nowrap; }
+.early-break-suggestion { padding: 10px 12px; border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-field); }
+.early-break-suggestion p { margin: 4px 0 0; }
 #app .sky button:focus-visible {
   outline: 2px solid var(--scene-ink);
   outline-offset: 2px;

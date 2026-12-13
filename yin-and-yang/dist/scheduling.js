@@ -1,4 +1,4 @@
-import {allDayEvents, calendarBlocks, calendarFocusKey, calendarTaskBlock, focusTaskHolds, focusTaskQueue, openFocusBlock, planningEventRanges, shiftDay, taskTimeFit, timeMinutes, timeValue, withCooldown} from './calendar.js';
+import {allDayEvents, calendarBlocks, calendarFocusKey, calendarTaskBlock, focusTaskHolds, focusTaskQueue, nextCalendarEntry, openFocusBlock, planningEventRanges, shiftDay, taskTimeFit, timeMinutes, timeValue, withCooldown} from './calendar.js';
 import {dayKey,remaining,taskOccursOn,taskPriority,taskStatus,unfinishedPrerequisites} from './state.js';
 import {scheduledRituals} from './daily-rituals.js';
 import {unavailableRanges} from './availability.js';
@@ -166,6 +166,17 @@ export function agendaGaps(tasks,events,availability,date,cutoff,cooldown,from=w
   }
   busy.sort((a,b)=>a.start-b.start);
   return freeRanges(busy,from,cutoff);
+}
+
+export function breakReturnWindow(tasks,events,availability,now,reclaimedUntil,{buffer=0,cooldown=0,replacing}={}){
+  const from=minuteOfDay(now);
+  const next=nextCalendarEntry(tasks,events,now,replacing);
+  const today=next&&dayKey(new Date(next.start))===dayKey(now);
+  const until=today?Math.min(dayMinutes,from+(next.start-now)/minuteMs-Math.max(buffer,next.event?.bufferBefore||0)):
+    Math.min(dayMinutes,from+(reclaimedUntil-now)/minuteMs);
+  if(until<=from)return {minutes:0,next:today?next:null};
+  const gap=agendaGaps(tasks,events,availability,now,until,cooldown,from,replacing)[0];
+  return {minutes:gap?.start===from?Math.floor(gap.end-from):0,next:today?next:null};
 }
 
 export function reminderBookingWindows(state,tasks,task,date,now=new Date()){
