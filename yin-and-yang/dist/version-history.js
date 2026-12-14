@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.15',date:'2026-12-13',title:'Preview late starts for Calendar blocks',changes:[
+    'Compare keeping the scheduled end with starting the full booked duration. Both choices preview the timer’s end, focus and break split, and any timed overlaps before you start.'
+  ]},
   {version:'7.1.14',date:'2026-12-13',title:'Carry over only the work that’s left',changes:[
     'Move to tomorrow and timer follow-ups show the original estimate, logged focus, and time already booked. Review the remaining time and carry the last handoff into the new Calendar block.'
   ]},

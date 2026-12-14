@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAgendaWindow, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusPlanAgendaRange, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
 import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
-import {ritualComplete} from '../dist/daily-rituals.js';
-import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
+import {loadRitualSchedules,ritualComplete} from '../dist/daily-rituals.js';
+import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
 import {checkedOffSessions,editCheckedOffTime,moveCheckedOffTime,setCheckedOffCredit} from '../dist/focus-replay.js';
@@ -438,6 +438,31 @@ test('moving an overnight or all-day entry to a new date preserves its span',()=
   assert.deepEqual(calendarEntryOnDay(entry,'2026-12-31'),{startDay:'2026-12-31',endDay:'2027-01-01',endTime:'01:00'});
   assert.deepEqual(calendarEntryOnDay({...entry,allDay:true,endDay:'2026-11-12'},'2026-12-31'),
     {startDay:'2026-12-31',endDay:'2027-01-02',endTime:'01:00'});
+});
+
+test('late-start choices compare both timer budgets and timed overlaps across midnight',()=>{
+  const day='2026-12-13',next='2026-12-14',at=(date,time)=>+new Date(`${date}T${time}`),minute=60000;
+  const state=freshState();
+  const task={id:'lab',text:'Lab report',date:day,time:'23:30',estimate:60};
+  state.tasks=[task,{id:'review',text:'Review',date:next,time:'00:25',estimate:10}];
+  state.calendarEvents=[{id:'class',title:'Class',start:at(next,'00:45'),end:at(next,'01:30'),bufferBefore:10}];
+  state.ritualSchedules=loadRitualSchedules({journal:{placement:'timed',time:'00:35',minutes:15}});
+
+  assert.equal(lateBlockStartOptions(state,task,null,day,at(day,'23:30')),null);
+  const plan=lateBlockStartOptions(state,task,null,day,at(day,'23:50'));
+  assert.equal(plan.end.endAt,at(next,'00:30'));
+  assert.deepEqual([plan.end.available,plan.end.focusMs,plan.end.breakMs],[40*minute,2000*1000,400*1000]);
+  assert.equal(plan.full.endAt,at(next,'00:50'));
+  assert.deepEqual([plan.full.available,plan.full.focusMs,plan.full.breakMs],[60*minute,50*minute,10*minute]);
+  const overlaps=option=>option.conflicts.map(item=>[item.title,item.type,item.overlapMs/minute]);
+  assert.deepEqual(overlaps(plan.end),[['Review','Task block',5]]);
+  assert.deepEqual(overlaps(plan.full),[
+    ['Review','Task block',10],['Class','Event buffer',10],['Journal','Timed ritual',15],['Class','Event',5]
+  ]);
+  const expired=lateBlockStartOptions(state,task,null,day,at(next,'00:40'));
+  assert.equal(expired.end.available,0);
+  assert.deepEqual(expired.end.conflicts,[]);
+  assert.equal(expired.full.available,60*minute);
 });
 
 test('extending a running recurring block previews overnight conflicts and updates only its occurrence',()=>{

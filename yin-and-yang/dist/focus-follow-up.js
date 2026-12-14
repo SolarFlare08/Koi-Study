@@ -1,6 +1,6 @@
 import {addTaskBlock,calendarTaskBlock,timeValue} from './calendar.js';
-import {taskTimeBudget} from './scheduling.js';
-import {saveSessionHandoff,sessionHandoff} from './session-handoff.js';
+import {carryoverTaskBudget} from './scheduling.js';
+import {saveSessionHandoff,sessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
 import {dayKey,focusCompletionTaskId,taskDroppedOn,taskStatus} from './state.js';
 import {captureTaskChange,withUndoDetails} from './task-undo.js';
 
@@ -17,9 +17,19 @@ export function followUpOccurrence(task,session){
 
 export function focusFollowUpBudget(task,history,session,now){
   const occurrence=followUpOccurrence(task,session);
-  const budget=taskTimeBudget(task,history,now,occurrence);
-  const remaining=Math.max(0,(budget.remainingMs??session.remainingMs??0)-budget.bookedMs);
-  return {...budget,minutes:Math.min(1440,Math.ceil(remaining/minute))||null};
+  const budget=carryoverTaskBudget(task,history,now,occurrence);
+  const fallback=Math.ceil(Math.max(0,(session.remainingMs??0)-budget.bookedMs)/minute);
+  return {...budget,minutes:Math.min(1440,budget.minutes??fallback)||null};
+}
+
+export function carryoverTaskHandoff(task,history,now,occurrence){
+  if(task.resumeNote||task.resumeLocation||task.resumeResource)return sessionHandoff(task);
+  for(const session of [...history].sort((a,b)=>b.finishedAt-a.finishedAt)){
+    if(session.mode!=='focus'||session.finishedAt>+now||occurrence&&followUpOccurrence(task,session)!==occurrence)continue;
+    const saved=sessionTaskHandoffs(session).find(item=>item.taskId===task.id);
+    if(saved)return saved.handoff;
+  }
+  return null;
 }
 
 export function openFollowUpTask(task,session,now){

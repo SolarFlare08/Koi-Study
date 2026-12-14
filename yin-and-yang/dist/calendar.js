@@ -14,6 +14,7 @@ export function calendarRestBands(minutes, offset=0, length=minutes, rhythm){
 }
 import {unavailableRanges} from './availability.js';
 import {replaySessions} from './focus-replay.js';
+import {ritualComplete,rituals,scheduledRituals} from './daily-rituals.js';
 
 const minutesPerDay = 24 * 60;
 export const defaultBlockMinutes = 60;
@@ -272,6 +273,21 @@ export function blockFocusTiming(task, blockId, occurrence, now = Date.now()) {
   return {available: Math.max(0, end - Math.max(start, now)), split: minutes > 60, early: now < start};
 }
 
+export function lateBlockStartOptions(state,task,blockId,occurrence,now=Date.now()){
+  const slot=calendarTaskBlock(task,blockId,occurrence);
+  if(!slot||now<=+slot.start||!openFocusBlock({task,occurrence,taskDay:slot.taskDay}))return null;
+  const originalEnd=+slot.end,fullEnd=now+slot.minutes*60000;
+  const conflicts=timerExtensionConflicts(state,[[now,Math.max(originalEnd,fullEnd)]],{taskId:task.id,blockId,occurrence});
+  const option=endAt=>{
+    const available=Math.max(0,endAt-now),focusMs=calendarFocusBudget(available,slot.rhythm);
+    return {available,endAt,focusMs,breakMs:available-focusMs,conflicts:conflicts.flatMap(item=>{
+      const overlapMs=Math.min(item.end,endAt)-Math.max(item.start,now);
+      return overlapMs>0?[{...item,overlapMs}]:[];
+    })};
+  };
+  return {originalEnd,minutes:slot.minutes,rhythm:calendarRhythm(slot.rhythm),end:option(originalEnd),full:option(fullEnd)};
+}
+
 export function calendarBlockDurationChange(task,blockId,occurrence,minutes){
   return blockId?{blocks:task.blocks.map(block=>block.id===blockId&&block.date===occurrence?{...block,minutes}:block)}:
     {occurrenceMinutes:{...task.occurrenceMinutes,[occurrence]:minutes}};
@@ -322,6 +338,15 @@ export function timerExtensionConflicts(state,ranges,activeBlock){
       add(key,event.title,event.start,end,'Event');
       if(event.bufferBefore)add(key+'-before',event.title,event.start-event.bufferBefore*60000,event.start,'Event buffer');
       if(event.bufferAfter)add(key+'-after',event.title,end,end+event.bufferAfter*60000,'Event buffer');
+    }
+    if(state.ritualSchedules){
+      const dateKey=dayKey(day);
+      for(const kind of scheduledRituals(state.ritualSchedules,day,'timed')){
+        if(ritualComplete(kind,state.dailyRituals?.[dateKey]?.[kind]))continue;
+        const {time,minutes}=state.ritualSchedules[kind],end=new Date(day);
+        end.setMinutes(Math.min(1440,timeMinutes(time)+minutes));
+        add(`ritual:${kind}:${dateKey}`,rituals[kind].label,+new Date(`${dateKey}T${time}`),+end,'Timed ritual');
+      }
     }
   }
   return [...conflicts.values()].sort((a,b)=>a.start-b.start);

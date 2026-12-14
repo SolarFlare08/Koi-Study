@@ -44,7 +44,7 @@ import {adminSandboxStorage,adminSandboxUrl,isAdminSandbox,workspaceStorageEvent
 import {installAutomaticBackup} from './automatic-backup.js';
 import {installFocusCompass,focusCompass,focusWeek} from './focus-compass.js';
 import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,wrapUpMinutes} from './state.js';
-import {calendarBlockDurationChange,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerExtensionConflicts} from './calendar.js';
+import {calendarBlockDurationChange,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerExtensionConflicts} from './calendar.js';
 import {cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask,taskCompletionDate,taskTitleShorthand,taskTypeBadge} from './planner-data.js';
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
 import {installMiniTimer} from './mini-timer.js';
@@ -6333,9 +6333,9 @@ function calendarBlockPreview(){
     </section>`:''}
     ${task&&sessionId&&source.id!==task.id?`<div id="block-stopping-point" data-task-id="${escape(source.id)}" data-session-id="${escape(sessionId)}">
       ${stoppingPointField(source,{named:true})}<p class="event-error" role="alert" hidden></p></div>`:''}
+    ${lateBlockStartMarkup()}
     <div class="panel-actions calendar-block-actions">
       <button class="panel-primary" type="button" id="start-block-focus">${icon('play')} ${resume?'Resume focus':'Start focus'}</button>
-      <button type="button" class="text-button" id="start-full-block-focus" hidden>Use full booked time</button>
       <button type="button" class="text-button" id="pair-calendar-task" hidden>Pair with current task</button>
       ${task?taskCompletionButton(task,taskOccurrence(lastAnchor),'finish-calendar-task'):''}
       ${task?taskSkipButton(task,taskOccurrence(lastAnchor)):''}
@@ -6427,12 +6427,12 @@ function previewPromptExtension(minutes,reviewed){
   return {text:`${block?'Calendar block and session':'Session'} extended by ${minutesLabel(minutes)}.`};
 }
 
-function selectedBlockTiming(now,full=false){
+function selectedBlockTiming(now){
   const {task,block,occurrence}=lastAnchor.dataset;
   const selected=state.tasks.find(item=>item.id===task);
   const slot=selected&&calendarTaskBlock(selected,block,occurrence);
   if(!slot||!openFocusBlock({task:selected,occurrence,taskDay:slot.taskDay}))return null;
-  return full?{available:slot.minutes*60000,split:slot.minutes>60}:blockFocusTiming(selected,block,occurrence,now);
+  return blockFocusTiming(selected,block,occurrence,now);
 }
 function saveFocusPair(pair){
   checkCompletion();
@@ -6462,6 +6462,43 @@ function calendarBlockRhythm(available,rhythm){
   return `${durationWords(focus)} focus${rest?` + ${durationWords(rest)} rest`:''}`;
 }
 
+const lateBlockChoices={end:'Keep end time',full:'Keep full duration'};
+
+function lateBlockStartMarkup(){
+  return `<section id="late-block-start" class="late-block-start" aria-labelledby="late-block-title" hidden>
+    <h3 id="late-block-title">Starting late</h3>
+    <div class="late-block-options">${Object.entries(lateBlockChoices).map(([choice,label])=>`
+      <div class="late-block-option">
+        <div id="late-block-${choice}-details"></div>
+        <button type="button" class="${choice==='end'?'panel-primary':'text-button'}" id="start-late-block-${choice}"
+          data-start-late-block="${choice}" aria-describedby="late-block-${choice}-details">${label}</button>
+      </div>`).join('')}</div>
+  </section>`;
+}
+
+function lateBlockReviewKey(plan,choice){
+  const commitments=plan[choice].conflicts.map(({title,type,start,end})=>[title,type,start,end]);
+  return JSON.stringify([plan.originalEnd,plan.minutes,plan.rhythm,commitments]);
+}
+
+function updateLateBlockStart(section,plan,blocked){
+  section.hidden=!plan;
+  if(!plan)return;
+  for(const choice of Object.keys(lateBlockChoices)){
+    const option=plan[choice],button=$(`#start-late-block-${choice}`),details=$(`#late-block-${choice}-details`);
+    button.disabled=!option.available||blocked;
+    button.dataset.lateReview=lateBlockReviewKey(plan,choice);
+    const timing=option.available?`<p>Ends <strong>${extensionTime(option.endAt)}</strong></p>
+      <p>${option.focusMs?durationWords(option.focusMs):'0 min'} focus · ${option.breakMs?durationWords(option.breakMs):'0 min'} break</p>`:
+      '<p>The scheduled end has passed.</p>';
+    const overlaps=option.conflicts.length?`<ul>${option.conflicts.map(item=>`<li><strong>${escape(item.title)}</strong>
+      <small>${item.type} · ${durationWords(item.overlapMs)} overlap</small></li>`).join('')}</ul>`:
+      option.available?'<p class="late-block-clear">No overlaps with timed commitments.</p>':'';
+    const markup=timing+overlaps;
+    if(details.dataset.markup!==markup){details.innerHTML=markup;details.dataset.markup=markup;}
+  }
+}
+
 function updateBlockPreview(now){
   const timing=selectedBlockTiming(now);
   const start=$('#start-block-focus');
@@ -6473,10 +6510,15 @@ function updateBlockPreview(now){
   const slot=task&&calendarTaskBlock(task,block,occurrence);
   const rhythm=$('#calendar-booking-rhythm');
   if(rhythm&&rhythm!==document.activeElement)rhythm.value=calendarRhythm(slot?.rhythm);
-  const full=$('#start-full-block-focus');
-  full.hidden=!timing||+slot.start>=now;
-  full.disabled=blocked;
-  const startText=timing?.available&&!full.hidden?'Start with time left':hasHandoff(task)||task?.reference?'Resume focus':'Start focus';
+  const late=Boolean(timing&&now>+slot.start);
+  const previewKey=late?JSON.stringify([Math.floor(now/1000),slot.minutes,+slot.end,slot.rhythm,blocked]):'';
+  const latePanel=$('#late-block-start');
+  if(latePanel.dataset.previewKey!==previewKey){
+    updateLateBlockStart(latePanel,late?lateBlockStartOptions(state,task,block,occurrence,now):null,blocked);
+    latePanel.dataset.previewKey=previewKey;
+  }
+  start.hidden=late;
+  const startText=hasHandoff(task)||task?.reference?'Resume focus':'Start focus';
   if(start.textContent.trim()!==startText)start.innerHTML=icon('play')+' '+startText;
   const timer=state.timer,last=timer.replay?.at(-1),pair=$('#pair-calendar-task');
   const isPaired=last?.pairedTask?.id===id;
@@ -6488,9 +6530,10 @@ function updateBlockPreview(now){
   waiting.hidden=!task?.waitingFor&&!prerequisites.length;
   const waitingText=task?.waitingFor?`Waiting for ${task.waitingFor.subject}`:prerequisites.length?`Waiting on ${prerequisites.map(item=>item.text).join(', ')}`:'';
   if(waiting.textContent!==waitingText)waiting.textContent=waitingText;
-  const message=!timing?'This booking is unavailable for focus.':!timing.available?'This booking ended. Use the full booked time to start a new session now.':
+  const message=late?'':!timing?'This booking is unavailable for focus.':
     `${calendarBlockRhythm(timing.available,slot?.rhythm)} ${timing.early?'if you start now':'within the remaining block'}.`;
   const label=$('#block-focus-time');
+  label.hidden=late;
   if(label.textContent!==message)label.textContent=message;
   const actual=$('#block-actual-focus');
   if(!task){actual.hidden=true;return;}
@@ -10353,7 +10396,7 @@ function openCalendarBlock(block){
   }
   openPanel('calendar-block',block);
   updateBlockPreview(Date.now());
-  $('#start-block-focus:not(:disabled)')?.focus({preventScroll:true});
+  visiblePanel()?.querySelector('#start-block-focus:not([hidden],:disabled), #late-block-start:not([hidden]) [data-start-late-block]:not(:disabled)')?.focus({preventScroll:true});
 }
 function calendarDraft(){
   const date=planner.calendarVisible()?leadingPlannerDay():planner.calendarAnchor();
@@ -12978,13 +13021,21 @@ root.addEventListener('click',e=>{
     if(saveFocusPair(paired?null:{id,title:task.text,projectId:task.projectId||'',occurrence,taskDay,blockId:block||null}))updateBlockPreview(Date.now());
     return;
   }
-  if(btn.id==='start-block-focus'||btn.id==='start-full-block-focus'){
+  if(btn.id==='start-block-focus'||btn.dataset.startLateBlock){
+    const reviewed=btn.dataset.lateReview;
     checkCompletion();
-    const now=Date.now(),timing=selectedBlockTiming(now,btn.id==='start-full-block-focus');
-    const id=lastAnchor.dataset.task;
-    const task=state.tasks.find(task=>task.id===id);
+    const now=Date.now(),{task:id,occurrence,block,taskDay}=lastAnchor.dataset;
+    const task=state.tasks.find(item=>item.id===id),choice=btn.dataset.startLateBlock;
+    const plan=task&&lateBlockStartOptions(state,task,block,occurrence,now);
+    if(plan&&(!choice||reviewed!==lateBlockReviewKey(plan,choice))){
+      $('#late-block-start').removeAttribute('data-preview-key');
+      updateBlockPreview(now);
+      $('#late-block-start [data-start-late-block]:not(:disabled)')?.focus({preventScroll:true});
+      announce('Review the late-start timing and overlaps before starting.');return;
+    }
+    if(choice&&!plan){updateBlockPreview(now);return;}
+    const timing=plan?plan[choice]:selectedBlockTiming(now);
     if(!timing?.available||!task||task.waitingFor||waitingOn(task).length){updateBlockPreview(now);return;}
-    const {occurrence,block,taskDay}=lastAnchor.dataset;
     const stop=$('#block-stopping-point'),where=stop?.querySelector('input').value;
     const source=where?.trim()?focusedTask():null;
     if(where?.trim()&&(source?.id!==stop.dataset.taskId||

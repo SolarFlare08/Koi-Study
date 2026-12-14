@@ -287,6 +287,14 @@
 .calendar-extension-times { display: grid; gap: 8px; margin: 10px 0; }
 .calendar-extension-times dt { font-size: 11px; color: var(--surface-muted); }
 .calendar-extension-times dd { margin: 2px 0 0; }
+.late-block-start { margin-block: 12px; }
+.late-block-start h3 { margin: 0 0 7px; font-size: 14px; }
+.late-block-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,150px),1fr)); gap: 8px; }
+.late-block-option { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding: 9px; border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-raised); }
+.late-block-option p { margin: 0 0 4px; font-variant-numeric: tabular-nums; }
+.late-block-option ul { display: grid; gap: 5px; margin: 7px 0 0; padding: 6px 0 0; border-top: 1px solid var(--surface-line); list-style: none; overflow-wrap: anywhere; }
+.late-block-option small, .late-block-clear { display: block; color: var(--surface-muted); font-size: 11px; }
+.late-block-option button { margin-top: auto; }
 #extend-running-block { margin: 5px 0; }
 .focus-timer-context { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: min(300px,85vw); margin: 5px 0; padding: 6px 9px; border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-paper); color: var(--surface-ink); text-align: left; text-shadow: none; font-size: 11px; }
 #focus-wrap-preview { margin: 5px 0; font-size: 11px; line-height: 1.4; }

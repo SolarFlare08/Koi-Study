@@ -895,7 +895,7 @@ export const helpTopics = [
     summary:'Use the block’s remaining time and track what actually happened.',
     steps:['Click a task block in Calendar or Garden’s 5-hour calendar. Read Last handoff for where you stopped, the next step, and any saved resource link before you start.',
       'Choose Start focus or Resume focus in its panel. If you are switching from another task during focus, use Where you stopped to save your place first. The linked task is selected automatically. Choose Deskscape in Garden to see its handoff and pinned reference.',
-      'Partway through a block, choose Start with time left to finish at its scheduled end, or Use full booked time to start a fresh timer for the original duration. You can also start a fresh timer from a past booking.',
+      'If you open the block after its start time, compare `Keep end time` and `Keep full duration`. Each preview shows when the timer will end, the focus and break totals for the selected rhythm, and overlaps with timed commitments and event buffers. Select a choice to start the timer. Once the scheduled end passes, you can still use `Keep full duration`.',
       'To work on two tasks together, start the first task, open the second task’s Calendar block, and choose `Pair with current task`. Garden shows both tasks beside the timer, each with a `Finish` button.',
       'Click either `Finish` button to complete that task and continue timing the other. `Remove` stops sharing time without completing the second task. Actual time shows the shared stretch once with both titles, then the solo stretch. Open session details to see exactly when you continued solo.',
       'Use `Handoff` beside either task to save its stopping point before ending the shared session.',
