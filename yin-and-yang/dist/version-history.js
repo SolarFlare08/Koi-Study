@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.19',date:'2026-12-13',title:'Compare finish rates by focus rhythm',changes:[
+    'Weekly Review compares finish rates for uninterrupted focus, the 5:1 split, and short, frequent breaks, with the number of booked blocks behind each rate.'
+  ]},
   {version:'7.1.18',date:'2026-12-13',title:'Review tasks that keep getting moved',changes:[
     'Weekly Review shows how often tasks moved and where they landed. Create a smaller first step, pin a fixed booking, or mark the work optional from the report.'
   ]},

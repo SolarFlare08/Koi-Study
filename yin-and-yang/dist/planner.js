@@ -1,7 +1,7 @@
 import {calendarProgressLabel,calendarAllDayTasks,calendarBlockIsVisible,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
-import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyProjectProgress,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
+import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyProjectProgress,weeklyRhythmFinishRates,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
 import {crochetSessionBlocks,loadCrochet} from './crochet.js';
 import {installWeeklyReviewPrint} from './weekly-review-print.js';
 import {dayCapacityModes,dayKey,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
@@ -805,6 +805,25 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     </section>`;
   }
 
+  function weeklyRhythmMarkup(rows){
+    const labels={uninterrupted:['Uninterrupted focus','No scheduled breaks'],standard:['5:1 split','50 min focus · 10 min break'],
+      frequent:['Short, frequent breaks','25 min focus · 5 min break'],longer:['Longer breaks','45 min focus · 15 min break']};
+    return `<section class="weekly-time weekly-rhythms" aria-labelledby="weekly-rhythms-title">
+      <h3 id="weekly-rhythms-title">Finish rate by focus rhythm</h3>
+      <p>Timed task blocks that started this week and have ended. A block counts as finished when you log its full focus time or check it off.</p>
+      <ul>${rows.map(({rhythm,samples,finished})=>{
+        const [label,detail]=labels[rhythm],rate=samples?Math.round(100*finished/samples):null;
+        return `<li data-week-rhythm="${rhythm}">
+          <div><strong>${label}</strong><small>${detail}</small></div>
+          <div class="weekly-rhythm-result">
+            ${rate===null?'<small>0 blocks sampled</small>':`<strong>${rate}%</strong><small>${finished} of ${samples} blocks finished</small>`}
+          </div>
+          ${rate===null?'':`<span class="weekly-rhythm-bar" aria-hidden="true"><i style="--finish-rate:${rate}%"></i></span>`}
+        </li>`;
+      }).join('')}</ul>
+    </section>`;
+  }
+
   function weekMarkup(){
     const tasks=activeTasks();
     const week=summarizeWeek(state(),tasks,reviewWeek);
@@ -832,6 +851,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
       ${weeklyTaskTypeMarkup(weeklyTaskTypeTime(state(),tasks,reviewWeek))}
+      ${weeklyRhythmMarkup(weeklyRhythmFinishRates(state(),tasks,reviewWeek))}
       ${weeklyDeferredMarkup(tasks)}
       ${weeklyNextEditsMarkup(weeklyEditSuggestions(state(),reviewWeek,new Date(),overruns))}
       ${weeklyOverrunMarkup(overruns)}

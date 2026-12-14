@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseCalendarImport,previewCalendarImport} from '../dist/calendar-import.js';
 import {calendarBlocks,allDayEvents,calendarEventOccurrences,calendarTaskBlock} from '../dist/calendar.js';
-import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyStudySummary,weeklyTaskTypeTime,weeklyVisualTimeline} from '../dist/weekly-planning.js';
+import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyRhythmFinishRates,weeklyStudySummary,weeklyTaskTypeTime,weeklyVisualTimeline} from '../dist/weekly-planning.js';
 import {actualDayEntries,actualOverlapPairs,distinctActualTime} from '../dist/actual-overlaps.js';
 import {replayBlocks,replaySessions} from '../dist/focus-replay.js';
 import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
@@ -10,6 +10,40 @@ import {freshState,loadState} from '../dist/state.js';
 import {loadGardenSchedule,scheduledAppearance} from '../dist/garden-appearance.js';
 import {applyWeeklyEdit,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from '../dist/weekly-next-edits.js';
 import {recordPlanChanges,snapshotPlan,taskMovesInReviewWeek} from '../dist/plan-history.js';
+
+test('rhythm finish rates count elapsed bookings once and attribute checkoffs to one block',()=>{
+  const state=freshState(),now=new Date('2026-12-13T14:00'),m=60000;
+  const task=(id,date,time,estimate,bookingRhythm)=>({id,text:id,date,time,estimate,bookingRhythm,repeat:'none',done:false});
+  const checked=task('checked','2026-12-09','13:00',60,'standard');
+  checked.done=true;
+  checked.blocks=[{id:'missed',date:'2026-12-10',time:'13:00',minutes:60}];
+  state.tasks=[
+    task('previous-week','2026-12-06','23:45',30,'uninterrupted'),
+    task('overnight','2026-12-08','23:45',30,'uninterrupted'),
+    task('missed','2026-12-09','11:00',30,'uninterrupted'),
+    checked,
+    task('frequent','2026-12-12','10:00',60,'frequent'),
+    task('longer','2026-12-12','13:00',60,'longer'),
+    task('ongoing','2026-12-13','13:45',45,'frequent'),
+    task('future','2026-12-13','15:00',30,'standard')
+  ];
+  const session=(id,occurrence,end,minutes)=>({id,taskId:id,mode:'focus',outcome:'completed',
+    finishedAt:+new Date(end),focusMs:minutes*m,calendarBlock:{occurrence,blockId:null}});
+  state.history=[
+    session('overnight','2026-12-08','2026-12-09T00:15',30),
+    session('frequent','2026-12-12','2026-12-12T10:50',50),
+    session('longer','2026-12-12','2026-12-12T13:44',44)
+  ];
+  state.taskActivity=[{id:'checked:once',taskId:'checked',at:+new Date('2026-12-09T12:30'),
+    bookedTime:{occurrence:'2026-12-09',blockId:null}}];
+  assert.deepEqual(weeklyRhythmFinishRates(state,state.tasks,now,now),[
+    {rhythm:'uninterrupted',samples:2,finished:1},
+    {rhythm:'standard',samples:2,finished:1},
+    {rhythm:'frequent',samples:1,finished:1},
+    {rhythm:'longer',samples:1,finished:0}
+  ]);
+  assert.deepEqual(weeklyRhythmFinishRates(state,state.tasks,new Date('2026-11-29T14:00'),now).map(row=>row.samples),[0,0,0]);
+});
 
 test('Weekly Review counts repeated edits to one booking and includes landings outside the selected week',()=>{
   const state=freshState(),at=(day,time)=>+new Date(day+'T'+time);

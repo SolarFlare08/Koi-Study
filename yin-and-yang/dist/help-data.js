@@ -1028,6 +1028,13 @@ export const helpTopics = [
     action:'review', actionLabel:'Open Weekly review', related:['weekly-visual-timeline','workload','reporting','tomorrow'],
     keywords:'overrun patterns find cause underestimate setup interruption task type logged pauses print summary weekly study personal review reading crochet private notes save pdf'
   },
+  {id:'weekly-rhythms',group:'Calendar & planning',title:'Compare finish rates by focus rhythm',
+    summary:'See how often you finish Calendar blocks with each focus and break rhythm.',
+    steps:['In Planner → Weekly Review, choose a week and find `Finish rate by focus rhythm`. Compare uninterrupted focus, the standard 5:1 split, and short, frequent breaks. Longer breaks appear when there are samples.',
+      'The sample includes timed task blocks that started in that week and have already ended, including missed blocks. An overnight booking counts once on its start date. The listed rhythm comes from the Calendar booking.',
+      'A block counts as finished when recorded focus reaches its planned focus time or the task was checked off for that booking. Each row shows how many blocks were finished and how many were sampled.'],
+    related:['block-focus','weekly-visual-timeline'],keywords:'finish rate sample size 5:1 short frequent breaks uninterrupted focus'
+  },
   {id:'weekly-deferred',group:'Calendar & planning',title:'Review tasks that keep getting moved',
     summary:'See where repeatedly moved work landed and decide how to handle it next.',
     steps:['Open Planner → Weekly Review and choose a week. `Repeatedly moved tasks` shows work moved in at least two separate edits during that week, even if the destination was outside the week. Expand `Move history` to see each change.',

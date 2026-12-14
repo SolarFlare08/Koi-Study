@@ -157,6 +157,12 @@
 .weekly-deferred-actions button, .weekly-deferred form { padding: 5px 8px; border: 1px solid var(--planner-line); border-radius: 7px; }
 .weekly-deferred form { display: grid; gap: 7px; margin-top: 8px; }
 .weekly-deferred form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.weekly-rhythms ul { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
+.weekly-rhythms li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 10px; padding: 7px 9px; border: 1px solid var(--planner-line); border-radius: 7px; }
+.weekly-rhythms small { display: block; color: var(--planner-muted); }
+.weekly-rhythm-result { align-self: center; text-align: end; font-variant-numeric: tabular-nums; }
+.weekly-rhythm-bar { grid-column: 1/-1; height: 4px; overflow: hidden; border-radius: 4px; background: var(--planner-line); }
+.weekly-rhythm-bar i { display: block; width: var(--finish-rate); height: 100%; border-radius: inherit; background: var(--planner-accent); }
 :is(.calendar-all-day-task,.planner-month-task)[data-optional]::before,
 .calendar-block[data-optional] > strong::before { content: '◇'; margin-inline-end: .3em; }
 .planner-task-meta svg { width: 12px; height: 12px; }

@@ -1,5 +1,5 @@
-import {calendarAllDayTasks,calendarBlocks,calendarTaskBlock,allDayEvents,layoutBlocks,planningEventRanges,shiftDay,timeMinutes,weekDays} from './calendar.js';
-import {dayKey,taskOccursOn,taskStatus,taskTypeOptions} from './state.js';
+import {calendarAllDayTasks,calendarBlocks,calendarFocusKey,calendarFocusTotals,calendarTaskBlock,allDayEvents,layoutBlocks,planningEventRanges,shiftDay,taskCheckoffBooking,timeMinutes,weekDays} from './calendar.js';
+import {calendarFocusBudget,calendarRhythm,dayKey,taskOccursOn,taskStatus,taskTypeOptions} from './state.js';
 import {countReadingChapters} from './reading-shelf.js';
 import {reportEvents} from './planner-report.js';
 import {sessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
@@ -31,6 +31,47 @@ export function weeklyActualTime(state,date,now=Date.now(),crochetForDay=()=>[],
   });
   return {focusByDay:rows,focusCount:focusIds.size,focusMs:rows.reduce((total,day)=>total+day.ms,0),
     actualMs:rows.reduce((total,day)=>total+day.actualMs,0)};
+}
+
+export function weeklyRhythmFinishRates(state,tasks,date,now=Date.now()){
+  const rows=['uninterrupted','standard','frequent','longer'].map(rhythm=>({rhythm,samples:0,finished:0}));
+  const byRhythm=new Map(rows.map(row=>[row.rhythm,row]));
+  const elapsed=weekDays(date).flatMap(day=>calendarBlocks(tasks,day).flatMap(({task,blockId,occurrence,continues})=>{
+    if(continues)return [];
+    const slot=calendarTaskBlock(task,blockId,occurrence);
+    return slot&&+slot.end<=+now?[{task,blockId,occurrence,slot}]:[];
+  }));
+  if(!elapsed.length)return rows.filter(row=>row.rhythm!=='longer');
+
+  const history=state.history.filter(session=>session.finishedAt<=+now);
+  const focus=calendarFocusTotals(history,state.tasks);
+  const completedSessions=new Map(history.filter(session=>session.mode==='focus'&&session.outcome==='completed'&&session.calendarBlock)
+    .map(session=>[JSON.stringify([session.taskId,session.finishedAt]),session.calendarBlock]));
+  const needed=new Map(elapsed.map(({task})=>[task.id,task]));
+  const checked=new Set();
+  for(const event of state.taskActivity){
+    const task=needed.get(event.taskId);
+    if(!task||event.at>+now)continue;
+    const completionDay=dayKey(new Date(event.at)),occurrence=event.id.slice(task.id.length+1);
+    const explicit=event.bookedTime||completedSessions.get(JSON.stringify([task.id,event.at]));
+    if(explicit?.occurrence){
+      checked.add(calendarFocusKey(task.id,explicit.occurrence,explicit.blockId));
+      continue;
+    }
+    const logicalDay=/^\d{4}-\d{2}-\d{2}$/.test(occurrence)?occurrence:completionDay;
+    const booking=taskCheckoffBooking(task,logicalDay,event.at);
+    if(booking&&booking.from<=event.at&&(event.at<=booking.to||dayKey(new Date(booking.to))===completionDay)){
+      checked.add(calendarFocusKey(task.id,booking.occurrence,booking.blockId));
+    }
+  }
+  for(const {task,blockId,occurrence,slot} of elapsed){
+    const row=byRhythm.get(calendarRhythm(slot.rhythm));
+    const key=calendarFocusKey(task.id,occurrence,blockId);
+    const target=calendarFocusBudget(slot.minutes*60000,slot.rhythm);
+    row.samples++;
+    if(checked.has(key)||(focus.get(key)||0)>=target)row.finished++;
+  }
+  return rows.filter(row=>row.rhythm!=='longer'||row.samples>0);
 }
 
 function allocateWeeklyFocus(blocks,add,limit=Infinity){
