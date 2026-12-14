@@ -168,6 +168,28 @@ export function agendaGaps(tasks,events,availability,date,cutoff,cooldown,from=w
   return freeRanges(busy,from,cutoff);
 }
 
+export function focusPlanGaps(blocks,days,{tasks,events,availability,cooldown}){
+  if(blocks.length<2)return [];
+  const from=blocks[0].at,to=blocks.at(-1).at;
+  const between=freeRanges(blocks.map(({at,end})=>({start:at,end})),from,to);
+  const gaps=[];
+  for(const {date,offset,from:dayStart,to:dayEnd} of days){
+    const start=Math.max(dayStart,from-offset),end=Math.min(dayEnd,to-offset);
+    if(start>=end)continue;
+    const free=agendaGaps(tasks,events,availability,date,end,cooldown,start);
+    for(const range of free){
+      for(const gap of between){
+        const start=Math.max(gap.start,range.start+offset),end=Math.min(gap.end,range.end+offset);
+        if(start>=end)continue;
+        const previous=gaps.at(-1);
+        if(previous?.end===start)previous.end=end;
+        else gaps.push({start,end});
+      }
+    }
+  }
+  return gaps;
+}
+
 export function breakReturnWindow(tasks,events,availability,now,reclaimedUntil,{buffer=0,cooldown=0,replacing}={}){
   const from=minuteOfDay(now);
   const next=nextCalendarEntry(tasks,events,now,replacing);

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {addTaskBlock,applyCalendarReplan,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,breakReturnWindow,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,breakReturnWindow,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {loadRitualSchedules} from '../dist/daily-rituals.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
@@ -17,6 +17,21 @@ test('early break fit respects calendar buffers and uses only reclaimed time on 
   assert.equal(breakReturnWindow([],meetings,[],date(12,14,26),until,{buffer:5}).minutes,0);
   assert.equal(breakReturnWindow([],[],[],now,until).minutes,8);
   assert.equal(breakReturnWindow([],[],[],date(12,14,5),until).minutes,3);
+});
+
+test('Today’s plan finds only interior gaps and respects overlaps, hidden commitments, and overnight buffers',()=>{
+  const events=[
+    event('Study',date(13,22,10),date(13,22,40)),
+    event('Overlapping block',date(13,22,30),date(13,23)),
+    {...event('Hidden appointment',date(13,23,30),date(13,23,40)),bufferAfter:10},
+    {...event('Lab',date(14,0,40),date(14,1,15)),bufferBefore:30,bufferAfter:10},
+    event('Final block',date(14,1,45),date(14,2))
+  ];
+  const days=[{date:date(13),offset:0,from:1320,to:1440},{date:date(14),offset:1440,from:0,to:120}];
+  const blocks=[{at:1330,end:1360},{at:1350,end:1380},{at:1480,end:1515},{at:1545,end:1560}];
+  assert.deepEqual(focusPlanGaps(blocks,days,{tasks:[],events,availability:[],cooldown:5}),[
+    {start:1385,end:1405},{start:1430,end:1450},{start:1525,end:1540}
+  ]);
 });
 
 test('reminder slots respect a running timer, event buffers, and timed rituals',()=>{

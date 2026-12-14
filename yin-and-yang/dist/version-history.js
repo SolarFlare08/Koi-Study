@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.13',date:'2026-12-13',title:'Find work that fits a gap in Today’s plan',changes:[
+    'Open a gap between blocks to see ready tasks or their next unfinished steps. Suggestions use the time left after setup, travel, cooldowns, and availability rules.'
+  ]},
   {version:'7.1.12',date:'2026-12-13',title:'Keep Now in view in Today’s plan',changes:[
     'The Now marker updates as time passes. Browse earlier or later blocks without losing your place, then choose Jump to now to refresh the agenda and return to the marker.'
   ]},

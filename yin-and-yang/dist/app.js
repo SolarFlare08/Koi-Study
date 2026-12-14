@@ -51,7 +51,7 @@ import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
 import {installCheckedOffDrag} from './checked-off-drag.js';
 import {calendarFocusBudget,calendarRhythm,calendarRhythms,durationWords,finishBreakEarly} from './state.js';
-import {breakReturnWindow} from './scheduling.js';
+import {breakReturnWindow,focusPlanGaps} from './scheduling.js';
 import {optionalCutoffPassed,taskDroppedOn} from './state.js';
 import {installCalendarResize,showCalendarDragTip} from './calendar-resize.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
@@ -6491,22 +6491,62 @@ const focusPlanViews={
 let focusPlanView='order';
 let focusPlanEarlier=false;
 
+function focusPlanTime(date,minute){
+  const offset=Math.floor(minute/1440),day=shiftDay(date,offset);
+  day.setMinutes(minute-offset*1440);
+  return day;
+}
+
+function focusPlanGapMarkup(date,gap){
+  const from=focusPlanTime(date,gap.start),to=focusPlanTime(date,gap.end);
+  const day=dayKey(from),time=timeValue(from.getHours()*60+from.getMinutes());
+  const endDay=dayKey(to)===day?'':` ${weekdayFormat.format(to)}`;
+  const range=`${clockFormat.format(from)}–${clockFormat.format(to)}${endDay}`;
+  return `<li class="focus-plan-gap"><time datetime="${day}T${time}">${day!==dayKey(date)?`<small>${weekdayFormat.format(from)}</small>`:''}</time>
+    <details name="focus-plan-gaps" data-focus-gap-from="${+from}" data-focus-gap-to="${+to}">
+      <summary><span><strong>${minutesLabel(gap.end-gap.start)} open</strong><small>${escape(range)}</small></span>${icon('right')}</summary>
+      <div class="focus-plan-gap-results"></div>
+    </details></li>`;
+}
+
+function updateFocusPlanGap(details,now){
+  const from=Math.max(+details.dataset.focusGapFrom,+now),to=Number(details.dataset.focusGapTo);
+  const minutes=Math.floor((to-from)/60000),results=details.querySelector('.focus-plan-gap-results');
+  if(minutes<1){results.innerHTML='<p>This gap has passed.</p>';return;}
+  const fits=tasksWithinTime(gardenFocusQueue(new Date(from)),minutes,'',true);
+  results.innerHTML=`<p>${minutesLabel(minutes)} available after buffers.</p>
+    ${fits.length?`<ul>${fits.map(task=>{
+      const fit=taskTimeFit(task,minutes,true),step=fit.partial?nextFocusSubtask(task):null;
+      return `<li>${step?`<strong>${escape(step.text)}</strong><small>${escape(task.text)} · ${minutesLabel(task.minimumUsefulMinutes)} to get started</small>`:
+        `<strong>${escape(task.text)}</strong>${fitTimeDetails(task,minutes)}`}</li>`;
+    }).join('')}</ul>`:'<p>No ready tasks with an estimate or minimum useful time fit here.</p>'}`;
+}
+
+root.addEventListener('toggle',event=>{
+  if(event.target.open&&event.target.matches('[data-focus-gap-from]'))updateFocusPlanGap(event.target,new Date());
+},true);
+
 function focusPlanCalendar(date,tasks,events){
   const today=dayKey(date);
   const showTasks=!state.hiddenCalendars.includes('tasks');
   const range=focusPlanAgendaRange(date,focusPlanEarlier);
   const days=calendarAgendaWindow(showTasks?tasks:[],events,date,range.start,range.end);
+  const ritualEvents=[];
   const timed=days.flatMap(({date,offset,from,to,entries})=>{
-    const key=dayKey(date),items=entries.map(({block})=>({block,date,at:offset+block.start}));
-    if(showTasks){
-      for(const ritual of scheduledRituals(state.ritualSchedules,date,'timed')){
-        const {time,minutes}=state.ritualSchedules[ritual],start=timeMinutes(time);
-        const end=Math.min(1440,start+minutes);
-        if(end>from&&start<to)items.push({block:{ritual,start,end},date,at:offset+start});
-      }
+    const key=dayKey(date),items=entries.map(({block,end})=>({block,date,at:offset+block.start,end}));
+    for(const ritual of scheduledRituals(state.ritualSchedules,date,'timed')){
+      const {time,minutes}=state.ritualSchedules[ritual],start=timeMinutes(time);
+      const end=Math.min(1440,start+minutes);
+      ritualEvents.push({id:`ritual:${ritual}:${key}`,title:ritual,start:+focusPlanTime(date,start),end:+focusPlanTime(date,end)});
+      if(showTasks&&end>from&&start<to)items.push({block:{ritual,start,end},date,at:offset+start,end:offset+end});
     }
     return items.map(item=>({...item,key}));
   }).sort((a,b)=>a.at-b.at||a.block.end-b.block.end);
+  const gaps=focusPlanGaps(timed,days,{tasks,events:[...state.calendarEvents,...ritualEvents],
+    availability:state.availability,cooldown:state.planningCooldown});
+  const firstUsable=range.now+Number(date.getSeconds()>0||date.getMilliseconds()>0);
+  const timeline=[...timed,...gaps.filter(gap=>gap.end>firstUsable).map(gap=>({at:Math.max(gap.start,firstUsable),gap}))]
+    .sort((a,b)=>a.at-b.at);
   const calendarItem=(title,label,attrs,tone,done=false)=>
     `<button type="button" class="focus-plan-entry" ${attrs} ${tone} data-done="${done}" aria-haspopup="dialog">
       <span><strong>${escape(title)}</strong><small>${escape(label)}${done?' · Done':''}</small></span>${icon('right')}</button>`;
@@ -6520,16 +6560,18 @@ function focusPlanCalendar(date,tasks,events){
     if(ritualsToday)dayItems.push(ritualsToday);
   }
   const now=`<li class="focus-plan-now"><time datetime="${today}T${timeValue(range.now)}">${timeLabel(range.now)}</time><strong>Now</strong></li>`;
-  const nowIndex=timed.findIndex(item=>item.at>range.now);
+  const nowIndex=timeline.findIndex(item=>item.gap?item.at>=range.now:item.at>range.now);
   return `${dayItems.length?`<section class="focus-plan-all-day" aria-label="All-day items"><h4>All day</h4>${dayItems.join('')}</section>`:''}
-    <ol class="focus-plan-timeline">${timed.map(({block,date,key},index)=>{
+    <ol class="focus-plan-timeline">${timeline.map(({block,date:day,key,at,gap},index)=>{
+      const marker=index===nowIndex?now:'';
+      if(gap)return marker+focusPlanGapMarkup(date,{...gap,start:at});
       const {event,task,ritual,blockId,occurrence}=block;
       const label=calendarBlockTimeLabel(block);
       const item=ritual?renderDailyRituals(key,[ritual],false):event?eventItem(event,label):
         calendarItem(task.text,label,`data-focus-plan-block data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${escape(occurrence)}" data-task-day="${escape(block.taskDay)}"`,
           taskColorAttributes(taskDisplayColor(task)),!openFocusBlock(block));
-      const weekday=key===today?'':`<small>${escape(weekdayFormat.format(date))}</small>`;
-      return `${index===nowIndex?now:''}<li><time datetime="${key}T${timeValue(block.start)}">${weekday}${timeLabel(block.start)}</time>${item}</li>`;
+      const weekday=key===today?'':`<small>${escape(weekdayFormat.format(day))}</small>`;
+      return `${marker}<li><time datetime="${key}T${timeValue(block.start)}">${weekday}${timeLabel(block.start)}</time>${item}</li>`;
     }).join('')}${nowIndex<0?now:''}</ol>
     ${timed.length?'':'<p class="workspace-empty">No timed blocks in this window.</p>'}`;
 }
@@ -6550,7 +6592,10 @@ function updateFocusPlanNow(clock){
 
   const timeline=marker.parentElement;
   const rows=[...timeline.children].filter(row=>row!==marker);
-  const next=rows.find(row=>row.firstElementChild.dateTime>stamp)||null;
+  const next=rows.find(row=>{
+    const start=row.firstElementChild.dateTime;
+    return start>stamp||start===stamp&&row.classList.contains('focus-plan-gap');
+  })||null;
   if(next===marker.nextElementSibling)return;
 
   const {top,bottom}=agenda.getBoundingClientRect();

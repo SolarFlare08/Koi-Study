@@ -260,6 +260,19 @@
 .focus-plan-now time { padding-top: 0; color: inherit; }
 .focus-plan-now strong { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .focus-plan-now strong::after { content: ''; flex: 1; border-top: 1px solid currentColor; opacity: .45; }
+.focus-plan-gap details { border: 1px dashed var(--surface-line); border-radius: 7px; background: var(--surface-paper); }
+.focus-plan-gap summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 9px; cursor: pointer; list-style: none; color: var(--ui-accent); }
+.focus-plan-gap summary::-webkit-details-marker { display: none; }
+.focus-plan-gap summary:is(:hover,:focus-visible) { background: var(--surface-raised); }
+.focus-plan-gap summary svg { flex: none; width: 12px; height: 12px; }
+.focus-plan-gap details[open] summary svg { transform: rotate(90deg); }
+.focus-plan-gap strong { font-size: 12px; }
+.focus-plan-gap small { display: block; color: var(--surface-muted); font-size: 10px; }
+.focus-plan-gap-results { padding: 0 9px 9px; font-size: 11px; overflow-wrap: anywhere; }
+.focus-plan-gap-results p { margin: 3px 0 5px; }
+.focus-plan-gap-results ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.focus-plan-gap-results li { display: block; padding-top: 5px; border-top: 1px solid var(--surface-line); }
+.focus-plan-gap-results .fit-time-window { display: block; color: var(--surface-muted); }
 .focus-plan-entry {
   display: flex;
   width: 100%;
