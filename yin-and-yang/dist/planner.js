@@ -121,7 +121,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   function matchingTasks(now=new Date()) {
     const tasks=view==='project'?state().tasks.filter(task=>task.projectId===selection):activeTasks({
       includeSkipped:['inbox','label','filter','search'].includes(view),includeDropped:view==='calendar'
-    });
+    }).filter(task=>view==='calendar'||!task.batchClosedChecklist);
     switch (view) {
       case 'calendar': return calendarProject==='all'?tasks:tasks.filter(task=>(projectFor(task)?.id||'inbox')===calendarProject);
       case 'inbox': return tasks.filter(task=>!projectFor(task));
@@ -144,7 +144,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   }
 
   function renderSidebar() {
-    const now=new Date(), tasks=activeTasks().filter(task=>taskStatus(task,now)!=='done');
+    const now=new Date(), tasks=activeTasks().filter(task=>!task.batchClosedChecklist&&taskStatus(task,now)!=='done');
     const projects=state().projects.filter(project=>!project.archived).sort((a,b)=>Number(b.favorite)-Number(a.favorite));
     const count={inbox:tasks.filter(task=>!projectFor(task)).length,today:tasks.filter(task=>todayDate(task,now)||overdueDate(task,now)).length};
     const plan=['inbox','today','upcoming','review','workload','health'].map(key=>navItem(key,views[key],count[key],'',key==='health'?icon('reporting'):icon(key))).join('');

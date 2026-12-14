@@ -355,7 +355,7 @@ export function timerExtensionConflicts(state,ranges,activeBlock){
 export function calendarFocusKey(taskId,occurrence,blockId){
   return JSON.stringify([taskId,occurrence,blockId||null]);
 }
-export const blockProgressLabels={done:'Done',focused:'Focused',partial:'Partly done',missed:'Missed'};
+export const blockProgressLabels={done:'Done',focused:'Focused',partial:'Partly done',missed:'Missed',closed:'Batch closed'};
 
 export function calendarProgressLabel({status,finishedEarly,overrunMs}){
   if(overrunMs){
@@ -495,6 +495,7 @@ export function calendarBlockProgress(task,blockId,occurrence,totals,now=Date.no
   const focusMs=totals.get(key)||0;
   const overrunMs=Math.max(0,focusMs-scheduled.minutes*60000);
   const actual={focusMs,...(overrunMs?{overrunMs}:{})};
+  if(task.batchClosedChecklist)return {status:'closed',...actual};
   if(!openFocusBlock({task,occurrence,taskDay:scheduled.taskDay})){
     const finishedEarly=!overrunMs&&earlyFinishes?.get(key)<+scheduled.end;
     return {status:'done',...actual,...(finishedEarly?{finishedEarly}:{})};
@@ -624,7 +625,7 @@ export function calendarAgendaWindow(tasks,events,now,start,end){
 }
 
 export function openFocusBlock({task,occurrence,taskDay=occurrence}){
-  return !task.done&&!task.skipped&&!taskDroppedOn(task,occurrence)&&task.completedOn!==taskDay&&!task.completions?.includes(taskDay);
+  return !task.done&&!task.skipped&&!task.batchClosedChecklist&&!taskDroppedOn(task,occurrence)&&task.completedOn!==taskDay&&!task.completions?.includes(taskDay);
 }
 
 export function calendarAllDayTasks(tasks,date,showCompleted){
@@ -634,7 +635,7 @@ export function calendarAllDayTasks(tasks,date,showCompleted){
 }
 
 export function calendarBlockIsVisible(block,showCompleted,hasFocus){
-  return Boolean(block.event||showCompleted||openFocusBlock(block)||hasFocus(block));
+  return Boolean(block.event||block.task?.batchClosedChecklist||showCompleted||openFocusBlock(block)||hasFocus(block));
 }
 
 function spacingDays(rule){
@@ -729,7 +730,7 @@ const optionalOrder=(a,b)=>Number(a.optional===true)-Number(b.optional===true);
 
 export function focusTaskQueue(tasks,date=new Date(),pinnedIds=[],tasksById=new Map(tasks.map(task=>[task.id,task]))){
   const day=dayKey(date);
-  const ready=tasks.filter(task=>!taskDroppedOn(task,day)&&!focusTaskHolds(task,day,tasksById,+date).length);
+  const ready=tasks.filter(task=>!task.batchClosedChecklist&&!taskDroppedOn(task,day)&&!focusTaskHolds(task,day,tasksById,+date).length);
   const scheduled=[...new Set(calendarBlocks(ready,date).filter(openFocusBlock).map(block=>block.task))];
   const queued=new Set(scheduled);
   const unscheduled=ready.filter(task=>!queued.has(task)&&taskStatus(task,date)==='todo');

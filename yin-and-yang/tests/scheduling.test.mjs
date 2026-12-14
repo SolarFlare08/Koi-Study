@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {addTaskBlock,applyCalendarReplan,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,applyDisplacedFocus,breakReturnWindow,catchUpWork,compareStudyWeeks,displacedFocusPlan,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,applyDisplacedFocus,breakReturnWindow,catchUpWork,compareStudyWeeks,displacedFocusPlan,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,morningFallbackPlan,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {loadRitualSchedules} from '../dist/daily-rituals.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
@@ -9,6 +9,30 @@ import {calendarTaskLinks} from '../dist/project-planning.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('tomorrow’s fallback uses the first buffered opening and shows a later slot for the main task',()=>{
+  const state=freshState(),now=date(12,18),tomorrow=date(13),day='2026-11-13';
+  const main={id:'report',text:'Lab report',estimate:45};
+  state.tasks=[main];
+  state.calendarEvents=[{...event('Class',date(13,9,30),date(13,10,30)),bufferBefore:10,bufferAfter:10}];
+  state.availability=[{days:[tomorrow.getDay()],start:'11:30',end:'21:00'}];
+  const plan=morningFallbackPlan(state,state.tasks,tomorrow,main,45,15,now);
+  assert.deepEqual(plan,{day,first:{day,start:540,end:560},next:{day,start:640,end:685},short:true,fallbackFits:true});
+  assert.equal(morningFallbackPlan(state,state.tasks,tomorrow,main,45,25,now).fallbackFits,false);
+  assert.deepEqual(morningFallbackPlan(state,state.tasks,tomorrow,main,75,15,now).next,{day:'2026-11-14',start:540,end:615});
+  main.date=day;main.time='10:40';
+  assert.deepEqual(morningFallbackPlan(state,state.tasks,tomorrow,main,45,15,now).next,{day,start:640,end:685,booked:true});
+});
+
+test('the shorter fallback is optional when the first opening already fits the main task',()=>{
+  const state=freshState(),now=date(12,18),tomorrow=date(13);
+  const main={id:'report',text:'Lab report',estimate:45};
+  state.tasks=[main];
+  const plan=morningFallbackPlan(state,state.tasks,tomorrow,main,45,15,now);
+  assert.equal(plan.short,false);
+  assert.equal(plan.fallbackFits,false);
+  assert.deepEqual(plan.next,{day:'2026-11-13',start:540,end:585});
+});
 
 test('displacing booked work previews a buffered opening and swaps only the time left',()=>{
   const day='2026-11-12',now=date(12,14,20),state=freshState();

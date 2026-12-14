@@ -127,9 +127,10 @@
         <button id="wrap-save-next" type="button" aria-haspopup="dialog">Save next step</button>
       </div>
       <div id="first-task-pin" class="focus-timer-context" hidden>
-        <span><small>First task today</small><strong></strong><span data-first-task-action hidden></span></span>
+        <span><small>First task today</small><strong></strong><span data-first-task-action hidden></span><small data-first-task-fallback hidden></small></span>
         <div class="first-task-pin-actions">
           <button type="button" id="choose-first-task-pin">Choose</button>
+          <button type="button" id="choose-first-task-fallback" hidden>Choose fallback</button>
           <button type="button" data-first-task-source hidden>Journal passage</button>
         </div>
       </div>
@@ -495,6 +496,7 @@
         <div class="garden-reminder-heading"><span data-icon="focus" aria-hidden="true"></span><strong id="timer-finish-title"></strong></div>
         <p id="timer-finish-message" role="status"></p>
         <div class="focus-completion-actions">
+          <button id="rebook-finished-batch" type="button" aria-haspopup="dialog" hidden>Rebook unchecked tasks</button>
           <button id="open-timer-finish-session" type="button" aria-haspopup="dialog">Session details</button>
           <button id="dismiss-timer-finish-notice" type="button">Dismiss</button>
         </div>

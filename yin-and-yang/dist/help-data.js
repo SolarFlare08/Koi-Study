@@ -11,7 +11,7 @@ export const helpTopics = [
     summary:'See your schedule, next work, reminders, and actual time in one place.',
     steps:['Choose `Today` in Garden’s toolbar or beside Help in another workspace. You can also find `Today dashboard` with Ctrl+K. Use `Plan` to see the current task, today’s commitments, ready tasks, overdue deadlines, and due reminders.',
       'Select a scheduled block to open it in Calendar. Close its details to return to Plan. Open any ready task to review or edit it. Use `Start timer` or `Continue timer` to work with the current Garden timer.',
-      'The Tomorrow card shows your pinned first task, saved handoff, booked time, and the next timed commitment. Choose `Open task`, `Book focus block`, or `Review booking` from the card. If there’s no pin, choose `Plan tomorrow` to pick one.',
+      'The Tomorrow card shows your pinned first task, handoff, booking, and any shorter fallback you saved. If the first opening is too short, it shows whether the fallback fits and the next slot for the main task. Open `Plan tomorrow` to update the pins.',
       'Use `Quick add` from Plan or Day review to save a task with an optional date, estimate, or reminder. Saving keeps the same Today view, date, and scroll position. Find `Replan today` and `Note inbox` below Plan.',
       'Under Today’s priorities, choose and pin up to three tasks. Use Unpin to make room for another task. Pins stay with that date. Day review shows which priorities you completed, worked on, skipped, or left open alongside the full Completed list.',
       'In Needs attention, look for Deadline, Follow-up, Subscription renewal, or Task reminder. Open the task, record a reply, or review the renewal directly from its row.',
@@ -406,9 +406,12 @@ export const helpTopics = [
     summary:'Group open tasks into one Calendar booking and check them off under one Garden timer.',
     steps:['In Calendar, choose `Batch tasks`. Select two to ten open one-time tasks with no upcoming booking. Name the block and set its date, start, and duration. Tasks without an estimate contribute 10 minutes to the suggestion.',
       'Review any overlaps and choose `Book batch`. The new block contains a linked checklist. Open it and choose `Start focus` or a late-start option.',
-      'Garden opens `Batch checklist` beside the timer. Check off each task as you finish it. The next unfinished task is highlighted and the timer continues. Checkoffs update the original tasks in Planner. The batch is marked complete after its last task.'],
+      'Garden opens `Batch checklist` beside the timer. Check off each task as you finish it. The next unfinished task is highlighted and the timer continues. Checkoffs update the original tasks in Planner. The batch is marked complete after its last task.',
+      'While the batch timer is active, use the up and down arrows to change the checklist order. Choose `Set aside` to skip an unchecked item in the `Next` highlight for this session. Choose `Bring back` to make it eligible again. The order is saved with the batch, and set-aside tasks stay unchecked and eligible for rebooking.',
+      'If the batch ends with work left, choose `Rebook unchecked tasks` in the timer alert or open the original block in Calendar. To finish the session early, use `End batch` beside the timer. Select the tasks you want, review the suggested duration and time slot, then choose `Rebook selected tasks`. You can carry forward a single task.',
+      'Open `Original checklist` on the old block to see what was done, rebooked, or left open. Tasks you didn’t select stay open in Planner. Use `Undo` from the booking confirmation or Recent undo to reverse the rebooking.'],
     tip:'Batched tasks stay out of Garden’s automatic focus queue while their batch is booked. The timer records one session for the batch.',
-    action:'calendar',actionLabel:'Open Calendar',related:['calendar','block-focus','task-bundles'],keywords:'batch quick tasks group errands checklist timer'
+    action:'calendar',actionLabel:'Open Calendar',related:['calendar','block-focus','task-bundles'],keywords:'batch quick tasks group errands checklist timer reorder move up down set aside bring back next rebook unchecked carry forward original checklist'
   },
   {
     id:'task-bundles', group:'Tasks & projects', title:'Work through a task bundle in order',
@@ -1011,12 +1014,12 @@ export const helpTopics = [
   },
   {
     id:'tomorrow', group:'Calendar & planning', title:'Plan tomorrow in two minutes',
-    summary:'Choose tomorrow’s first task and reserve a focus block.',
+    summary:'Choose tomorrow’s first task, pin a shorter fallback, or reserve a focus block.',
     steps:['Open Planner → `Plan tomorrow`, use the Tomorrow card in Today → Plan, or run `Plan tomorrow` from `Ctrl+K`.',
-      'Review the unfinished-today list and choose `Tomorrow’s first task`.',
-      'Check Morning preview for the next step and time already booked. It shows the first timed commitment after the booked block, or the day’s first timed commitment if you still need to book time.',
+      'Choose `Tomorrow’s first task` and an optional `Shorter fallback`. The fallback list includes tasks with a shorter estimate or booking.',
+      'Morning preview shows the handoff and any booked time. If the first opening from 9 AM is too short, it shows whether the fallback fits and the next opening or booking that fits the main task. The search respects calendar buffers and availability and can look up to seven days ahead.',
       'Check the suggested start time and focus minutes. Use `Find open time` to search for another available slot, or enter a time yourself.',
-      'Choose `Reserve focus block` to book time or `Pin first task` to set a first task without booking a slot. The task appears beside the Garden timer on that day.'],
+      'Use `Pin first task` to save both choices without booking time, or `Reserve focus block` to book the main task. On the day, the pins appear beside the Garden timer. Use `Choose fallback` when it fits the first remaining opening.'],
     tip:'You can reopen this flow to change the plan. It updates the block it created rather than accumulating duplicate reservations. A manually pinned focus queue can take precedence.',
     action:'tomorrow', actionLabel:'Open Plan tomorrow', related:['focus-queue','replan']
   },

@@ -168,6 +168,40 @@ export function agendaGaps(tasks,events,availability,date,cutoff,cooldown,from=w
   return freeRanges(busy,from,cutoff);
 }
 
+export function morningFallbackPlan(state,tasks,date,main,minutes,fallbackMinutes,now=new Date(),daysAhead=7){
+  const day=dayKey(date),today=dayKey(now);
+  const cutoff=timeMinutes(state.replanCutoff)||dayMinutes;
+  const tasksById=new Map(state.tasks.map(task=>[task.id,task]));
+  let first=null,next=null,mainBeforeFirst=false;
+  for(let offset=0;offset<=daysAhead&&!next;offset++){
+    const current=shiftDay(date,offset),key=dayKey(current);
+    const from=Math.max(workdayStart,key===today?Math.ceil(minuteOfDay(now)):0);
+    if(key<today||from>=cutoff)continue;
+    const rituals=scheduledRituals(state.ritualSchedules,current,'timed').map(kind=>{
+      const {time,minutes}=state.ritualSchedules[kind],start=+new Date(key+'T'+time);
+      return {id:kind,title:kind,start,end:start+minutes*minuteMs};
+    });
+    const events=[...state.calendarEvents,...rituals];
+    const gaps=replacing=>agendaGaps(tasks,events,state.availability,current,cutoff,state.planningCooldown,from,replacing);
+    const openings=gaps();
+    if(offset===0&&openings.length)first={day,...openings[0]};
+    if(!main||focusTaskHolds(main,key,tasksById,+new Date(key+'T'+timeValue(from))).length||
+      main.repeat&&main.repeat!=='none'&&taskStatus(main,current)!=='todo')continue;
+    const open=openings.find(slot=>slot.end-slot.start>=minutes);
+    const booked=calendarBlocks([main],current).find(block=>{
+      if(block.continues||block.start<from||block.start+minutes>cutoff||block.end-block.start<minutes||!openFocusBlock(block))return false;
+      const replacing={taskId:main.id,blockId:block.blockId||null,occurrence:block.occurrence};
+      return gaps(replacing).some(slot=>slot.start<=block.start&&slot.end>=block.start+minutes);
+    });
+    if(booked&&(!open||booked.start<=open.start)){
+      next={day:key,start:booked.start,end:booked.start+minutes,booked:true};
+      mainBeforeFirst=offset===0&&(!first||booked.start<=first.start);
+    }else if(open)next={day:key,start:open.start,end:open.start+minutes};
+  }
+  const short=!mainBeforeFirst&&(!first||first.end-first.start<minutes);
+  return {day,first,next,short,fallbackFits:Boolean(short&&first&&fallbackMinutes>0&&fallbackMinutes<=first.end-first.start)};
+}
+
 export function focusPlanGaps(blocks,days,{tasks,events,availability,cooldown}){
   if(blocks.length<2)return [];
   const from=blocks[0].at,to=blocks.at(-1).at;

@@ -309,9 +309,14 @@
 #focus-task-batch ul { display: grid; gap: 2px; max-height: min(22vh,160px); overflow: auto; scrollbar-width: thin; margin: 5px 0 0; padding: 0; list-style: none; }
 #focus-task-batch li label { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 6px; padding: 3px; }
 #focus-task-batch input:checked + span { text-decoration: line-through; color: var(--surface-muted); }
-#focus-task-batch [data-batch-next] { background: var(--surface-raised); border-radius: 4px; }
-#focus-task-batch .batch-next { color: var(--ui-accent); }
-#focus-task-batch li:not([data-batch-next]) .batch-next { visibility: hidden; }
+#focus-task-batch li { border-radius: 4px; }
+#focus-task-batch [data-batch-next] { background: var(--surface-raised); }
+#focus-task-batch [data-batch-status] { font-weight: 650; color: var(--surface-muted); }
+#focus-task-batch [data-batch-next] [data-batch-status] { color: var(--ui-accent); }
+#focus-task-batch [data-batch-aside] { outline: 1px dashed var(--surface-line); outline-offset: -1px; }
+.batch-checklist-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; padding: 0 3px 3px; }
+.batch-checklist-actions button { min-height: 24px; min-width: 24px; padding: 1px 5px; border: 1px solid var(--surface-line); border-radius: 4px; background: var(--surface-field); color: var(--surface-ink); font-size: 11px; }
+.batch-checklist-actions button:hover:not(:disabled) { background: var(--surface-raised); }
 #extend-running-block { margin: 5px 0; }
 .focus-timer-context { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: min(300px,85vw); margin: 5px 0; padding: 6px 9px; border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-paper); color: var(--surface-ink); text-align: left; text-shadow: none; font-size: 11px; }
 #focus-wrap-preview { margin: 5px 0; font-size: 11px; line-height: 1.4; }
@@ -324,6 +329,8 @@
 .focus-timer-context small { display: block; font-size: 10px; color: var(--surface-muted); }
 .focus-timer-context button { flex: none; padding: 4px 6px; border-radius: 5px; background: var(--surface-raised); }
 .first-task-pin-actions { display: grid; gap: 3px; }
+[data-first-task-fallback] { display: block; margin-top: 5px; white-space: pre-line; overflow-wrap: anywhere; }
+#choose-first-task-fallback { white-space: nowrap; }
 [data-first-task-action]:not([hidden]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 3px; overflow-wrap: anywhere; }
 #resume-form .field-label span { color: var(--surface-muted); }
 .session-stop-field {

@@ -1,4 +1,13 @@
 export const releases = [
+  {version:'7.1.23',date:'2026-12-13',title:'Reorder the batch while you work',changes:[
+    'Move tasks up or down in Garden while the batch timer keeps running. Set a task aside for the session and the Next highlight skips it until you bring it back or start another session.'
+  ]},
+  {version:'7.1.22',date:'2026-12-13',title:'Rebook unchecked batch tasks',changes:[
+    'Choose which unchecked tasks to carry into a new block when a batch ends. Calendar suggests a duration from the selected tasks and keeps the original checklist, including completed work.'
+  ]},
+  {version:'7.1.21',date:'2026-12-13',title:'Give tomorrow a shorter fallback',changes:[
+    'Pin a first task and a shorter fallback. When the first opening is too short, Morning preview shows what fits and the next slot for the main task.'
+  ]},
   {version:'7.1.20',date:'2026-12-13',title:'Set reminders for what you’re doing',changes:[
     'Garden reminders can fire when your next break starts, when you begin a chosen task, or when a timed Calendar block ends.'
   ]},

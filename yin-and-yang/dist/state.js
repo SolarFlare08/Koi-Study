@@ -156,9 +156,10 @@ export function recordTaskCompletion(state, task, checked, occurrence = new Date
   return undo;
 }
 
-export function createTaskBatch({title,date,time,minutes,taskIds},id=crypto.randomUUID()){
+export function createTaskBatch({title,date,time,minutes,taskIds,sourceBatch},id=crypto.randomUUID()){
   const ids=taskBatchIds(taskIds,id);
-  if(ids.length<2||!isDay(date)||!isTime(time)||!Number.isInteger(minutes)||minutes<1||minutes>1440)return null;
+  if(ids.length<(sourceBatch?1:2)||sourceBatch&&ids.some(id=>!sourceBatch.batchTaskIds.includes(id))||
+    !isDay(date)||!isTime(time)||!Number.isInteger(minutes)||minutes<1||minutes>1440)return null;
   return loadTask({id,text:title.trim().slice(0,100)||'Quick tasks',date,time,estimate:minutes,
     done:false,repeat:'none',bookingRhythm:'uninterrupted',batchTaskIds:ids});
 }
@@ -168,10 +169,27 @@ export function isTaskBatchMember(task,date=new Date()){
     (!task.repeat||task.repeat==='none')&&!taskDroppedOn(task,dayKey(date)));
 }
 
+export function timedTaskBatch(state,timer=state.timer){
+  if(!timer.id)return;
+  const id=timer.block?.taskId||timer.taskSnapshot?.id;
+  return state.tasks.find(task=>task.id===id&&task.batchTaskIds?.length);
+}
+
+export function moveTaskBatchItem(state,batch,taskId,step){
+  if(!batch||timedTaskBatch(state)!==batch||batch.batchClosedChecklist||![-1,1].includes(step))return null;
+  const index=batch.batchTaskIds.indexOf(taskId),other=index+step;
+  if(index<0||other<0||other>=batch.batchTaskIds.length)return null;
+  const capture=captureTaskChange(batch,['batchTaskIds']);
+  const ids=[...batch.batchTaskIds];
+  [ids[index],ids[other]]=[ids[other],ids[index]];
+  batch.batchTaskIds=ids;
+  return capture();
+}
+
 export function setTaskBatchItem(state,batchId,taskId,checked,now=Date.now()){
   const batch=state.tasks.find(item=>item.id===batchId),task=state.tasks.find(item=>item.id===taskId);
   const date=new Date(now);
-  if(!batch?.batchTaskIds?.includes(taskId)||!isTaskBatchMember(task,date)||task.done===checked)return null;
+  if(!batch?.batchTaskIds?.includes(taskId)||batch.batchClosedChecklist||!isTaskBatchMember(task,date)||task.done===checked)return null;
   const itemUndo=recordTaskCompletion(state,task,checked,date,now);
   const finishBatch=captureTaskChange(batch,['done','completedOn','completions']);
   const members=state.tasks.filter(item=>batch.batchTaskIds.includes(item.id)&&isTaskBatchMember(item,date));
@@ -252,9 +270,15 @@ export function createsDependencyCycle(taskId, prerequisiteIds, tasksById) {
 function loadTask(task) {
   const repeat = Object.hasOwn(taskFrequencies,task.repeat) ? task.repeat : 'none';
   const batchTaskIds=taskBatchIds(task.batchTaskIds,task.id);
+  const closedChecklist=Array.isArray(task.batchClosedChecklist)?
+    new Map(task.batchClosedChecklist.filter(row=>row&&typeof row.title==='string').map(row=>[row.id,row])):null;
   return {
     id:task.id, text:task.text, done:task.done,
     ...(batchTaskIds.length?{batchTaskIds}:{}),
+    ...(batchTaskIds.length&&closedChecklist?{batchClosedChecklist:batchTaskIds.map(id=>{
+      const row=closedChecklist.get(id);
+      return {id,title:row?.title.slice(0,500)||'Task unavailable',done:row?.done===true,carried:row?.carried===true};
+    })}:{}),
     ...(repeat==='none'&&!task.done&&task.skipped===true?{skipped:true}:{}),
     description:typeof task.description === 'string' ? task.description : '',
     ...(Array.isArray(task.journalEntryIds)?{journalEntryIds:[...new Set(task.journalEntryIds.filter(id=>typeof id==='string'&&id))]}:{}),
@@ -434,7 +458,8 @@ export function loadState(storage) {
     if (!raw || typeof raw !== 'object') return base;
     const notice=raw.timerFinishNotice;
     if(typeof notice?.id==='string'&&typeof notice.title==='string'&&typeof notice.message==='string'){
-      base.timerFinishNotice={id:notice.id,title:notice.title.slice(0,80),message:notice.message.slice(0,300),acknowledged:notice.acknowledged===true};
+      base.timerFinishNotice={id:notice.id,title:notice.title.slice(0,80),message:notice.message.slice(0,300),acknowledged:notice.acknowledged===true,
+        ...(typeof notice.batchId==='string'&&notice.batchId?{batchId:notice.batchId}:{})};
     }
     base.appearance=loadAppearance(raw.appearance);
     base.gardenLooks=loadGardenLooks(raw.gardenLooks);
@@ -561,7 +586,9 @@ export function loadState(storage) {
     const pin=raw.tomorrowPin;
     if(isDay(pin?.day)&&base.tasks.some(task=>task.id===pin.taskId)){
       const source=journalPassage(pin.journalAction);
-      base.tomorrowPin={day:pin.day,taskId:pin.taskId,...(source?{journalAction:source}:{})};
+      const fallback=base.tasks.find(task=>task.id!==pin.taskId&&task.id===pin.fallbackTaskId);
+      base.tomorrowPin={day:pin.day,taskId:pin.taskId,...(source?{journalAction:source}:{}),
+        ...(fallback?{fallbackTaskId:fallback.id}:{})};
     }
     if(isDay(raw.recapOpen?.day)&&Array.isArray(raw.recapOpen.keys)){
       base.recapOpen={day:raw.recapOpen.day,keys:[...new Set(raw.recapOpen.keys.filter(key=>typeof key==='string'))]};
@@ -622,6 +649,9 @@ function loadTimerSnapshot(t,state,parked=false){
   else delete timer.goal;
   const block=t.block;
   if(t.status==='idle'||typeof block?.taskId!=='string'||!Number.isFinite(block.left)||block.left<0||block.left>25*3600000)delete timer.block;
+  const batch=timedTaskBatch(state,timer);
+  const deferred=batch?taskBatchIds(t.batchDeferredIds).filter(id=>batch.batchTaskIds.includes(id)):[];
+  if(deferred.length)timer.batchDeferredIds=deferred;else delete timer.batchDeferredIds;
   return timer;
 }
 export function remaining(state, now=Date.now()) {
@@ -814,7 +844,7 @@ export function startBlockFocus(state, taskId, available, split, now=Date.now(),
 }
 
 function advanceTimer(state, now) {
-  const {mode,block,sequence,taskPlan}=state.timer;
+  const {mode,block,sequence,taskPlan,batchDeferredIds}=state.timer;
   const next=mode==='focus'?'break':'focus';
   if(taskPlan){
     const task=state.tasks.find(item=>item.id===taskPlan.taskId);
@@ -830,6 +860,7 @@ function advanceTimer(state, now) {
     const restAfter=block.ratio?block.restAfter||0:0;
     const nextMode=block.ratio&&next==='break'&&!restAfter?'focus':next;
     startBlockPhase(state,nextMode,block.taskId,block.left,block.ratio?'ratio':true,now,{occurrence,blockId,taskDay,...(rhythm?{rhythm}:{})},restAfter);
+    if(batchDeferredIds?.length)state.timer.batchDeferredIds=batchDeferredIds;
   }
   else reset(state,block?'focus':next);
 }
@@ -894,7 +925,7 @@ function queueFocusCompletion(state,session,timer){
       timer.sequence?.phases.slice(timer.sequence.index+1).some(phase=>phase.mode==='focus'))return;
   const taskId=focusCompletionTaskId(session);
   const task=state.tasks.find(item=>item.id===taskId);
-  if(!task||task.done)return;
+  if(!task||task.done||task.batchTaskIds?.length)return;
   const date=dayKey(new Date(session.finishedAt));
   const soloBooking=session.replay?.at(-1)?.booking;
   const taskDay=soloBooking?.taskDay||soloBooking?.occurrence||session.calendarBlock?.taskDay||session.calendarBlock?.occurrence||timer.courseContext?.taskDay;

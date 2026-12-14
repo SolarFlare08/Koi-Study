@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createTaskBatch,freshState,loadState,setTaskBatchItem,startPause,startBlockFocus,record,settle,pendingTaskCompletion,breakIdeasThatFit,startTaskTiming,taskFinishBreak,finishOvertime,overtimeElapsed,loadSoundtracks} from '../dist/state.js';
+import {createTaskBatch,freshState,loadState,moveTaskBatchItem,setTaskBatchItem,startPause,startBlockFocus,record,settle,pendingTaskCompletion,breakIdeasThatFit,startTaskTiming,taskFinishBreak,finishOvertime,overtimeElapsed,loadSoundtracks} from '../dist/state.js';
 import {actualScheduleSessions,actualScheduleTotals,replaySessions,replayTaskSwitch,replayBlocks,projectSessionTimeline,setPairedFocusTask,finishPairedFocusTask} from '../dist/focus-replay.js';
-import {calendarFocusKey,calendarFocusTotals} from '../dist/calendar.js';
+import {calendarBlockIsVisible,calendarBlockProgress,calendarFocusKey,calendarFocusTotals,focusTaskQueue} from '../dist/calendar.js';
 import {createBackup,readBackup} from '../dist/backup.js';
 import {examPlan} from '../dist/exam-plans.js';
 import {handoffLink,saveSessionHandoff,sessionTaskHandoffs} from '../dist/session-handoff.js';
@@ -36,6 +36,61 @@ test('a booked batch completes linked tasks while retaining one running timer th
   assert.equal(restored.tasks[1].done,false);
   assert.equal(undo.redo(restored),true);
   assert.equal(restoredBatch.done,true);
+});
+
+test('a running batch retains its order and set-aside items through reload and its next phase',()=>{
+  const day='2026-12-13',now=+new Date(day+'T14:00'),minute=60000,state=freshState();
+  const batch=createTaskBatch({title:'Quick tasks',date:day,time:'14:00',minutes:60,taskIds:['first','second']},'batch');
+  state.tasks=[{id:'first',text:'First',done:false},{id:'second',text:'Second',done:false},batch];
+  assert.equal(moveTaskBatchItem(state,batch,'second',-1),null);
+  startBlockFocus(state,batch.id,60*minute,'ratio',now,day,null,day,'standard');
+  const {id,endAt}=state.timer;
+  const undo=moveTaskBatchItem(state,batch,'second',-1);
+  state.timer.batchDeferredIds=['second','other','second'];
+  assert.deepEqual(batch.batchTaskIds,['second','first']);
+  assert.equal(state.timer.id,id);
+  assert.equal(state.timer.endAt,endAt);
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  assert.deepEqual(restored.timer.batchDeferredIds,['second']);
+  settle(restored,endAt);
+  assert.equal(restored.timer.mode,'break');
+  assert.deepEqual(restored.timer.batchDeferredIds,['second']);
+  settle(restored,now+60*minute);
+  assert.equal(restored.timer.batchDeferredIds,undefined);
+  assert.deepEqual(restored.tasks[2].batchTaskIds,['second','first']);
+  assert.equal(restored.tasks[1].done,false);
+  assert.ok(undo(restored));
+  assert.deepEqual(restored.tasks[2].batchTaskIds,['first','second']);
+});
+
+test('a single rebooked item leaves the original checklist and planned time in Calendar',()=>{
+  const day='2026-12-13',now=+new Date(day+'T14:00'),state=freshState();
+  const booking={title:'Quick tasks',date:day,time:'14:00',minutes:25};
+  const original=createTaskBatch({...booking,taskIds:['done','carry','open']},'original');
+  const followUp=createTaskBatch({...booking,time:'16:00',minutes:10,taskIds:['carry'],sourceBatch:original},'follow-up');
+  assert.equal(createTaskBatch({...booking,taskIds:['carry']},'new'),null);
+  assert.deepEqual(followUp.batchTaskIds,['carry']);
+  original.batchClosedChecklist=[
+    {id:'done',title:'Already done',done:true,carried:false},
+    {id:'carry',title:'Work to carry',done:false,carried:true},
+    {id:'open',title:'Keep open',done:false,carried:false}
+  ];
+  state.tasks=[
+    {id:'done',text:'Already done',done:true},
+    {id:'carry',text:'Work to carry',done:false},
+    {id:'open',text:'Keep open',done:false},
+    original,followUp
+  ];
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  const saved=restored.tasks.find(task=>task.id==='original');
+  assert.ok(setTaskBatchItem(restored,'follow-up','carry',true,now+120*60000));
+  assert.equal(setTaskBatchItem(restored,'original','open',true,now),null);
+  assert.deepEqual(saved.batchClosedChecklist,original.batchClosedChecklist);
+  assert.equal(saved.time,'14:00');
+  assert.equal(saved.estimate,25);
+  assert.deepEqual(calendarBlockProgress(saved,null,day,new Map(),now),{status:'closed',focusMs:0});
+  assert.equal(calendarBlockIsVisible({task:saved,occurrence:day},false,()=>false),true);
+  assert.equal(focusTaskQueue(restored.tasks,new Date(now)).some(task=>task.id==='original'),false);
 });
 
 test('carryover subtracts logged time and other bookings, excluding the booking being moved',()=>{

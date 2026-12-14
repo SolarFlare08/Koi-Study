@@ -38,7 +38,7 @@ function sourceButton(source){
     data-journal-passage="${escape(JSON.stringify(source))}">Open Journal passage</button>`;
 }
 
-function tomorrowMarkup({date,task,handoff,journalAction,booked,following}){
+function tomorrowMarkup({date,task,handoff,journalAction,booked,following,fallbackRows=[]}){
   return `<section class="today-card today-tomorrow" aria-labelledby="today-tomorrow-title">
     <header><div><h3 id="today-tomorrow-title">Tomorrow</h3><p>${dateLabel.format(date)}</p></div></header>
     ${task?`<div class="today-tomorrow-main">
@@ -54,6 +54,7 @@ function tomorrowMarkup({date,task,handoff,journalAction,booked,following}){
         <div><dt>First focus block</dt><dd>${booked?escape(booked):'No time booked.'}</dd></div>
         <div><dt>${booked?'Following commitment':'First timed commitment'}</dt>
           <dd>${following?`<time>${clock.format(following.start)}</time> · ${escape(following.title)}`:booked?'No later timed commitment.':'No timed commitments.'}</dd></div>
+        ${fallbackRows.map(({label,text})=>`<div><dt>${escape(label)}</dt><dd>${escape(text)}</dd></div>`).join('')}
       </dl>
     </div>
     <div class="today-actions" aria-label="Tomorrow’s first task actions">
