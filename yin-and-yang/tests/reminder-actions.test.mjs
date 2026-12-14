@@ -1,8 +1,64 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {dueReminders,reminderKinds} from '../dist/reminders.js';
+import {contextBlockEnd,contextReminderRecord,dueContextReminders,dueReminders,reminderKinds} from '../dist/reminders.js';
+import {freshState,loadState,reset,settle,startPause} from '../dist/state.js';
+import {addReplayEvent} from '../dist/focus-replay.js';
+import {createBackup,readBackup} from '../dist/backup.js';
 import {recordWaitingReply} from '../dist/task-readiness.js';
 import {subscriptionAlert} from '../dist/subscriptions.js';
+
+test('Garden reminders wait for a real rest start or task start and survive reload',()=>{
+  const state=freshState(),at=time=>+new Date('2026-12-13T'+time);
+  const lab={id:'lab',text:'Lab report',done:false},review={id:'review',text:'Review',done:false};
+  state.tasks=[lab,review];
+  startPause(state,at('13:55'),lab.id);
+  startPause(state,at('13:57'));
+  const reminder=(id,kind,taskId)=>contextReminderRecord({id,text:id,kind,taskId,createdAt:at('14:00')});
+  state.contextReminders=[reminder('rest','break-start'),reminder('lab','task-start',lab.id),reminder('review','task-start',review.id)];
+  startPause(state,at('14:01'),lab.id);
+  assert.deepEqual(dueContextReminders(state,at('14:01')),[]);
+  startPause(state,at('14:02'));
+  addReplayEvent(state.timer,'switch',at('14:03'),review);
+  assert.deepEqual(dueContextReminders(state,at('14:03')),[]);
+  startPause(state,at('14:04'),review.id);
+  const [started]=dueContextReminders(state,at('14:04'));
+  assert.deepEqual([started.id,started.firedAt],['review',at('14:04')]);
+  state.contextReminders[2]=started;
+  reset(state,'break');
+  assert.deepEqual(dueContextReminders(state,at('14:05')),[]);
+  startPause(state,at('14:06'));
+  settle(state,at('14:11'));
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  assert.deepEqual(dueContextReminders(restored,at('14:15')).map(item=>[item.id,item.firedAt]),[['rest',at('14:06')]]);
+  const backup=readBackup(JSON.stringify(createBackup(restored,{getItem:()=>null},[]))).state;
+  assert.deepEqual(backup.contextReminders,restored.contextReminders);
+});
+
+test('a block-end reminder follows edits and skips removed bookings',()=>{
+  const state=freshState(),day='2026-12-13',at=time=>+new Date(day+'T'+time);
+  const task={id:'lab',text:'Lab report',date:day,time:'15:00',estimate:30,done:false};
+  const booking={type:'task',id:task.id,occurrence:day};
+  state.tasks=[task];
+  state.contextReminders=[contextReminderRecord({id:'end',text:'Email notes',kind:'block-end',booking,createdAt:at('14:00')})];
+  assert.deepEqual(dueContextReminders(state,at('15:29')),[]);
+  task.time='16:00';
+  assert.deepEqual(dueContextReminders(state,at('15:30')),[]);
+  assert.deepEqual(dueContextReminders(state,at('16:31')).map(item=>item.firedAt),[at('16:30')]);
+  state.tasks=[];
+  assert.deepEqual(dueContextReminders(state,at('16:31')),[]);
+});
+
+test('a reminder on a recurring event follows its moved occurrence only',()=>{
+  const state=freshState(),day='2026-12-13',next='2026-12-14',at=(date,time)=>+new Date(date+'T'+time);
+  const event={id:'class',title:'Class',manual:true,repeat:'daily',start:at(day,'11:00'),end:at(day,'12:00'),excludedDays:[day]};
+  const moved={id:'moved',title:'Class',manual:true,repeat:'none',start:at(next,'14:00'),end:at(next,'15:00'),
+    planSeriesId:event.id,planOccurrenceDay:day};
+  const booking={type:'event',id:event.id,seriesId:event.id,occurrence:day};
+  state.calendarEvents=[event,moved];
+  assert.deepEqual(contextBlockEnd(state,booking),{at:at(next,'15:00'),title:'Class',destination:{eventId:'moved',date:next}});
+  state.calendarEvents=[event];
+  assert.equal(contextBlockEnd(state,booking),null);
+});
 
 test('an optional cutoff includes the whole date and prompts once that date has passed',()=>{
   const task={id:'reading',text:'Extra reading',optional:true,optionalCutoff:'2026-12-11'};

@@ -270,6 +270,7 @@ export function planBackupRestore(storage,current,incoming,sections){
   });
   section('garden','Garden & focus','Focus history, landscape, and preferences.',apply=>{
     stateList(apply,'history','Focus and rest sessions');stateList(apply,'breakIdeas','Break ideas');stateList(apply,'routines','Timer routines');
+    stateList(apply,'contextReminders','Garden reminders');
     stateList(apply,'courseSessions','Paused course sessions');
     stateList(apply,'gardenGrowth','Garden landmarks',item=>JSON.stringify([item.kind,item.sourceId]));
     stateList(apply,'gardenLooks','Saved Garden looks');
@@ -299,7 +300,7 @@ const rehearsalSections={
   reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections'],fields:['readingShelfRows'],ritual:'annotate'},
   journal:{lists:['journalTemplates','weeklyReflections'],ritual:'journal'},
   stitchbook:{lists:[],ritual:'crochet'},
-  garden:{lists:['history','courseSessions','breakIdeas','routines','gardenGrowth','gardenLooks','soundtracks','focusSetups','gardenLayouts','gardenArrangements','postcardViewpoints'],fields:preferences}
+  garden:{lists:['history','courseSessions','breakIdeas','routines','gardenGrowth','gardenLooks','soundtracks','focusSetups','gardenLayouts','gardenArrangements','postcardViewpoints','contextReminders'],fields:preferences}
 };
 const emptyBackupData=()=>({state:{},journal:[],crochet:{projects:[],yarn:[],usage:[],timeLog:[]},captures:[]});
 function collectRehearsalData(data,id){

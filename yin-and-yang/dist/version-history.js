@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.20',date:'2026-12-13',title:'Set reminders for what you’re doing',changes:[
+    'Garden reminders can fire when your next break starts, when you begin a chosen task, or when a timed Calendar block ends.'
+  ]},
   {version:'7.1.19',date:'2026-12-13',title:'Compare finish rates by focus rhythm',changes:[
     'Weekly Review compares finish rates for uninterrupted focus, the 5:1 split, and short, frequent breaks, with the number of booked blocks behind each rate.'
   ]},

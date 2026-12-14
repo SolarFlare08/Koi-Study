@@ -86,7 +86,7 @@ import {calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,cal
 import {calendarRestBands,overlappingBlockGroups,setCalendarBookingRhythm} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,recordWaitingReply,waitingForRecord} from './task-readiness.js';
-import {dueReminders,reminderKinds,taskReminderDue} from './reminders.js';
+import {contextBlockEnd,contextReminderKinds,contextReminderLimit,contextReminderRecord,dueContextReminders,dueReminders,reminderKinds,taskReminderDue} from './reminders.js';
 import {loadSubscriptions,nextSubscriptionRenewal,subscriptionAlert,subscriptionCycles,subscriptionLink,subscriptionRows} from './subscriptions.js';
 
 const $=s=>document.querySelector(s);
@@ -984,6 +984,7 @@ const gardenToolGroups=[
   ['Notes & support',[
     ['notes','note','Quick notes','Capture a thought or open the inbox','sticky distraction scratchpad'],
     ['task-reminders','calendar','Task reminders','Save something to revisit later','future deferred remind me notification'],
+    ['context-reminders','calendar','Garden reminders','Remind me at a break, task start, or block end','break focus task calendar end notification'],
     ['help','help','Help guide','How-to guides and shortcuts','instructions documentation version history']
   ]]
 ];
@@ -1441,11 +1442,13 @@ function commandEntries(includeArchived=false){
     }),
     action('Add task','Create a task in Planner','new create inbox',()=>openTaskEditor(null,visitWorkspace('planner'))),
     action('Task reminders','Add or review unscheduled tasks with a reminder','future remind later defer notification',()=>openPanel('task-reminders',visitWorkspace('planner'))),
+    action('Garden reminders','Set reminders for breaks, task starts, and Calendar endings','focus context notification',()=>runHelpAction('context-reminders')),
     ...tasks,...noteSearchEntries(includeArchived),...books,...entries
   ];
 }
 
 function runHelpAction(action){
+  if(action==='context-reminders'){visitWorkspace('focus');openPanel('context-reminders',gardenToolAnchor('context-reminders'));return;}
   if(action==='today-dashboard'){openToday();return;}
   if(action==='admin-sandbox'){
     openPanel('admin-sandbox',adminSandbox?$('[data-open-admin]'):$('#open-help'));return;
@@ -2873,6 +2876,7 @@ function render(){
   if(!$('#duration-form').hidden)renderDurationFinish(clock);
   if(planner.checkReminders(clock))persist();
   checkTaskReminders(clock);
+  checkGardenContextReminders(clock);
   renderGardenTaskReminder(clock);
   const task=focusedTask(clock);
   const bundle=activeBundleStatus(clock),bundleButton=$('#focus-bundle');
@@ -3199,6 +3203,12 @@ function checkTaskReminders(now){
   }
 }
 function reminderDetail(item){
+  if(item.kind==='context'){
+    const {record}=item;
+    const target=record.kind==='task-start'?state.tasks.find(task=>task.id===record.taskId)?.text:
+      record.kind==='block-end'?contextBlockEnd(state,record.booking)?.title:'';
+    return [target,taskReminderTime(record.firedAt)].filter(Boolean).join(' · ');
+  }
   if(item.kind==='optional-cutoff')return `Only if done by ${shortScheduleDate(item.day)}`;
   if(item.kind==='task')return taskReminderTime(item.at);
   if(item.kind==='follow-up')return `Waiting for ${item.subject} · ${shortScheduleDate(item.day)}`;
@@ -3214,7 +3224,9 @@ let gardenReminderKey;
 function visibleGardenReminders(now){
   const dismissed=new Set(state.gardenReminderDismissals);
   const due=dueReminders(gardenTasks(),state.subscriptions,now);
-  return [...due.filter(item=>item.kind==='task'&&!item.acknowledged),
+  const context=state.contextReminders.filter(record=>record.firedAt).sort((a,b)=>a.firedAt-b.firedAt)
+    .map(record=>({kind:'context',id:record.id,key:`context:${record.id}`,title:record.text,record}));
+  return [...context,...due.filter(item=>item.kind==='task'&&!item.acknowledged),
     ...due.filter(item=>item.kind!=='task'&&!dismissed.has(item.key))];
 }
 function renderGardenTaskReminder(now=new Date()){
@@ -3226,12 +3238,16 @@ function renderGardenTaskReminder(now=new Date()){
   gardenReminderKey=item.key;
   popup.dataset.taskId=item.id;
   popup.dataset.reminderKind=item.kind;
-  const {label,action}=reminderKinds[item.kind];
+  const context=item.kind==='context'&&item.record;
+  const {label,action}=context?contextReminderKinds[context.kind]:reminderKinds[item.kind];
+  const canOpen=!context||context.kind==='task-start'&&state.tasks.some(task=>task.id===context.taskId)||
+    context.kind==='block-end'&&contextBlockEnd(state,context.booking);
   const set=(selector,value)=>{const node=$(selector);if(node.textContent!==value)node.textContent=value;};
   set('#garden-task-reminder-heading',label);
   set('#garden-task-reminder-title',item.title);
   set('#garden-task-reminder-detail',reminderDetail(item));
-  set('#open-garden-task-reminder',action);
+  set('#open-garden-task-reminder',action||'');
+  $('#open-garden-task-reminder').hidden=!canOpen;
   set('#garden-task-reminder-count',due.length>1?`${due.indexOf(item)+1} of ${due.length}`:'');
   popup.querySelector('.garden-reminder-quick-actions').hidden=item.kind!=='task';
   $('#next-garden-reminder').hidden=due.length<2;
@@ -3248,6 +3264,18 @@ function acknowledgeGardenTaskReminder(open){
   const popup=$('#garden-task-reminder');
   const item=!popup.hidden&&visibleGardenReminders(new Date()).find(reminder=>reminder.key===gardenReminderKey);
   if(!item)return;
+  if(item.kind==='context'){
+    const {record}=item;
+    if(!removeContextReminder(record.id))return;
+    if(open&&record.kind==='task-start')openTaskEditor(record.taskId,timerButton);
+    if(open&&record.kind==='block-end'){
+      const block=contextBlockEnd(state,record.booking);
+      if(block)showScheduledBlock(block.destination);
+    }
+    renderGardenTaskReminder();
+    if(!open)focusReminderControls();
+    return;
+  }
   if(item.kind==='task'){
     const task=currentGardenTaskReminder(),previous=task?.reminderPopupAt;
     if(!task)return;
@@ -3360,6 +3388,126 @@ function saveReminderSlot(form,button){
   closePanel(false);refreshTasks();focusReminderControls();
   confirmChange(`Booked ${shortScheduleDate(day)} at ${timeLabel(start)}.`,undo,`Booked ${task.text}`,{taskId:task.id,blockId,date:day});
 }
+let contextReminderRetryAt=0;
+function checkGardenContextReminders(now){
+  if(+now<contextReminderRetryAt||!state.contextReminders.length)return;
+  const ready=dueContextReminders(state,+now);
+  if(!ready.length)return;
+  const previous=state.contextReminders,byId=new Map(ready.map(item=>[item.id,item]));
+  state.contextReminders=previous.map(item=>byId.get(item.id)||item);
+  if(!persist()){state.contextReminders=previous;contextReminderRetryAt=+now+5000;return;}
+  updateContextReminderList();
+  for(const item of ready)notifyBrowser(contextReminderKinds[item.kind].label,item.text,`garden-reminder:${item.id}`);
+  if(workspace!=='focus'||activePanel){
+    const message=ready.length===1?`${contextReminderKinds[ready[0].kind].label} · ${ready[0].text}`:`${ready.length} Garden reminders are ready.`;
+    toast(message);announce(message);
+  }
+}
+
+function contextReminderTarget(item){
+  if(item.kind==='task-start')return state.tasks.find(task=>task.id===item.taskId)?.text||'Task unavailable';
+  if(item.kind==='block-end'){
+    const block=contextBlockEnd(state,item.booking);
+    return block?`${block.title} · ${taskReminderTime(block.at)}`:'Calendar block unavailable';
+  }
+  return '';
+}
+
+function contextReminderList(){
+  const rows=state.contextReminders;
+  return rows.length?`<ul>${rows.map(item=>{
+    const detail=item.firedAt?`Delivered · ${taskReminderTime(item.firedAt)}`:
+      [contextReminderKinds[item.kind].option,contextReminderTarget(item)].filter(Boolean).join(' · ');
+    return `<li><div><strong>${escape(item.text)}</strong><small>${escape(detail)}</small></div>
+      <button type="button" class="text-button" data-remove-context-reminder="${escape(item.id)}" aria-label="${item.firedAt?'Dismiss':'Cancel'} reminder ${escape(item.text)}">${item.firedAt?'Dismiss':'Cancel'}</button></li>`;
+  }).join('')}</ul>`:'<p class="workspace-empty">No Garden reminders set.</p>';
+}
+
+function updateContextReminderList(){
+  const list=$('#context-reminder-list');
+  if(!list)return;
+  const focused=list.contains(document.activeElement)&&document.activeElement.dataset.removeContextReminder;
+  list.innerHTML=contextReminderList();
+  if(focused)list.querySelector(`[data-remove-context-reminder="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
+}
+
+function removeContextReminder(id){
+  const previous=state.contextReminders;
+  if(!previous.some(item=>item.id===id))return false;
+  state.contextReminders=previous.filter(item=>item.id!==id);
+  if(persist())return true;
+  state.contextReminders=previous;return false;
+}
+
+function contextReminderBlocks(day,now){
+  if(!validTemplateDay(day))return [];
+  const events=visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars);
+  const blocks=calendarBlocks(gardenTasks(),new Date(day+'T12:00'),events),choices=new Map();
+  for(const {task,event,blockId,occurrence} of blocks){
+    const booking=task?{type:'task',id:task.id,occurrence,blockId:blockId||undefined}:
+      {type:'event',id:event.id,occurrence:event.planOccurrenceDay||eventOccurrenceDay(event),
+        seriesId:event.planSeriesId||(repeats(event)?event.id:undefined)};
+    const target=contextBlockEnd(state,booking);
+    if(target?.at>+now)choices.set(JSON.stringify(booking),target);
+  }
+  return [...choices].sort((a,b)=>a[1].at-b[1].at);
+}
+
+function contextReminderMarkup(){
+  const today=dayKey(),tasks=gardenTasks().filter(task=>!task.done).sort((a,b)=>a.text.localeCompare(b.text));
+  return `${header('GARDEN','Garden reminders')}
+    <form id="context-reminder-form" class="context-reminder-form">
+      <label class="event-field">Remind me to<input name="text" maxlength="240" required placeholder="Send the lab notes"></label>
+      <label class="event-field">When<select name="kind">${Object.entries(contextReminderKinds).map(([kind,{option}])=>`<option value="${kind}">${option}</option>`).join('')}</select></label>
+      <label class="event-field" data-context-task hidden>Task<select name="task" disabled><option value="">Choose a task</option>
+        ${tasks.map(item=>`<option value="${escape(item.id)}">${escape(item.text)}</option>`).join('')}</select></label>
+      <div data-context-block hidden>
+        <label class="event-field">Calendar date<input name="day" type="date" min="${today}" value="${today}" disabled></label>
+        <label class="event-field">Timed block<select name="booking" disabled></select></label>
+      </div>
+      <p class="event-error" role="alert" hidden></p>
+      <div class="panel-actions"><button class="panel-primary" type="submit">Set reminder</button></div>
+    </form><section class="context-reminder-list" aria-labelledby="context-reminder-heading">
+      <h3 id="context-reminder-heading">Saved reminders</h3><div id="context-reminder-list">${contextReminderList()}</div></section>`;
+}
+
+function updateContextReminderFields(form){
+  const {kind,task,day,booking}=form.elements;
+  const isTask=kind.value==='task-start',isBlock=kind.value==='block-end';
+  form.querySelector('[data-context-task]').hidden=!isTask;
+  form.querySelector('[data-context-block]').hidden=!isBlock;
+  task.disabled=!isTask;task.required=isTask;
+  day.disabled=!isBlock;day.required=isBlock;
+  booking.disabled=!isBlock;booking.required=isBlock;
+  if(isBlock){
+    const selected=booking.value,choices=contextReminderBlocks(day.value,new Date());
+    booking.innerHTML=`<option value="">${choices.length?'Choose a block':'No upcoming timed blocks on this date'}</option>`+
+      choices.map(([key,item])=>`<option value="${escape(key)}">${escape(item.title)} · ends ${escape(taskReminderTime(item.at))}</option>`).join('');
+    if(choices.some(([key])=>key===selected))booking.value=selected;
+  }
+  form.querySelector('[role="alert"]').hidden=true;
+}
+
+function saveContextReminder(form){
+  const {kind,text,task,booking,day}=form.elements,now=new Date();
+  const fail=message=>{const error=form.querySelector('[role="alert"]');error.textContent=message;error.hidden=false;};
+  if(state.contextReminders.length>=contextReminderLimit)return fail('Cancel or dismiss an existing reminder to make room.');
+  if(kind.value==='task-start'&&!gardenTasks().some(item=>item.id===task.value&&!item.done))return fail('Choose a task that’s still open.');
+  let block;
+  if(kind.value==='block-end'){
+    const choice=contextReminderBlocks(day.value,now).find(([key])=>key===booking.value);
+    if(!choice)return fail('Choose a timed block that’s still on the calendar.');
+    block=JSON.parse(choice[0]);
+  }
+  const reminder=contextReminderRecord({id:crypto.randomUUID(),kind:kind.value,text:text.value,createdAt:+now,taskId:task.value,booking:block});
+  if(!reminder)return fail('Enter what you’d like Garden to remind you about.');
+  const previous=state.contextReminders;
+  state.contextReminders=[...previous,reminder];
+  if(!persist()){state.contextReminders=previous;return fail('Could not save the reminder.');}
+  form.reset();form.elements.day.value=dayKey(now);updateContextReminderFields(form);updateContextReminderList();
+  text.focus({preventScroll:true});toast('Garden reminder set.');announce('Garden reminder set.');
+}
+
 function taskReminderList(now){
   const reminders=reminderTasks(now);
   const expired=gardenTasks().filter(task=>optionalCutoffPassed(task,dayKey(now)));
@@ -7382,6 +7530,7 @@ function panelContent(id){
   if(id==='subscriptions')return subscriptionsMarkup();
   if(id==='waiting-reply')return waitingReplyMarkup();
   if(id==='task-reminders')return taskRemindersMarkup();
+  if(id==='context-reminders')return contextReminderMarkup();
   if(id==='reminder-slot')return reminderSlotMarkup();
   if(id==='task-types')return taskTypesMarkup();
   if(id==='actual-activity')return actualActivityMarkup();
@@ -7916,6 +8065,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(['task-editor','block-editor','event-editor'].includes(id))panel.classList.add('workspace-editor');
   if(id==='subscriptions')panel.classList.add('task-editor','event-editor','subscriptions-panel');
   if(id==='task-reminders')panel.classList.add('task-editor','event-editor','task-reminders-panel');
+  if(id==='context-reminders')panel.classList.add('task-editor','event-editor','context-reminders-panel');
   if(id==='waiting-reply')panel.classList.add('task-editor','event-editor','waiting-reply-panel');
   if(id==='reminder-slot')panel.classList.add('task-editor','event-editor','reminder-slot-panel');
   if(id==='actual-activity')panel.classList.add('task-editor','event-editor','actual-activity-panel');
@@ -12846,6 +12996,15 @@ root.addEventListener('click',e=>{
   if(activePanel==='task-editor'&&e.target.closest('[data-optional-decision]')){
     resolveOptionalCutoff(e.target.closest('[data-optional-decision]').dataset.optionalDecision);return;
   }
+  if(activePanel==='context-reminders'){
+    const remove=e.target.closest('[data-remove-context-reminder]');
+    if(remove){
+      if(removeContextReminder(remove.dataset.removeContextReminder)){
+        updateContextReminderList();$('#context-reminder-form [name="text"]').focus({preventScroll:true});
+      }
+      return;
+    }
+  }
   if(activePanel==='task-reminders'){
     const edit=e.target.closest('[data-edit-reminded-task]');
     if(edit){openTaskEditor(edit.dataset.editRemindedTask,lastAnchor);return;}
@@ -13540,6 +13699,9 @@ root.addEventListener('pointerup',event=>endFocusQueueDrag(event,true));
 root.addEventListener('pointercancel',event=>endFocusQueueDrag(event,false));
 root.addEventListener('lostpointercapture',event=>endFocusQueueDrag(event,false));
 root.addEventListener('change',event=>{
+  if(event.target.form?.id==='context-reminder-form'&&['kind','day'].includes(event.target.name)){
+    updateContextReminderFields(event.target.form);return;
+  }
   if(event.target.form?.id==='waiting-reply-form'&&event.target.name==='clear'){
     const field=event.target.form.elements.followUp;
     field.disabled=field.closest('[data-reply-follow-up]').hidden=event.target.checked;
@@ -13706,6 +13868,7 @@ root.addEventListener('invalid',event=>{
 },true);
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='context-reminder-form')return saveContextReminder(e.target);
   if(e.target.id==='task-batch-form')return saveTaskBatch(e.target);
   if(e.target.id==='waiting-reply-form')return saveWaitingReply(e.target);
   if(e.target.id==='checked-off-credit-form')return saveCheckedOffCredit(e.target);
