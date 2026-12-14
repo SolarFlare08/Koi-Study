@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.26',date:'2026-12-13',title:'Give Garden reminders a backup time',changes:[
+    'Add a backup date and time to a break, task-start, or Calendar reminder. Whichever comes first delivers the reminder once, and the saved reminder shows which trigger fired.'
+  ]},
   {version:'7.1.25',date:'2026-12-13',title:'Set when a task becomes available',changes:[
     'Use Start after to set the first day you can work on a task. Garden, Replan today, and tomorrow’s fallback picker respect that date, while Planner still shows the deadline.'
   ]},

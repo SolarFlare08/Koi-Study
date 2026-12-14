@@ -17,12 +17,13 @@ export const contextReminderKinds={
   'block-end':{option:'When a Calendar block ends',label:'Calendar block ended',action:'Open block'}
 };
 export const contextReminderLimit=100;
+export const contextReminderLabel=record=>record.firedBy==='backup'?'Backup time reached':contextReminderKinds[record.kind].label;
 const stamp=value=>Number.isFinite(value)&&value>0&&value<=8.64e15;
 const day=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
 const repeating=item=>item?.repeat&&item.repeat!=='none';
 
 export function contextReminderRecord(value){
-  const {id,kind,text,createdAt,taskId,booking,firedAt}=value||{};
+  const {id,kind,text,createdAt,taskId,booking,backupAt,firedAt,firedBy}=value||{};
   if(typeof id!=='string'||!id||!Object.hasOwn(contextReminderKinds,kind)||typeof text!=='string'||!text.trim()||!stamp(createdAt))return null;
   const record={id,kind,text:text.trim().slice(0,240),createdAt};
   if(kind==='task-start'){
@@ -35,7 +36,11 @@ export function contextReminderRecord(value){
       ...(typeof booking.blockId==='string'&&booking.blockId?{blockId:booking.blockId}:{}),
       ...(typeof booking.seriesId==='string'&&booking.seriesId?{seriesId:booking.seriesId}:{})};
   }
-  if(stamp(firedAt)&&firedAt>createdAt)record.firedAt=firedAt;
+  if(stamp(backupAt)&&backupAt>createdAt)record.backupAt=backupAt;
+  if(stamp(firedAt)&&firedAt>createdAt){
+    record.firedAt=firedAt;
+    if(firedBy==='backup'&&firedAt===record.backupAt)record.firedBy='backup';
+  }
   return record;
 }
 
@@ -127,7 +132,10 @@ export function dueContextReminders(state,now=Date.now()){
       const times=item.kind==='break-start'?history.breaks:history.tasks.get(item.taskId)||[];
       at=times.reduce((first,time)=>time>item.createdAt&&time<first?time:first,Infinity);
     }
-    return at>item.createdAt&&at<=+now?[{...item,firedAt:at}]:[];
+    const contextual=at>item.createdAt&&at<=+now;
+    const backup=item.backupAt>item.createdAt&&item.backupAt<=+now;
+    if(backup&&(!contextual||item.backupAt<at))return [{...item,firedAt:item.backupAt,firedBy:'backup'}];
+    return contextual?[{...item,firedAt:at}]:[];
   });
 }
 

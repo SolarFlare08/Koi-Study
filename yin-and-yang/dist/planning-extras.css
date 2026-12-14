@@ -744,6 +744,9 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .context-reminders-panel { max-width: min(480px, calc(100vw - 24px)); }
 .context-reminder-form { display: grid; gap: 8px; }
 .context-reminder-form [data-context-block] { display: grid; gap: 8px; }
+.context-backup-option { display: flex; align-items: center; gap: 7px; }
+#context-backup-fields { padding: 8px 10px; border: 1px solid var(--surface-line); border-radius: 7px; }
+#context-backup-fields p { grid-column: 1 / -1; margin: 5px 0 0; }
 .context-reminder-form .panel-actions { margin-top: 2px; }
 .context-reminder-list { margin-top: 14px; }
 .context-reminder-list h3 { margin: 0 0 6px; font-size: 13px; }

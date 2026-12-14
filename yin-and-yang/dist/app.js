@@ -86,7 +86,7 @@ import {calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,cal
 import {calendarRestBands,overlappingBlockGroups,setCalendarBookingRhythm} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,recordWaitingReply,waitingForRecord} from './task-readiness.js';
-import {contextBlockEnd,contextReminderKinds,contextReminderLimit,contextReminderRecord,dueContextReminders,dueReminders,reminderKinds,taskReminderDue} from './reminders.js';
+import {contextBlockEnd,contextReminderKinds,contextReminderLabel,contextReminderLimit,contextReminderRecord,dueContextReminders,dueReminders,reminderKinds,taskReminderDue} from './reminders.js';
 import {loadSubscriptions,nextSubscriptionRenewal,subscriptionAlert,subscriptionCycles,subscriptionLink,subscriptionRows} from './subscriptions.js';
 
 const $=s=>document.querySelector(s);
@@ -3333,7 +3333,8 @@ function renderGardenTaskReminder(now=new Date()){
   popup.dataset.taskId=item.id;
   popup.dataset.reminderKind=item.kind;
   const context=item.kind==='context'&&item.record;
-  const {label,action}=context?contextReminderKinds[context.kind]:reminderKinds[item.kind];
+  const {action}=context?contextReminderKinds[context.kind]:reminderKinds[item.kind];
+  const label=context?contextReminderLabel(context):reminderKinds[item.kind].label;
   const canOpen=!context||context.kind==='task-start'&&state.tasks.some(task=>task.id===context.taskId)||
     context.kind==='block-end'&&contextBlockEnd(state,context.booking);
   const set=(selector,value)=>{const node=$(selector);if(node.textContent!==value)node.textContent=value;};
@@ -3491,9 +3492,9 @@ function checkGardenContextReminders(now){
   state.contextReminders=previous.map(item=>byId.get(item.id)||item);
   if(!persist()){state.contextReminders=previous;contextReminderRetryAt=+now+5000;return;}
   updateContextReminderList();
-  for(const item of ready)notifyBrowser(contextReminderKinds[item.kind].label,item.text,`garden-reminder:${item.id}`);
+  for(const item of ready)notifyBrowser(contextReminderLabel(item),item.text,`garden-reminder:${item.id}`);
   if(workspace!=='focus'||activePanel){
-    const message=ready.length===1?`${contextReminderKinds[ready[0].kind].label} · ${ready[0].text}`:`${ready.length} Garden reminders are ready.`;
+    const message=ready.length===1?`${contextReminderLabel(ready[0])} · ${ready[0].text}`:`${ready.length} Garden reminders are ready.`;
     toast(message);announce(message);
   }
 }
@@ -3510,8 +3511,9 @@ function contextReminderTarget(item){
 function contextReminderList(){
   const rows=state.contextReminders;
   return rows.length?`<ul>${rows.map(item=>{
-    const detail=item.firedAt?`Delivered · ${taskReminderTime(item.firedAt)}`:
-      [contextReminderKinds[item.kind].option,contextReminderTarget(item)].filter(Boolean).join(' · ');
+    const detail=item.firedAt?`${contextReminderLabel(item)} · Delivered ${taskReminderTime(item.firedAt)}`:
+      [contextReminderKinds[item.kind].option,contextReminderTarget(item),
+        item.backupAt?`Backup · ${taskReminderTime(item.backupAt)}`:''].filter(Boolean).join(' · ');
     return `<li><div><strong>${escape(item.text)}</strong><small>${escape(detail)}</small></div>
       <button type="button" class="text-button" data-remove-context-reminder="${escape(item.id)}" aria-label="${item.firedAt?'Dismiss':'Cancel'} reminder ${escape(item.text)}">${item.firedAt?'Dismiss':'Cancel'}</button></li>`;
   }).join('')}</ul>`:'<p class="workspace-empty">No Garden reminders set.</p>';
@@ -3559,6 +3561,12 @@ function contextReminderMarkup(){
         <label class="event-field">Calendar date<input name="day" type="date" min="${today}" value="${today}" disabled></label>
         <label class="event-field">Timed block<select name="booking" disabled></select></label>
       </div>
+      <label class="context-backup-option"><input name="useBackup" type="checkbox" aria-controls="context-backup-fields"> Add a backup time</label>
+      <div id="context-backup-fields" class="task-editor-grid" hidden>
+        <label class="event-field">Backup date<input name="backupDay" type="date" min="${today}" value="${today}" disabled></label>
+        <label class="event-field">Backup time<input name="backupTime" type="time" disabled></label>
+        <p class="panel-subtle">Garden reminds you once, at whichever trigger comes first.</p>
+      </div>
       <p class="event-error" role="alert" hidden></p>
       <div class="panel-actions"><button class="panel-primary" type="submit">Set reminder</button></div>
     </form><section class="context-reminder-list" aria-labelledby="context-reminder-heading">
@@ -3566,13 +3574,19 @@ function contextReminderMarkup(){
 }
 
 function updateContextReminderFields(form){
-  const {kind,task,day,booking}=form.elements;
+  const {kind,task,day,booking,useBackup,backupDay,backupTime}=form.elements;
   const isTask=kind.value==='task-start',isBlock=kind.value==='block-end';
   form.querySelector('[data-context-task]').hidden=!isTask;
   form.querySelector('[data-context-block]').hidden=!isBlock;
   task.disabled=!isTask;task.required=isTask;
   day.disabled=!isBlock;day.required=isBlock;
   booking.disabled=!isBlock;booking.required=isBlock;
+  form.querySelector('#context-backup-fields').hidden=!useBackup.checked;
+  for(const field of [backupDay,backupTime]){
+    field.disabled=!useBackup.checked;
+    field.required=useBackup.checked;
+  }
+  backupDay.min=dayKey();
   if(isBlock){
     const selected=booking.value,choices=contextReminderBlocks(day.value,new Date());
     booking.innerHTML=`<option value="">${choices.length?'Choose a block':'No upcoming timed blocks on this date'}</option>`+
@@ -3583,7 +3597,7 @@ function updateContextReminderFields(form){
 }
 
 function saveContextReminder(form){
-  const {kind,text,task,booking,day}=form.elements,now=new Date();
+  const {kind,text,task,booking,day,useBackup,backupDay,backupTime}=form.elements,now=new Date();
   const fail=message=>{const error=form.querySelector('[role="alert"]');error.textContent=message;error.hidden=false;};
   if(state.contextReminders.length>=contextReminderLimit)return fail('Cancel or dismiss an existing reminder to make room.');
   if(kind.value==='task-start'&&!gardenTasks().some(item=>item.id===task.value&&!item.done))return fail('Choose a task that’s still open.');
@@ -3593,12 +3607,19 @@ function saveContextReminder(form){
     if(!choice)return fail('Choose a timed block that’s still on the calendar.');
     block=JSON.parse(choice[0]);
   }
-  const reminder=contextReminderRecord({id:crypto.randomUUID(),kind:kind.value,text:text.value,createdAt:+now,taskId:task.value,booking:block});
+  let backupAt;
+  if(useBackup.checked){
+    const date=new Date(`${backupDay.value}T${backupTime.value}`);
+    if(!Number.isFinite(+date)||date<=now||dayKey(date)!==backupDay.value||
+      timeValue(date.getHours()*60+date.getMinutes())!==backupTime.value)return fail('Choose a valid backup date and time in the future.');
+    backupAt=+date;
+  }
+  const reminder=contextReminderRecord({id:crypto.randomUUID(),kind:kind.value,text:text.value,createdAt:+now,taskId:task.value,booking:block,backupAt});
   if(!reminder)return fail('Enter what you’d like Garden to remind you about.');
   const previous=state.contextReminders;
   state.contextReminders=[...previous,reminder];
   if(!persist()){state.contextReminders=previous;return fail('Could not save the reminder.');}
-  form.reset();form.elements.day.value=dayKey(now);updateContextReminderFields(form);updateContextReminderList();
+  form.reset();day.value=backupDay.value=dayKey(now);updateContextReminderFields(form);updateContextReminderList();
   text.focus({preventScroll:true});toast('Garden reminder set.');announce('Garden reminder set.');
 }
 
@@ -14016,7 +14037,7 @@ root.addEventListener('pointerup',event=>endFocusQueueDrag(event,true));
 root.addEventListener('pointercancel',event=>endFocusQueueDrag(event,false));
 root.addEventListener('lostpointercapture',event=>endFocusQueueDrag(event,false));
 root.addEventListener('change',event=>{
-  if(event.target.form?.id==='context-reminder-form'&&['kind','day'].includes(event.target.name)){
+  if(event.target.form?.id==='context-reminder-form'&&['kind','day','useBackup','backupDay','backupTime'].includes(event.target.name)){
     updateContextReminderFields(event.target.form);return;
   }
   if(event.target.form?.id==='waiting-reply-form'&&event.target.name==='clear'){

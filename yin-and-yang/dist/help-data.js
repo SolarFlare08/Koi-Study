@@ -805,9 +805,10 @@ export const helpTopics = [
     summary:'Choose what should be happening when Garden reminds you.',
     steps:['Open Garden → Tools → `Garden reminders`. Write what to remember, then choose when it should appear.',
       '`When my next break starts` waits for a rest countdown to begin. `When I start a task` fires when you begin focusing on the selected task. Pausing and resuming the same work doesn’t count as a new start.',
-      '`When a Calendar block ends` lets you choose a date and a timed task block or event. It follows the booking’s scheduled end if you move it. A canceled booking won’t trigger the reminder.',
-      'Reminders fire once. Dismiss the popup or cancel a waiting reminder from the list. If the app was closed when a block ended, the reminder appears when you reopen it. Browser alerts use your existing notification setting.'],
-    action:'context-reminders',actionLabel:'Open Garden reminders',related:['task-reminders','timer','block-focus'],keywords:'next break task start calendar end contextual popup'
+      '`When a Calendar block ends` lets you choose a date and a timed task block or event. It follows the booking’s scheduled end if you move it. If you cancel the block, any backup time still applies.',
+      'Choose `Add a backup time` and set a date and time. For example, choose your next break or 5 PM. The first trigger delivers the reminder once, and Saved reminders shows what triggered it.',
+      'Dismiss the popup or cancel a waiting reminder from the list. If the backup time or a scheduled block end passes while the app is closed, the reminder appears when you reopen it. Browser alerts use your existing notification setting.'],
+    action:'context-reminders',actionLabel:'Open Garden reminders',related:['task-reminders','timer','block-focus'],keywords:'next break task start calendar end contextual popup backup time fallback alternate trigger'
   },
   {
     id:'task-reminders',group:'Calendar & planning',title:'Remind me about an unscheduled task',

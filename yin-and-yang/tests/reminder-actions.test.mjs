@@ -48,6 +48,35 @@ test('a block-end reminder follows edits and skips removed bookings',()=>{
   assert.deepEqual(dueContextReminders(state,at('16:31')),[]);
 });
 
+test('Garden backup reminders keep the earlier trigger and deliver once after reload',()=>{
+  const state=freshState(),day='2026-12-13',at=time=>+new Date(day+'T'+time);
+  const reminder=(id,backupAt)=>contextReminderRecord({id,kind:'break-start',text:id,createdAt:at('14:00'),backupAt});
+  state.contextReminders=[reminder('break first',at('17:00')),reminder('clock first',at('15:00')),
+    reminder('tie',at('16:00'))];
+  assert.deepEqual(dueContextReminders(state,at('14:59')),[]);
+  reset(state,'break');
+  startPause(state,at('16:00'));
+  const fired=dueContextReminders(state,at('17:30'));
+  assert.deepEqual(fired.map(item=>[item.id,item.firedAt,item.firedBy]),[
+    ['break first',at('16:00'),undefined],['clock first',at('15:00'),'backup'],['tie',at('16:00'),undefined]
+  ]);
+  state.contextReminders=fired;
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  assert.deepEqual(restored.contextReminders,fired);
+  assert.deepEqual(dueContextReminders(restored,at('18:00')),[]);
+  const backup=readBackup(JSON.stringify(createBackup(restored,{getItem:()=>null},[]))).state;
+  assert.deepEqual(backup.contextReminders,fired);
+  assert.equal(reminder('old date',at('13:00')).backupAt,undefined);
+});
+
+test('a removed Calendar block can still deliver a Garden reminder at its backup time',()=>{
+  const state=freshState(),day='2026-12-13',at=time=>+new Date(day+'T'+time);
+  const booking={type:'event',id:'canceled',occurrence:day};
+  state.contextReminders=[contextReminderRecord({id:'notes',kind:'block-end',text:'Send notes',booking,createdAt:at('14:00'),backupAt:at('17:00')})];
+  assert.deepEqual(dueContextReminders(state,at('16:59')),[]);
+  assert.deepEqual(dueContextReminders(state,at('17:01')).map(item=>[item.firedAt,item.firedBy]),[[at('17:00'),'backup']]);
+});
+
 test('a reminder on a recurring event follows its moved occurrence only',()=>{
   const state=freshState(),day='2026-12-13',next='2026-12-14',at=(date,time)=>+new Date(date+'T'+time);
   const event={id:'class',title:'Class',manual:true,repeat:'daily',start:at(day,'11:00'),end:at(day,'12:00'),excludedDays:[day]};
