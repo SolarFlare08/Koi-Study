@@ -9,7 +9,7 @@ import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
 import {freshState,loadState} from '../dist/state.js';
 import {loadGardenSchedule,scheduledAppearance} from '../dist/garden-appearance.js';
 import {applyWeeklyEdit,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from '../dist/weekly-next-edits.js';
-import {recordPlanChanges,snapshotPlan,taskMovesInReviewWeek} from '../dist/plan-history.js';
+import {calendarMovesInReviewWeek,recordPlanChanges,snapshotPlan,taskMovesInReviewWeek} from '../dist/plan-history.js';
 
 test('rhythm finish rates count elapsed bookings once and attribute checkoffs to one block',()=>{
   const state=freshState(),now=new Date('2026-12-13T14:00'),m=60000;
@@ -63,6 +63,33 @@ test('Weekly Review counts repeated edits to one booking and includes landings o
   assert.deepEqual(rows[0].moves.map(move=>move.legs[0].after.start),[
     at('2026-12-10','11:00'),at('2026-12-19','15:00')
   ]);
+});
+
+test('Calendar move reasons survive reload and stay attached to the edit that supplied them',()=>{
+  const state=freshState(),day='2026-12-13',at=time=>+new Date(day+'T'+time),now=new Date(at('14:00'));
+  const task={id:'lab',text:'Lab report',date:day,time:'11:00',estimate:45,repeat:'none'};
+  const event={id:'meeting',title:'Meeting',manual:true,start:at('12:00'),end:at('12:30')};
+  const series={id:'office',title:'Office hours',manual:true,repeat:'weekly',start:at('13:00'),end:at('13:30')};
+  state.tasks=[task];state.calendarEvents=[event,series];
+  let before=snapshotPlan(state);
+  task.time='15:00';event.start=at('16:00');event.end=at('16:30');
+  state.planHistory=recordPlanChanges([],before,snapshotPlan(state),at('10:00'),'  Class ran late  ');
+  before=snapshotPlan(state);
+  task.time='17:00';
+  state.planHistory=recordPlanChanges(state.planHistory,before,snapshotPlan(state),at('11:00'));
+  before=snapshotPlan(state);
+  series.start=+new Date('2026-12-15T13:00');series.end=+new Date('2026-12-15T13:30');
+  state.planHistory=recordPlanChanges(state.planHistory,before,snapshotPlan(state),at('12:00'),'Moved office hours to Tuesday');
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  const moves=calendarMovesInReviewWeek(restored,now,now);
+  assert.deepEqual(moves.map(({id,reason})=>[id,reason]),[
+    ['office','Moved office hours to Tuesday'],['lab',undefined],['lab','Class ran late'],['meeting','Class ran late']
+  ]);
+  assert.equal(moves[0].legs[0].after.start,series.start);
+  assert.deepEqual(taskMovesInReviewWeek(restored,now,now)[0].moves.map(move=>move.reason),['Class ran late',undefined]);
+  assert.deepEqual(calendarMovesInReviewWeek(restored,new Date('2026-12-06T14:00'),now),[]);
+  const current=snapshotPlan(restored);
+  assert.equal(recordPlanChanges(restored.planHistory,current,current,at('13:00'),'Unused'),restored.planHistory);
 });
 
 test('Weekly Review fixes an existing booking and creates a separately estimated prerequisite with Undo',()=>{

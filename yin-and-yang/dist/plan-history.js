@@ -2,6 +2,8 @@ import {calendarAllDayTasks,calendarEventOccurrences,calendarTaskBlock,eventOccu
 import {dayKey} from './state.js';
 
 const historyLimit=500;
+export const moveReasonLimit=160;
+const moveReasonText=value=>typeof value==='string'?value.trim().slice(0,moveReasonLimit):'';
 const repeats=record=>record.repeat&&record.repeat!=='none'&&(record.kind==='task'||record.manual);
 const midday=day=>new Date(day+'T12:00:00');
 const dayString=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -31,14 +33,15 @@ function scheduleKey(record){
   return JSON.stringify(timing);
 }
 
-export function recordPlanChanges(history,before,after,now=Date.now()){
+export function recordPlanChanges(history,before,after,now=Date.now(),moveReason){
   const changes=[];
   for(const key of new Set([...before.keys(),...after.keys()])){
     const previous=before.get(key),current=after.get(key);
     if(scheduleKey(previous)!==scheduleKey(current))changes.push({before:previous,after:current});
   }
   if(!changes.length)return history;
-  return [...history,{id:globalThis.crypto.randomUUID(),at:now,changes}].slice(-historyLimit);
+  const reason=moveReasonText(moveReason);
+  return [...history,{id:globalThis.crypto.randomUUID(),at:now,changes,...(reason?{reason}:{})}].slice(-historyLimit);
 }
 
 export function loadPlanHistory(value){
@@ -51,7 +54,8 @@ export function loadPlanHistory(value){
     if(typeof item?.id!=='string'||!Number.isFinite(item.at)||!Number.isFinite(+new Date(item.at))||!Array.isArray(item.changes))return [];
     const changes=item.changes.filter(change=>change&&(usable(change.before)||usable(change.after))&&
       (!change.before||usable(change.before))&&(!change.after||usable(change.after)));
-    return changes.length?[{id:item.id,at:item.at,changes}]:[];
+    const reason=moveReasonText(item.reason);
+    return changes.length?[{id:item.id,at:item.at,changes,...(reason?{reason}:{})}]:[];
   }).sort((a,b)=>a.at-b.at).slice(-historyLimit);
 }
 
@@ -107,29 +111,65 @@ export function planMovesForReview(history,first,last,through){
   return [...moves.values()].filter(move=>move.before.start!==move.after.start);
 }
 
-export function taskMovesInReviewWeek(state,week,now=new Date()){
+// A series can change weekdays, leaving no dates with both an old and new occurrence.
+function seriesMoveAnchor({before,after},changes){
+  if(!before||!after||!repeats(before))return;
+  if(before.kind==='task'){
+    const oldRules=new Map((before.seriesSchedules||[]).map(rule=>[rule.from,rule]));
+    const rule=(after.seriesSchedules||[]).find(item=>JSON.stringify(oldRules.get(item.from))!==JSON.stringify(item));
+    const from=calendarTaskBlock(before,null,rule?.from||before.date);
+    const to=calendarTaskBlock(after,null,rule?.date||after.date);
+    if(from&&to)return [position(from.start,from.end),position(to.start,to.end)];
+    return;
+  }
+  const following=after.repeatBefore&&after.repeatBefore!==before.repeatBefore&&changes.find(change=>
+    !change.before&&change.after?.kind==='event'&&change.after.planSeriesId===(before.planSeriesId||before.id))?.after;
+  const original=following?calendarEventOccurrences([before],midday(after.repeatBefore))
+    .find(item=>eventOccurrenceDay(item)===after.repeatBefore):before;
+  if(!original)return;
+  const slot=event=>event.day?allDayPosition(event.day,event.endDay):position(event.start,event.end);
+  return [slot(original),slot(following||after)];
+}
+
+export function calendarMovesInReviewWeek(state,week,now=new Date()){
+  const dates=weekDays(week),start=+dates[0],end=+shiftDay(dates[0],7);
+  const days=dates.map(dayKey),through=Math.min(+now,end-1);
+  return (state.planHistory||[]).filter(entry=>entry.at>=start&&entry.at<=through).flatMap(entry=>{
+    const grouped=new Map();
+    for(const {key,title,labels,before,after} of planPositionsChanged([entry],days,-Infinity,Infinity,true)){
+      if(!labels.includes('Moved')&&!labels.includes('Time changed'))continue;
+      const [kind,id]=JSON.parse(key),group=JSON.stringify([kind,id]);
+      if(!grouped.has(group))grouped.set(group,{id,kind,title,at:entry.at,reason:entry.reason,legs:[]});
+      grouped.get(group).legs.push({before,after});
+    }
+    for(const change of entry.changes){
+      const record=change.after;
+      if(!record)continue;
+      const {id,kind,title}=record;
+      const key=JSON.stringify([kind,record.planSeriesId||id]);
+      if(grouped.has(key))continue;
+      const legs=seriesMoveAnchor(change,entry.changes);
+      if(!legs)continue;
+      const [before,after]=legs;
+      if(Number.isFinite(before.start)&&Number.isFinite(after.start)&&(before.start!==after.start||before.allDay!==after.allDay))
+        grouped.set(key,{id,kind,title,at:entry.at,reason:entry.reason,legs:[{before,after}]});
+    }
+    return [...grouped.values()];
+  }).sort((a,b)=>b.at-a.at);
+}
+
+export function taskMovesInReviewWeek(state,week,now=new Date(),moves=calendarMovesInReviewWeek(state,week,now)){
   const dates=weekDays(week),start=dates[0],end=shiftDay(start,7);
-  const firstDay=dayKey(start),lastDay=dayKey(end),through=Math.min(+now,+end-1);
-  const days=dates.map(dayKey);
+  const firstDay=dayKey(start),lastDay=dayKey(end);
   const result=new Map(),audited=new Set();
   const append=(id,move)=>{
     const entries=result.get(id)||[];
     entries.push(move);result.set(id,entries);
   };
-  for(const entry of state.planHistory||[]){
-    if(entry.at<+start||entry.at>through)continue;
-    const changes=entry.changes.filter(change=>(change.after||change.before)?.kind==='task');
-    const grouped=new Map();
-    for(const {key,labels,before,after} of planPositionsChanged([{...entry,changes}],days,-Infinity,Infinity,true)){
-      if(!labels.includes('Moved')&&!labels.includes('Time changed'))continue;
-      const [,id]=JSON.parse(key);
-      const legs=grouped.get(id)||[];
-      legs.push({before,after});grouped.set(id,legs);
-    }
-    for(const [id,legs] of grouped){
-      append(id,{at:entry.at,legs});
-      audited.add(JSON.stringify([dayKey(new Date(entry.at)),id]));
-    }
+  for(const {id,kind,at,legs,reason} of moves){
+    if(kind!=='task')continue;
+    append(id,{at,legs,...(reason?{reason}:{})});
+    audited.add(JSON.stringify([dayKey(new Date(at)),id]));
   }
   // Older backups only have the daily move summary, which combines edits on the same day.
   const legacy=new Map();

@@ -154,6 +154,11 @@
 .weekly-deferred summary { cursor: pointer; }
 .weekly-deferred details ol { display: grid; gap: 7px; margin: 6px 0; padding-inline-start: 20px; }
 .weekly-deferred details li span { display: block; }
+.weekly-move-history ol { display: grid; gap: 7px; list-style: none; padding: 0; margin: 8px 0; }
+.weekly-move-history li { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--planner-line); border-radius: 8px; overflow-wrap: anywhere; }
+.weekly-move-history small { color: var(--planner-muted); }
+.weekly-move-history summary { cursor: pointer; }
+.weekly-move-reason { font-weight: 600; overflow-wrap: anywhere; }
 .weekly-deferred-actions button, .weekly-deferred form { padding: 5px 8px; border: 1px solid var(--planner-line); border-radius: 7px; }
 .weekly-deferred form { display: grid; gap: 7px; margin-top: 8px; }
 .weekly-deferred form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }

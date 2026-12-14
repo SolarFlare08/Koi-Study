@@ -62,14 +62,15 @@ export function applyBatch(tasks,events,source,target,moves){
   return {tasks,calendarEvents:events};
 }
 
-export function installBatchMove({button,getState,visibleTasks,visibleEvents,startDay,save,notify}){
+export function installBatchMove({button,getState,visibleTasks,visibleEvents,startDay,save,notify,reasonField}){
   const dialog=document.createElement('dialog');
   dialog.className='workspace-dialog batch-move';dialog.setAttribute('aria-labelledby','batch-title');
   dialog.innerHTML=`<header><h2 id="batch-title">Move blocks together</h2><button type="button" aria-label="Close">×</button></header>
     <label>From day<input type="date" name="source"></label><fieldset><legend>Choose scheduled blocks</legend><button type="button" id="batch-afternoon">Select afternoon · noon–6 PM</button><div id="batch-list"></div></fieldset>
     <div class="batch-fields"><label>Destination day<input type="date" name="target"></label><label>Shift by minutes<input type="number" name="offset" step="1" value="30"></label></div>
     <button type="button" class="schedule-tomorrow" id="batch-tomorrow">Tomorrow</button>
-    <h3>Preview</h3><div id="batch-preview" aria-live="polite"></div><button class="workspace-primary" id="batch-save">Move selected blocks</button>`;
+    <h3>Preview</h3><div id="batch-preview" aria-live="polite"></div>${reasonField}
+    <button class="workspace-primary" id="batch-save">Move selected blocks</button>`;
   document.body.append(dialog);
   const find=s=>dialog.querySelector(s),source=find('[name=source]'),target=find('[name=target]'),offset=find('[name=offset]'),list=find('#batch-list'),preview=find('#batch-preview'),submit=find('#batch-save');
   let choices=[],approved='';
@@ -104,7 +105,8 @@ export function installBatchMove({button,getState,visibleTasks,visibleEvents,sta
     }
     submit.textContent=result.moves.some(m=>m.conflicts.length)?'Move with overlaps':'Move selected blocks';
   }
-  button.onclick=()=>{source.value=target.value=dayKey(startDay());offset.value='30';populate();dialog.showModal();};
+  const reason=find('[name=moveReason]');
+  button.onclick=()=>{source.value=target.value=dayKey(startDay());offset.value='30';reason.value='';populate();dialog.showModal();};
   find('header button').onclick=()=>dialog.close();
   find('#batch-afternoon').onclick=()=>{
     const afternoon=new Set(choices.filter(row=>!row.pinned&&row.start>=720&&row.start<1080).map(row=>row.key));
@@ -121,7 +123,7 @@ export function installBatchMove({button,getState,visibleTasks,visibleEvents,sta
     const changes=applyBatch(state.tasks,state.calendarEvents,source.value,target.value,result.moves);
     const undo=withUndoDetails(captureCalendarChange(state,changes),result.moves.map(move=>({title:move.title,
       before:undoSlot(source.value,move.start,move.minutes),after:undoSlot(target.value,move.to,move.minutes)})));
-    if(undo&&save(changes)){
+    if(undo&&save(changes,reason.value)){
       dialog.close();notify(`Moved ${result.moves.length} calendar ${result.moves.length===1?'block':'blocks'}.`,undo);
     }
   };

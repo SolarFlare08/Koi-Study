@@ -160,6 +160,14 @@ export const helpTopics = [
   {id:'semester-replay',group:'Garden',title:'Play a semester time-lapse',summary:'Watch earned landmarks appear in order.',steps:['Open Garden → Progress → Garden Field Guide. Choose From and Through dates, then Play time-lapse. Empty dates include your entire history.','Pause or step through the dates with Previous and Next. Landmarks earned before the range form the opening scene. Reduced motion starts the replay paused.'],related:['garden-growth']},
   {id:'mini-focus',group:'Focus & rest',title:'Keep a mini timer over your work',summary:'Use Garden while reading or watching a lecture.',steps:['In Garden, open Session tools → Mini timer. Drag or resize the window. Windows and browsers with document picture-in-picture keep it on top. Other browsers open a regular popup.','Start, pause, extend an eligible session by five minutes, or save a quick thought to the note inbox. Keep the main Garden open.'],related:['timer']},
   {id:'move-blocks',group:'Calendar',title:'Move several calendar blocks together',summary:'Preview a group move before saving.',steps:['In the planned calendar timeline choose Move blocks. Pick the source day and check the timed tasks and editable events to move. Pinned study blocks stay in place.','Choose the destination day and a shift in minutes. Use a negative number for earlier or zero to keep the times on another day. Review overlaps before saving. Recurring items move for that occurrence only. Imported events remain commitments in the preview.'],related:['study-block-pins']},
+  {id:'calendar-move-reason',group:'Calendar',title:'Save why a Calendar block moved',
+    summary:'Add a reason to a schedule change and see it beside the old and new times in Weekly Review.',
+    steps:['Drag a planned task block or change the date or start time through Edit task, Edit block, or Edit event. In `Move reason (optional)`, pick a suggestion such as Class ran late or type your own. Leave it blank to save the move without a reason.',
+      'In `Move blocks`, one reason applies to all the selected blocks in that move.',
+      'In Planner → Weekly Review, choose the week when you made the change. `Calendar move history` includes task and event moves, even if a block only moved once. Reasons also appear in `Move history` for repeatedly moved tasks.'],
+    action:'review',actionLabel:'Open Weekly review',related:['move-blocks','weekly-deferred','weekly-review'],
+    keywords:'move reason optional class ran late schedule conflict waiting on someone calendar move history'
+  },
   {id:'study-block-pins',group:'Calendar',title:'Pin a study block in place',summary:'Keep important study time fixed through scheduling changes.',steps:[
     'In Calendar, select a timed task block and click Pin block. A pin icon marks it on the timeline. On a repeating task, the pin applies to the occurrence you selected.',
     'Replan today, Move blocks, and Fit a task today keep pinned blocks in place. Their time still counts as occupied, and Calendar continues to mark overlaps.',
@@ -1030,6 +1038,7 @@ export const helpTopics = [
       'Use the week arrows or `This week` to choose the period.',
       'Under Weekly project goals, choose `Set goals` on a project. Set focus minutes, chapters, or both. Select that project when you save a chapter log in Annotate.',
       'Review completed-task and focus totals, plus lists of still-open work from earlier weeks, open work this week, and next week’s tasks.',
+      'Find `Calendar move history` to see what moved during that week, where it landed, and any reason you saved.',
       'Under Where planned time went, select Intended task, Other work, or Unused. Open a session to see task switches and pauses, or review the windows with no logged focus under Unused. The breakdown counts overlapping timed Calendar blocks once and ignores time that has yet to pass.',
       'Open a type under `Overrun patterns` to compare the original estimate, focused time, and resumed pauses for individual tasks. Select `Open replay` to see a session and its pause notes.',
       'Choose `Print summary`. Pick any date in the week you want, then choose which sections to preview. Focus time, completed tasks, reading, and crochet are selected by default. You can also include open work or hide zero-focus days.',

@@ -23,7 +23,7 @@ import {eventOccurrenceDay} from './calendar.js';
 import {projectVisitChanges,projectVisitSnapshot,readProjectVisit,saveProjectVisit} from './project-changes.js';
 import {weeklyOverruns} from './weekly-overruns.js';
 import {applyWeeklyEdit,deferredStepLimit,fixedDeferredDraft,nextDeferredBooking,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from './weekly-next-edits.js';
-import {taskMovesInReviewWeek} from './plan-history.js';
+import {calendarMovesInReviewWeek,taskMovesInReviewWeek} from './plan-history.js';
 
 const views={search:'Search',inbox:'Inbox',today:'Today',upcoming:'Upcoming',review:'Weekly review',workload:'Workload',health:'Project health',bundles:'Task bundles',waiting:'Waiting for',filters:'Filters & Labels',reporting:'Reporting'};
 const workViewPresets={
@@ -721,9 +721,26 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     return `${shortDay(start)}${slot.allDay?' · All day':` · ${timeLabel(start.getHours()*60+start.getMinutes())}`}`;
   }
 
-  function weeklyDeferredMarkup(tasks){
+  function moveHistoryDetail(move){
+    const when=new Date(move.at);
+    return `<small>${shortDay(when)}${move.dateOnly?'':` · ${when.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`}</small>
+      ${move.legs.map(({before,after})=>`<span>${escape(deferredPosition(before))} → ${escape(deferredPosition(after))}</span>`).join('')}
+      ${move.reason?`<span class="weekly-move-reason">Reason · ${escape(move.reason)}</span>`:''}`;
+  }
+
+  function weeklyMoveHistoryMarkup(moves){
+    const expanded=Boolean(content.querySelector('#weekly-more-moves[open]'));
+    const rows=items=>`<ol>${items.map(move=>`<li><strong>${escape(move.title)}</strong>${moveHistoryDetail(move)}</li>`).join('')}</ol>`;
+    return `<section class="weekly-time weekly-move-history" aria-labelledby="weekly-move-history-title">
+      <h3 id="weekly-move-history-title">Calendar move history</h3>
+      ${moves.length?rows(moves.slice(0,5)):'<p>No Calendar moves recorded this week.</p>'}
+      ${moves.length>5?`<details id="weekly-more-moves" ${expanded?'open':''}><summary>${moves.length-5} earlier moves</summary>${rows(moves.slice(5))}</details>`:''}
+    </section>`;
+  }
+
+  function weeklyDeferredMarkup(tasks,moves){
     const model=state(),now=new Date(),byId=new Map(tasks.map(task=>[task.id,task]));
-    const rows=taskMovesInReviewWeek(model,reviewWeek,now).filter(({id})=>byId.has(id));
+    const rows=taskMovesInReviewWeek(model,reviewWeek,now,moves).filter(({id})=>byId.has(id));
     const expanded=new Set([...content.querySelectorAll('[data-deferred-trail][open]')].map(item=>item.dataset.deferredTrail));
     return `<section class="weekly-time weekly-deferred" aria-labelledby="weekly-deferred-title">
       <h3 id="weekly-deferred-title" tabindex="-1">Repeatedly moved tasks</h3>
@@ -735,8 +752,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
           <p>Last moved to <strong>${escape(deferredPosition(latest[0].after))}</strong>${latest.length>1?` and ${latest.length-1} more ${latest.length===2?'slot':'slots'}`:''}</p>
           ${upcoming?`<p>Next booking · ${escape(deferredPosition(upcoming.slot))}${upcoming.slot.pinned?' · Fixed':''}</p>`:''}
           <details data-deferred-trail="${key}" ${expanded.has(id)?'open':''}><summary>Move history</summary>
-            <ol>${[...moves].reverse().map(move=>`<li><small>${shortDay(new Date(move.at))}${move.dateOnly?'':` · ${new Date(move.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`}</small>
-            ${move.legs.map(({before,after})=>`<span>${escape(deferredPosition(before))} → ${escape(deferredPosition(after))}</span>`).join('')}</li>`).join('')}</ol></details>
+            <ol>${[...moves].reverse().map(move=>`<li>${moveHistoryDetail(move)}</li>`).join('')}</ol></details>
           ${task.done?'':`<div class="weekly-deferred-actions">${action('split','Split first step')}${action('fix','Give it a fixed slot')}${task.optional?'':action('optional','Mark optional')}</div>`}
           ${!task.done&&deferredEdit?.id===id?deferredEditMarkup(task,model,now):''}
         </li>`;
@@ -846,13 +862,15 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const crochet=loadCrochet(storage,{includeTimer:false});
     const actual=weeklyActualTime(state(),reviewWeek,Date.now(),day=>crochetSessionBlocks(crochet,day));
     const overruns=weeklyOverruns(state(),reviewWeek);
+    const moves=calendarMovesInReviewWeek(state(),reviewWeek);
     const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty workspace-empty">Nothing here.</p>';
     return header+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${actual.focusCount}</dd></div><div><dt>Focus time</dt><dd>${hours(actual.focusMs/60000)}</dd></div><div><dt>Actual time</dt><dd>${hours(actual.actualMs/60000)}</dd></div></dl>
       ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
       ${weeklyTaskTypeMarkup(weeklyTaskTypeTime(state(),tasks,reviewWeek))}
       ${weeklyRhythmMarkup(weeklyRhythmFinishRates(state(),tasks,reviewWeek))}
-      ${weeklyDeferredMarkup(tasks)}
+      ${weeklyMoveHistoryMarkup(moves)}
+      ${weeklyDeferredMarkup(tasks,moves)}
       ${weeklyNextEditsMarkup(weeklyEditSuggestions(state(),reviewWeek,new Date(),overruns))}
       ${weeklyOverrunMarkup(overruns)}
       ${weeklyGoalsMarkup(week)}

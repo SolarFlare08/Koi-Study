@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.24',date:'2026-12-13',title:'Save why a Calendar block moved',changes:[
+    'Add an optional reason when dragging a task block, editing its schedule, or moving several blocks together. Weekly Review shows saved reasons beside the old and new times for task and event moves.'
+  ]},
   {version:'7.1.23',date:'2026-12-13',title:'Reorder the batch while you work',changes:[
     'Move tasks up or down in Garden while the batch timer keeps running. Set a task aside for the session and the Next highlight skips it until you bring it back or start another session.'
   ]},

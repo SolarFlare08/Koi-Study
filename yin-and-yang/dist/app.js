@@ -21,7 +21,7 @@ import {bundleProgress,installBundleEditor,taskBatchLimit} from './task-bundles.
 import {guardWindowClose,saveStatus} from './save-status.js';
 import {CAPTURE_PREFIX, bindCaptureDraft, cleanCaptureContext, readCaptures, saveCapture, storeCapture} from './capture.js';
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskBlock,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from './day-recap.js';
-import {recordPlanChanges,snapshotPlan} from './plan-history.js';
+import {moveReasonLimit,recordPlanChanges,snapshotPlan} from './plan-history.js';
 import {installPlanner} from './planner.js';
 import {preserveTaskCheckFocus} from './task-list-focus.js';
 import {gardenPalettes,lightingOptions,seasonOptions,sceneryMotionOptions,weatherBySeason,gardenWeather,loadAppearance,loadGardenLooks,loadGardenSchedule,scheduledAppearance} from './garden-appearance.js';
@@ -224,7 +224,7 @@ const missedTimerDelay=5000;
 const clockFormat=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
 const secondsClockFormat=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true});
 const weekdayFormat=new Intl.DateTimeFormat('en-US',{weekday:'short'});
-function persist(){
+function persist(moveReason){
   commitmentPreview=null;
   morningFallbackCache=null;
   const previous=state.scheduleMoves, schedule=snapshotSchedule(state);
@@ -232,7 +232,7 @@ function persist(){
   const replay=state.timer.replay;
   if(state.timer.mode==='focus'&&state.timer.replay?.length)replayTaskSwitch(state.timer,focusedTask(),Date.now());
   state.scheduleMoves=recordScheduleMoves(previous,savedSchedule,schedule);
-  state.planHistory=recordPlanChanges(previousPlanHistory,savedPlan,plan);
+  state.planHistory=recordPlanChanges(previousPlanHistory,savedPlan,plan,Date.now(),moveReason);
   try{
     storage.setItem(STORAGE_KEY,JSON.stringify(state));savedSchedule=schedule;savedPlan=plan;savedTimer=JSON.stringify(state.timer);
     $('#saved-status').innerHTML='<span class="tiny-dot"></span>'+(adminSandbox?'Saved in sandbox':'Saved on this device');return true;
@@ -5058,6 +5058,7 @@ function blockEditor(){
         <p class="event-error" data-follow-up-error role="alert" hidden></p>`:''}
       <div class="estimate-suggestion" data-estimate-suggestion hidden></div>
       ${schedulePreviewRegion()}
+      ${block||blockDraft?.originalOccurrence?moveReasonField():''}
       <label class="block-pin-override" hidden><input type="checkbox" name="overridePin" disabled> Move this pinned block and keep it pinned</label>
       <p class="event-error" id="block-pin-error" role="alert" hidden></p>
       ${blockDraft?.originalOccurrence?'':flexibilityFields(block?.flexibility)}
@@ -6439,6 +6440,7 @@ function taskEditor(){
             <p id="task-repeat-hint" ${values.repeat&&values.repeat!=='none'?'':'hidden'}>The date sets the first occurrence. Leave it blank to start today.</p>
             <div id="task-interval-field" ${values.repeat==='interval'?'':'hidden'}><label class="field-label" for="task-interval">Days between occurrences</label><input id="task-interval" name="repeatEvery" type="number" min="2" max="365" value="${values.repeatEvery||2}" ${values.repeat==='interval'?'':'disabled'}></div>
             ${schedulePreviewRegion()}
+            ${task?.date?moveReasonField():''}
             ${flexibilityFields(values.flexibility)}
           </fieldset>
           <div class="task-detail-property">
@@ -8544,11 +8546,11 @@ function renderCalendar(){
   planner.render();
 }
 installBatchMove({button:$('#calendar-batch'),getState:()=>state,visibleTasks:()=>planner.calendarTasks(),visibleEvents:shownCalendarEvents,startDay:leadingPlannerDay,notify:confirmChange,
-  save:commitCalendarCopies});
-function commitCalendarCopies(changes){
+  reasonField:moveReasonField(),save:commitCalendarCopies});
+function commitCalendarCopies(changes,moveReason){
     const previous={tasks:state.tasks,calendarEvents:state.calendarEvents};
     Object.assign(state,changes);
-    if(!persist()){Object.assign(state,previous);return false;}
+    if(!persist(moveReason)){Object.assign(state,previous);return false;}
     refreshTasks();return true;
 }
 installCalendarResize(calendarGrid,{canResize:()=>workspace==='calendar'&&scheduleLayer!=='actual'&&!$('.brush-active'),getState:()=>state,
@@ -10705,6 +10707,11 @@ function onCalendarDragLeave(event){
 }
 document.addEventListener('dragend',()=>{dragOffset=0;clearDropTarget();$('.task-dragging')?.classList.remove('task-dragging');});
 let pendingDrop;
+function moveReasonField(value=''){
+  return `<label class="event-field calendar-move-reason">Move reason (optional)
+    <input type="text" name="moveReason" list="calendar-move-reasons" maxlength="${moveReasonLimit}" value="${escape(value)}"
+      placeholder="Choose or type a reason" autocomplete="off"></label>`;
+}
 function dropPlacement(task,drag,date,start){
   const slot=drag.move||drag.block?calendarTaskBlock(task,drag.block,drag.occurrence):null;
   if((drag.block||drag.move)&&(!slot||slot.pinned))return null;
@@ -10716,24 +10723,27 @@ function scheduleDropMarkup(){
   const task=state.tasks.find(item=>item.id===drag.task);
   const placement=task&&dropPlacement(task,drag,date,start);
   const preview=placement&&schedulePreview(placement);
-  const heading=header('CALENDAR',drag.move?'Review this move':'Review this block');
+  const heading=header('CALENDAR',placement?.replacing?'Review this move':'Review this block');
   if(!preview)return `${heading}<p>This task or block is unavailable.</p>`;
   pendingDrop.overlaps=preview.overlaps;
   pendingDrop.minutes=placement.minutes;
   return `${heading}<p><strong>${escape(task.text)}</strong><br>${shortScheduleDate(date)} · ${timeLabel(start)} · ${minutesLabel(placement.minutes)}</p>
     <div class="schedule-preview">${preview.markup}</div>
-    <form id="schedule-drop-form"><div class="panel-actions"><button type="button" class="text-button close-panel">Cancel</button>
-      <button type="submit" class="panel-primary">${preview.overlaps.length?'Save with overlap':drag.move?'Move block':'Schedule block'}</button></div></form>`;
+    <form id="schedule-drop-form">${placement.replacing?moveReasonField(pendingDrop.reason):''}
+      <div class="panel-actions"><button type="button" class="text-button close-panel">Cancel</button>
+      <button type="submit" class="panel-primary">${preview.overlaps.length?'Save with overlap':placement.replacing?'Move block':'Schedule block'}</button></div></form>`;
 }
-function saveScheduleDrop(){
+function saveScheduleDrop(form){
   const {drag,date,start,minutes,overlaps}=pendingDrop;
+  const reason=form.elements.moveReason?.value;
+  pendingDrop.reason=reason;
   const task=state.tasks.find(item=>item.id===drag.task);
   const placement=task&&dropPlacement(task,drag,date,start);
   const preview=placement&&schedulePreview(placement);
   if(!preview||placement.minutes!==minutes||JSON.stringify(preview.overlaps)!==JSON.stringify(overlaps)){
     refreshPanel();announce('The schedule changed. Review the updated placement.');return;
   }
-  commitCalendarDrop(task,drag,date,start);
+  commitCalendarDrop(task,drag,date,start,undefined,reason);
 }
 function onCalendarDrop(event){
   if(workspace==='calendar'&&scheduleLayer==='actual')return;
@@ -10757,7 +10767,7 @@ function onCalendarDrop(event){
   const placement=dropPlacement(task,drag,date,minute);
   const preview=placement&&schedulePreview(placement);
   if(!preview)return;
-  if(date===dayKey()||preview.overlaps.length){
+  if(placement.replacing||date===dayKey()||preview.overlaps.length){
     pendingDrop={drag,date,start:minute};
     openPanel('schedule-drop',column.closest('#mini-calendar')?$('#sidebar-calendar'):calendarScroll);
     return;
@@ -10772,7 +10782,7 @@ function rescheduleTaskOccurrence(task,original,date,minute,minutes){
   }
   return task.blocks.at(-1).id;
 }
-function commitCalendarDrop(task,drag,date,minute,scope){
+function commitCalendarDrop(task,drag,date,minute,scope,reason){
   if(drag.move&&(calendarTaskBlock(task,drag.block,drag.occurrence)?.pinned||
     scope==='series'&&changesPinnedSchedule(task,{...task,date,time:timeValue(minute),seriesSchedules:[]}))){
     toast('Use Edit block in Calendar to move a pinned block.');return;
@@ -10782,8 +10792,8 @@ function commitCalendarDrop(task,drag,date,minute,scope){
     chooseCalendarEditScope(drag.occurrence,choice=>{
       const current=state.tasks.find(item=>item.id===task.id);
       if(!current)return;
-      if(choice==='following')openFollowingTask(current,calendarScroll,drag.occurrence,{date,time:timeValue(minute)});
-      else commitCalendarDrop(current,drag,date,minute,choice);
+      if(choice==='following')openFollowingTask(current,calendarScroll,drag.occurrence,{date,time:timeValue(minute),reason});
+      else commitCalendarDrop(current,drag,date,minute,choice,reason);
     },task);
     return;
   }
@@ -10815,7 +10825,7 @@ function commitCalendarDrop(task,drag,date,minute,scope){
   else blockId=addTaskBlock(task,date,timeValue(minute)).id;
   if(state.activeTask===task.id&&taskStatus(task)!=='todo')state.activeTask=null;
   const undo=restoreActiveTask(finishUndo(),before,state.activeTask);
-  if(!persist()){undo?.(state);return;}
+  if(!persist(reason)){undo?.(state);return;}
   if(activePanel==='schedule-drop')closePanel();
   refreshTasks();
   confirmChange(`Task scheduled for ${timeLabel(minute)}.`,undo,
@@ -12358,7 +12368,7 @@ function openFollowingTask(task,anchor,from,adjustment={}){
   openPanel('following-task',anchor);
 }
 function followingTaskMarkup(){
-  const {taskId,from,date,time,minutes,repeat,repeatEvery}=followingTaskDraft;
+  const {taskId,from,date,time,minutes,repeat,repeatEvery,reason}=followingTaskDraft;
   const task=state.tasks.find(item=>item.id===taskId);
   return `${header('CALENDAR','Edit this and following')}${seriesEditLabel(from,'following')}
     <p>${escape(task?.text||'Task unavailable')}</p>
@@ -12372,6 +12382,7 @@ function followingTaskMarkup(){
         <label class="event-field" data-following-interval ${repeat==='interval'?'':'hidden'}>Days between<input name="repeatEvery" type="number" min="2" max="365" value="${repeatEvery}" required ${repeat==='interval'?'':'disabled'}></label>
       </div>
       <div class="series-preview" data-series-preview aria-live="polite"></div>
+      ${moveReasonField(reason)}
       <p class="event-error" role="alert" hidden></p>
       <div class="panel-actions"><button type="submit" class="panel-primary">Save this and following</button></div>
     </form>`;
@@ -12414,7 +12425,7 @@ function saveFollowingTask(form){
   const capture=captureTaskChange(task,fields);
   for(const key of fields)task[key]=updated[key];
   const undo=capture();
-  if(!persist()){undo?.(state);return;}
+  if(!persist(form.elements.moveReason.value)){undo?.(state);return;}
   finishCalendarEdit();
   confirmChange('Task schedule updated for this and following dates.',undo);
 }
@@ -12629,6 +12640,7 @@ function calendarEventEditor(){
       ${calendarColorPicker('Color',color,inherited)}
       ${calendarColorPreview(title||`Untitled ${type}`,[allDay?'All day':timeLabel(timeMinutes(time(start))),type==='task'?'Tasks & rituals':state.calendars.find(item=>item.id===selectedCalendar)?.name,color?calendarColorName(color):type==='task'?'Task default':'Calendar default'].filter(Boolean).join(' · '),color||inherited)}
       <label class="event-field">Notes <textarea name="description" rows="2" maxlength="3000" placeholder="Optional">${escape(event?.description??source?.description)}</textarea></label>
+      ${event||source?.date?moveReasonField():''}
       <details class="event-advanced" data-event-planning ${type==='task'?'hidden':''}><summary>Planning options</summary>${eventBufferFields(event,allDay)}${flexibilityFields(event?.flexibility)}</details>
       <p class="event-error" role="alert" hidden></p>
       ${!event&&!source?taskCaptureMatchRegion():''}
@@ -12776,7 +12788,7 @@ function saveCalendarEntry(form,submitter){
     if(existingTask)state.tasks=previousTasks.filter(item=>item!==existingTask);
   }
   if(state.activeTask===existingTask?.id&&(!task||taskStatus(task)!=='todo'))state.activeTask=null;
-  if(!persist()){
+  if(!persist(existingEvent&&!taskMode||existingTask&&taskMode?fields.moveReason:undefined)){
     Object.assign(state,{tasks:previousTasks,calendarEvents:previousEvents,activeTask:previousActive});
     editorSaveFailed(form,submitter);return;
   }
@@ -14339,7 +14351,7 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='catch-up-form'){previewCatchUp(e.target);return;}
   if(e.target.id==='shutdown-form'){saveShutdownSteps(e.target);return;}
   if(e.target.id==='week-slot-form'){updateWeekSlot(e.target);return;}
-  if(e.target.id==='schedule-drop-form'){saveScheduleDrop();return;}
+  if(e.target.id==='schedule-drop-form'){saveScheduleDrop(e.target);return;}
   if(e.target.id==='plan-tomorrow-form'){saveTomorrowPlan(e.target);return;}
   if(e.target.id==='quick-task-capture-form'){
     const task=quickTask(e.target.elements.line.value,{},state.projects);
@@ -14616,7 +14628,7 @@ root.addEventListener('submit',e=>{
         state.activeTask=before;
         editorSaveFailed(e.target,e.submitter);return;
       }
-    }else if(!persist()){
+    }else if(!persist(fields.get('moveReason'))){
       state.tasks=existing?state.tasks.map(item=>item===existing?prior:item):state.tasks.filter(item=>item!==task);
       state.activeTask=before;
       editorSaveFailed(e.target,e.submitter);return;
@@ -14681,7 +14693,7 @@ root.addEventListener('submit',e=>{
       const blockId=rescheduleTaskOccurrence(task,original,date,timeMinutes(time),minutes);
       if(slot.pinned&&date!==original)setStudyBlockPin(task,blockId,date,true);
       const undo=capture();
-      if(!persist()){undo?.(state);return;}
+      if(!persist(fields.get('moveReason'))){undo?.(state);return;}
       finishCalendarEdit();
       confirmChange('Task occurrence updated.',undo,`Moved ${task.text} to ${shortScheduleDate(date)} at ${timeLabel(timeMinutes(time))}`,{taskId:task.id,blockId,date});
       return;
@@ -14695,7 +14707,7 @@ root.addEventListener('submit',e=>{
     Object.assign(block,{date,time,minutes});
     if(flexibility)block.flexibility=flexibility;else delete block.flexibility;
     const undo=finishUndo();
-    if(!persist()){undo?.(state);return;}
+    if(!persist(fields.get('moveReason'))){undo?.(state);return;}
     if(workspace==='calendar'||recapReturn)finishCalendarEdit();
     else{
       closePanel(false);refreshTasks();
