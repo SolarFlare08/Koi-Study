@@ -1028,6 +1028,14 @@ export const helpTopics = [
     action:'review', actionLabel:'Open Weekly review', related:['weekly-visual-timeline','workload','reporting','tomorrow'],
     keywords:'overrun patterns find cause underestimate setup interruption task type logged pauses print summary weekly study personal review reading crochet private notes save pdf'
   },
+  {id:'weekly-deferred',group:'Calendar & planning',title:'Review tasks that keep getting moved',
+    summary:'See where repeatedly moved work landed and decide how to handle it next.',
+    steps:['Open Planner → Weekly Review and choose a week. `Repeatedly moved tasks` shows work moved in at least two separate edits during that week, even if the destination was outside the week. Expand `Move history` to see each change.',
+      'Choose `Split first step` to create a smaller task with its own estimate. The original task waits until the first step is complete.',
+      'Choose `Give it a fixed slot` to preview and pin the next booking, or to create a booking if there isn’t one. Review the date, time, duration, and overlaps before saving.',
+      'Choose `Mark optional` when the task can be deferred. Undo is available after each change.'],
+    related:['weekly-next-edits','task-dependencies','calendar'],keywords:'moved tasks repeatedly deferred fixed slot pin split first step optional'
+  },
   {id:'weekly-next-edits',group:'Calendar & planning',title:'Apply next week’s edits from Weekly Review',
     summary:'Preview better estimates and times for recurring work.',
     steps:['In Planner → Weekly Review, open Next week’s edits. Suggestions appear when recent recorded focus exceeds a recurring task’s estimate at least twice, or when distinct occurrences of a recurring task or editable event move at least twice.',

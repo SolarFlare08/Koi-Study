@@ -8,8 +8,48 @@ import {replayBlocks,replaySessions} from '../dist/focus-replay.js';
 import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
 import {freshState,loadState} from '../dist/state.js';
 import {loadGardenSchedule,scheduledAppearance} from '../dist/garden-appearance.js';
-import {applyWeeklyEdit,previewWeeklyEdit,weeklyEditSuggestions} from '../dist/weekly-next-edits.js';
-import {recordPlanChanges,snapshotPlan} from '../dist/plan-history.js';
+import {applyWeeklyEdit,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from '../dist/weekly-next-edits.js';
+import {recordPlanChanges,snapshotPlan,taskMovesInReviewWeek} from '../dist/plan-history.js';
+
+test('Weekly Review counts repeated edits to one booking and includes landings outside the selected week',()=>{
+  const state=freshState(),at=(day,time)=>+new Date(day+'T'+time);
+  const now=new Date(at('2026-12-13','14:00'));
+  const task={id:'lab',text:'Lab report',date:'2026-12-08',time:'11:00',estimate:45,repeat:'none'};
+  const repeating={id:'reading',text:'Reading',date:'2026-12-07',time:'08:00',estimate:30,repeat:'daily'};
+  state.tasks=[task,repeating];
+  let before=snapshotPlan(state);
+  task.date='2026-12-10';
+  repeating.time='09:00';
+  state.planHistory=recordPlanChanges([],before,snapshotPlan(state),at('2026-12-08','09:00'));
+  before=snapshotPlan(state);
+  task.date='2026-12-19';task.time='15:00';
+  state.planHistory=recordPlanChanges(state.planHistory,before,snapshotPlan(state),at('2026-12-10','09:30'));
+  const rows=taskMovesInReviewWeek(state,now,now);
+  assert.deepEqual(rows.map(row=>row.id),['lab']);
+  assert.deepEqual(rows[0].moves.map(move=>move.legs[0].after.start),[
+    at('2026-12-10','11:00'),at('2026-12-19','15:00')
+  ]);
+});
+
+test('Weekly Review fixes an existing booking and creates a separately estimated prerequisite with Undo',()=>{
+  const state=freshState(),day='2026-12-14',now=new Date('2026-12-13T14:00');
+  const task={id:'lab',text:'Lab report',date:day,time:'11:00',estimate:45,repeat:'none',prerequisiteIds:['materials']};
+  state.tasks=[task];
+  const preview=previewFixedDeferredSlot(state,task,{day,time:'13:30',minutes:35},now);
+  assert.equal(preview.source.occurrence,day);
+  const fixed=pinDeferredSlot(task,preview);
+  assert.equal(fixed.blockId,null);
+  assert.equal(calendarTaskBlock(task,null,day).pinned,true);
+  assert.equal(calendarTaskBlock(task,null,day).minutes,35);
+  assert.equal(fixed.undo(state),true);
+  assert.equal(calendarTaskBlock(task,null,day).minutes,45);
+  const {step,undo}=splitDeferredStep(state,task,'Outline the results',10);
+  assert.equal(step.estimate,10);
+  assert.deepEqual(task.prerequisiteIds,['materials',step.id]);
+  assert.equal(undo(state),true);
+  assert.deepEqual(state.tasks.map(row=>row.id),['lab']);
+  assert.deepEqual(state.tasks[0].prerequisiteIds,['materials']);
+});
 
 test('Weekly Review previews repeat overruns and applies only to future unpinned task dates',()=>{
   const state=freshState(),now=new Date('2026-12-12T14:00'),m=60000;

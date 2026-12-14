@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.18',date:'2026-12-13',title:'Review tasks that keep getting moved',changes:[
+    'Weekly Review shows how often tasks moved and where they landed. Create a smaller first step, pin a fixed booking, or mark the work optional from the report.'
+  ]},
   {version:'7.1.17',date:'2026-12-13',title:'Book quick tasks together',changes:[
     'Batch two to ten tasks into one Calendar block. Check off the linked tasks in Garden while the same timer runs, and see what’s next on the checklist.'
   ]},

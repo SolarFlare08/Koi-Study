@@ -22,7 +22,8 @@ import {rubricPoints,rubricSummary} from './rubric.js';
 import {eventOccurrenceDay} from './calendar.js';
 import {projectVisitChanges,projectVisitSnapshot,readProjectVisit,saveProjectVisit} from './project-changes.js';
 import {weeklyOverruns} from './weekly-overruns.js';
-import {applyWeeklyEdit,previewWeeklyEdit,weeklyEditSuggestions} from './weekly-next-edits.js';
+import {applyWeeklyEdit,deferredStepLimit,fixedDeferredDraft,nextDeferredBooking,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from './weekly-next-edits.js';
+import {taskMovesInReviewWeek} from './plan-history.js';
 
 const views={search:'Search',inbox:'Inbox',today:'Today',upcoming:'Upcoming',review:'Weekly review',workload:'Workload',health:'Project health',bundles:'Task bundles',waiting:'Waiting for',filters:'Filters & Labels',reporting:'Reporting'};
 const workViewPresets={
@@ -66,6 +67,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   let parkedPlanner=null, calendarLayout='calendar', calendarProject='all';
   let reviewWeek=new Date();
   let weeklyEditSelection='',weeklyEditChoices=new Map(),weeklyEditBaseline;
+  let deferredEdit=null,deferredSlotSignature;
   let reviewTimeKind='';
   let reviewVisualPoints=new Map(),reviewVisualSelection='';
   let calendarImportDraft;
@@ -714,6 +716,79 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     form.querySelector('[data-week-edit-error]').hidden=true;
   }
 
+  function deferredPosition(slot){
+    const start=new Date(slot.start);
+    return `${shortDay(start)}${slot.allDay?' · All day':` · ${timeLabel(start.getHours()*60+start.getMinutes())}`}`;
+  }
+
+  function weeklyDeferredMarkup(tasks){
+    const model=state(),now=new Date(),byId=new Map(tasks.map(task=>[task.id,task]));
+    const rows=taskMovesInReviewWeek(model,reviewWeek,now).filter(({id})=>byId.has(id));
+    const expanded=new Set([...content.querySelectorAll('[data-deferred-trail][open]')].map(item=>item.dataset.deferredTrail));
+    return `<section class="weekly-time weekly-deferred" aria-labelledby="weekly-deferred-title">
+      <h3 id="weekly-deferred-title" tabindex="-1">Repeatedly moved tasks</h3>
+      ${rows.length?`<ul>${rows.map(({id,moves})=>{
+        const task=byId.get(id),latest=moves.at(-1).legs,upcoming=nextDeferredBooking(model,task,now);
+        const key=escape(id),action=(name,label)=>`<button type="button" data-week-deferred-action="${name}">${label}</button>`;
+        return `<li data-week-deferred-id="${key}">
+          <header><button type="button" data-week-task="${key}">${escape(task.text)}</button><small>${moves.length} moves${task.optional?' · Optional':''}</small></header>
+          <p>Last moved to <strong>${escape(deferredPosition(latest[0].after))}</strong>${latest.length>1?` and ${latest.length-1} more ${latest.length===2?'slot':'slots'}`:''}</p>
+          ${upcoming?`<p>Next booking · ${escape(deferredPosition(upcoming.slot))}${upcoming.slot.pinned?' · Fixed':''}</p>`:''}
+          <details data-deferred-trail="${key}" ${expanded.has(id)?'open':''}><summary>Move history</summary>
+            <ol>${[...moves].reverse().map(move=>`<li><small>${shortDay(new Date(move.at))}${move.dateOnly?'':` · ${new Date(move.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`}</small>
+            ${move.legs.map(({before,after})=>`<span>${escape(deferredPosition(before))} → ${escape(deferredPosition(after))}</span>`).join('')}</li>`).join('')}</ol></details>
+          ${task.done?'':`<div class="weekly-deferred-actions">${action('split','Split first step')}${action('fix','Give it a fixed slot')}${task.optional?'':action('optional','Mark optional')}</div>`}
+          ${!task.done&&deferredEdit?.id===id?deferredEditMarkup(task,model,now):''}
+        </li>`;
+      }).join('')}</ul>`:'<p>No task moved more than once this week.</p>'}
+    </section>`;
+  }
+
+  function deferredEditMarkup(task,model,now){
+    const split=deferredEdit.kind==='split';
+    const draft=split?null:fixedDeferredDraft(model,task,now);
+    const preview=draft&&previewFixedDeferredSlot(model,task,draft,now);
+    deferredSlotSignature=preview?JSON.stringify(preview):null;
+    return `<form id="weekly-deferred-form">
+      ${split?`<p>The original task will wait for this new first step.</p>
+        <label>First step<input name="title" maxlength="160" placeholder="Open the rubric and list the requirements" required></label>
+        <label>Estimate (min)<input name="minutes" type="number" min="1" max="${deferredStepLimit(task)}" value="${Math.min(10,deferredStepLimit(task))}" required></label>`:
+        `<label>Date<input name="day" type="date" min="${dayKey(now)}" value="${draft.day}" required></label>
+        <label>Start<input name="time" type="time" value="${draft.time}" required></label>
+        <label>Duration (min)<input name="minutes" type="number" min="1" max="1440" value="${draft.minutes}" required></label>
+        <div data-deferred-slot-preview aria-live="polite">${deferredSlotMarkup(preview)}</div>`}
+      <p data-deferred-error role="alert" hidden></p>
+      <div class="weekly-deferred-actions"><button type="button" data-week-deferred-action="cancel">Cancel</button>
+        <button type="submit" class="planner-primary" ${split||preview?'':'disabled'}>${split?'Create first step':'Save fixed slot'}</button></div>
+    </form>`;
+  }
+
+  function deferredSlotMarkup(preview){
+    if(!preview)return '<p>Choose a valid future slot.</p>';
+    const {day,time,minutes,source,conflicts}=preview;
+    return `<p>${source?'Update the next booking':'Book a new block'} · ${plainDate(day)} · ${scheduledTime(time)} · ${milestoneTime(minutes)}. The block will be pinned.</p>
+      ${conflicts.length?`<p>Overlaps ${escape(conflicts.join(', '))}.</p><label><input type="checkbox" name="allowOverlap"> Keep these overlaps</label>`:''}`;
+  }
+
+  function selectedDeferredSlot(form,task){
+    const {day,time,minutes}=form.elements;
+    return day.validity.valid&&time.validity.valid&&minutes.validity.valid?
+      previewFixedDeferredSlot(state(),task,{day:day.value,time:time.value,minutes:minutes.valueAsNumber}):null;
+  }
+
+  function updateDeferredSlot(form,preview=selectedDeferredSlot(form,state().tasks.find(item=>item.id===deferredEdit?.id))){
+    deferredSlotSignature=preview?JSON.stringify(preview):null;
+    form.querySelector('[data-deferred-slot-preview]').innerHTML=deferredSlotMarkup(preview);
+    form.querySelector('[type="submit"]').disabled=!preview;
+    form.querySelector('[data-deferred-error]').hidden=true;
+  }
+
+  function renderDeferredEdit(id,top,focus){
+    renderContent();content.scrollTop=top;
+    const row=content.querySelector(`[data-week-deferred-id="${CSS.escape(id)}"]`);
+    (row?.querySelector(focus)||$('#weekly-deferred-title'))?.focus({preventScroll:true});
+  }
+
   function weeklyTaskTypeMarkup(groups){
     const max=Math.max(1,...groups.map(group=>Math.max(group.planned,group.actual)));
     const shown=new Set([...content.querySelectorAll('[data-week-task-type][open]')].map(item=>item.dataset.weekTaskType));
@@ -757,6 +832,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
       ${weeklyTaskTypeMarkup(weeklyTaskTypeTime(state(),tasks,reviewWeek))}
+      ${weeklyDeferredMarkup(tasks)}
       ${weeklyNextEditsMarkup(weeklyEditSuggestions(state(),reviewWeek,new Date(),overruns))}
       ${weeklyOverrunMarkup(overruns)}
       ${weeklyGoalsMarkup(week)}
@@ -1672,6 +1748,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     if(data.reviewStep){
       reviewVisualSelection='';
       weeklyEditSelection='';
+      deferredEdit=null;
       reviewWeek=data.reviewStep==='0'?new Date():shiftDay(reviewWeek,Number(data.reviewStep));
       renderContent();content.querySelector(`[data-review-step="${data.reviewStep}"]`)?.focus();return;
     }
@@ -1690,6 +1767,22 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       return;
     }
     if(data.weekTask)return editTask(data.weekTask,button);
+    if(data.weekDeferredAction&&view==='review'){
+      const id=button.closest('[data-week-deferred-id]').dataset.weekDeferredId,top=content.scrollTop;
+      const task=state().tasks.find(item=>item.id===id),kind=data.weekDeferredAction;
+      if(!task||task.done||task.skipped)return;
+      if(kind==='optional'&&!task.optional){
+        const capture=captureTaskChange(task,['optional']);
+        task.optional=true;
+        const undo=capture();
+        if(!commit()){undo?.(state());renderDeferredEdit(id,top,'[data-week-deferred-action="optional"]');return;}
+        deferredEdit=null;renderDeferredEdit(id,top,'[data-week-task]');
+        notify(`Marked ${task.text} optional.`,undo);return;
+      }
+      deferredEdit=kind==='cancel'?null:{id,kind};
+      renderDeferredEdit(id,top,kind==='cancel'?'[data-week-deferred-action="split"]':
+        kind==='split'?'[name="title"]':'[name="day"]');return;
+    }
     if(view==='review'&&Object.hasOwn(weeklyTimeKinds,data.reviewTimeKind)){
       reviewTimeKind=reviewTimeKind===data.reviewTimeKind?'':data.reviewTimeKind;
       renderContent();
@@ -1789,6 +1882,32 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
 
   root.addEventListener('submit',event=>{
     const form=event.target;
+    if(form.id==='weekly-deferred-form'){
+      event.preventDefault();
+      const id=deferredEdit?.id,kind=deferredEdit?.kind,task=state().tasks.find(item=>item.id===id);
+      const top=content.scrollTop;
+      const fail=message=>{const error=form.querySelector('[data-deferred-error]');error.textContent=message;error.hidden=false;};
+      if(!task||task.done||task.skipped)return fail('This task is no longer open.');
+      if(kind==='split'){
+        const timer=state().timer;
+        if(timer.id&&(timer.block?.taskId||timer.taskSnapshot?.id)===id)return fail('Finish the current focus session before splitting this task.');
+        const result=splitDeferredStep(state(),task,form.elements.title.value,form.elements.minutes.valueAsNumber);
+        if(!result)return fail('Name the first step and enter a valid estimate.');
+        if(!commit()){result.undo(state());renderDeferredEdit(id,top,'[name="title"]');return;}
+        deferredEdit=null;renderDeferredEdit(id,top,'[data-week-task]');
+        notify(`Created ${result.step.text} as the first step.`,result.undo);return;
+      }
+      const preview=selectedDeferredSlot(form,task);
+      if(!preview||JSON.stringify(preview)!==deferredSlotSignature){
+        updateDeferredSlot(form,preview);return fail('The booking changed. Review the updated slot.');
+      }
+      if(preview.conflicts.length&&!form.elements.allowOverlap?.checked)return fail('Choose another time or confirm the listed overlaps.');
+      const {undo,blockId}=pinDeferredSlot(task,preview);
+      if(!commit()){undo?.(state());renderDeferredEdit(id,top,'[name="day"]');return;}
+      deferredEdit=null;renderDeferredEdit(id,top,'[data-week-task]');
+      notify(`Fixed ${task.text} at ${scheduledTime(preview.time)} on ${plainDate(preview.day)}.`,undo,`Fixed a slot for ${task.text}`,{taskId:id,blockId,date:preview.day});
+      return;
+    }
     if(form.id==='weekly-next-edit-form'){
       event.preventDefault();
       const choice=weeklyEditSuggestions(state(),reviewWeek).find(item=>item.key===weeklyEditSelection);
@@ -1824,6 +1943,10 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   });
 
   root.addEventListener('input',event=>{
+    const form=event.target.form;
+    if(form?.id==='weekly-deferred-form'&&form.elements.day&&['day','time','minutes'].includes(event.target.name)){
+      updateDeferredSlot(form);return;
+    }
     if(event.target.name==='value'&&event.target.form?.id==='weekly-next-edit-form'){
       updateWeeklyEditPreview(event.target.form);return;
     }

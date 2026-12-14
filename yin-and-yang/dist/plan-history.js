@@ -1,4 +1,4 @@
-import {calendarAllDayTasks,calendarEventOccurrences,calendarTaskBlock,eventOccurrenceDay,shiftDay} from './calendar.js';
+import {calendarAllDayTasks,calendarEventOccurrences,calendarTaskBlock,eventOccurrenceDay,shiftDay,weekDays} from './calendar.js';
 import {dayKey} from './state.js';
 
 const historyLimit=500;
@@ -107,7 +107,56 @@ export function planMovesForReview(history,first,last,through){
   return [...moves.values()].filter(move=>move.before.start!==move.after.start);
 }
 
-function planPositionsChanged(history,windowDays,from,to){
+export function taskMovesInReviewWeek(state,week,now=new Date()){
+  const dates=weekDays(week),start=dates[0],end=shiftDay(start,7);
+  const firstDay=dayKey(start),lastDay=dayKey(end),through=Math.min(+now,+end-1);
+  const days=dates.map(dayKey);
+  const result=new Map(),audited=new Set();
+  const append=(id,move)=>{
+    const entries=result.get(id)||[];
+    entries.push(move);result.set(id,entries);
+  };
+  for(const entry of state.planHistory||[]){
+    if(entry.at<+start||entry.at>through)continue;
+    const changes=entry.changes.filter(change=>(change.after||change.before)?.kind==='task');
+    const grouped=new Map();
+    for(const {key,labels,before,after} of planPositionsChanged([{...entry,changes}],days,-Infinity,Infinity,true)){
+      if(!labels.includes('Moved')&&!labels.includes('Time changed'))continue;
+      const [,id]=JSON.parse(key);
+      const legs=grouped.get(id)||[];
+      legs.push({before,after});grouped.set(id,legs);
+    }
+    for(const [id,legs] of grouped){
+      append(id,{at:entry.at,legs});
+      audited.add(JSON.stringify([dayKey(new Date(entry.at)),id]));
+    }
+  }
+  // Older backups only have the daily move summary, which combines edits on the same day.
+  const legacy=new Map();
+  const recordedSlot=slot=>{
+    if(!dayString(slot?.date))return null;
+    const start=+new Date(slot.date+'T'+(slot.time||'00:00'));
+    return Number.isFinite(start)?{start,allDay:!slot.time}:null;
+  };
+  for(const move of state.scheduleMoves||[]){
+    if(move.day<firstDay||move.day>=lastDay||move.day>dayKey(now))continue;
+    let id,type;
+    try{[id,type]=JSON.parse(JSON.parse(move.id)[1]);}catch{continue;}
+    if(!id||type==='event')continue;
+    const key=JSON.stringify([move.day,id]);
+    if(audited.has(key))continue;
+    const before=recordedSlot(move.from),after=recordedSlot(move.to);
+    if(!before||!after||before.start===after.start&&before.allDay===after.allDay)continue;
+    if(!legacy.has(key))legacy.set(key,{at:+midday(move.day),dateOnly:true,legs:[]});
+    legacy.get(key).legs.push({before,after});
+  }
+  for(const [key,move] of legacy)append(JSON.parse(key)[1],move);
+  return [...result].flatMap(([id,entries])=>entries.length<2?[]:[{
+    id,moves:entries.sort((a,b)=>a.at-b.at)
+  }]).sort((a,b)=>b.moves.length-a.moves.length||b.moves.at(-1).at-a.moves.at(-1).at);
+}
+
+function planPositionsChanged(history,windowDays,from,to,includeTaskDates=false){
   const touches=slot=>slot&&slot.start<to&&Math.max(slot.start+1,slot.end)>from;
   const entries=[];
   for(const {at,changes} of history){
@@ -118,6 +167,10 @@ function planPositionsChanged(history,windowDays,from,to){
         if(dayString(day))days.add(day);
         if(dayString(record.planOccurrenceDay))days.add(record.planOccurrenceDay);
         for(const block of record.blocks||[])if(dayString(block.taskDay))days.add(block.taskDay);
+        if(includeTaskDates&&record.kind==='task'){
+          for(const date of Object.keys(record.occurrenceTimes||{}))if(dayString(date))days.add(date);
+          for(const rule of record.seriesSchedules||[])days.add(rule.date);
+        }
       }
     }
     const before=new Map(),after=new Map();

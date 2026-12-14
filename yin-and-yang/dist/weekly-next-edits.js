@@ -1,9 +1,10 @@
-import {calendarEventOccurrences,calendarTaskBlock,eventSeriesRule,followingTaskSchedule,nextSeriesDates,shiftDay,splitFollowingEvent,timeMinutes,timeValue,weekDays} from './calendar.js';
+import {addTaskBlock,calendarEventOccurrences,calendarTaskBlock,eventSeriesRule,followingTaskSchedule,moveTimedTaskBlock,nextSeriesDates,openFocusBlock,setStudyBlockPin,shiftDay,splitFollowingEvent,timeMinutes,timeValue,timerExtensionConflicts,weekDays} from './calendar.js';
 import {calendarFocusBudget,dayKey,taskDroppedOn,taskScheduleOn,taskStatus} from './state.js';
 import {planMovesForReview} from './plan-history.js';
-import {agendaGaps,scheduleImpact} from './scheduling.js';
-import {captureTaskChange,undoSlot,withUndoDetails} from './task-undo.js';
+import {agendaGaps,nextGapForBlock,scheduleImpact} from './scheduling.js';
+import {captureAddedTask,captureTaskChange,groupScheduleUndos,undoSlot,withUndoDetails} from './task-undo.js';
 import {weeklyOverruns} from './weekly-overruns.js';
+import {cleanTaskCopy} from './planner-data.js';
 
 const minute=60000;
 const date=day=>new Date(day+'T12:00:00');
@@ -164,4 +165,89 @@ export function applyWeeklyEdit(state,preview,makeId=()=>globalThis.crypto.rando
   };
   undo.previewSchedule=undo;
   return withUndoDetails(undo,details);
+}
+
+export function nextDeferredBooking(state,task,now=new Date()){
+  const today=dayKey(now),running=state.timer.id&&state.timer.block;
+  const count=2+(task.completions||[]).filter(day=>day>=today).length+Number(task.completedOn>=today);
+  const primary=repeating(task)?nextSeriesDates(task,today,count):task.date?[task.date]:[];
+  const bookings=[...primary.map(occurrence=>({blockId:null,occurrence})),
+    ...(task.blocks||[]).map(block=>({blockId:block.id,occurrence:block.date}))];
+  return bookings.flatMap(({blockId,occurrence})=>{
+    const slot=calendarTaskBlock(task,blockId,occurrence);
+    if(!slot||+slot.start<+now||!openFocusBlock({task,occurrence,taskDay:slot.taskDay})||
+      running&&running.taskId===task.id&&running.occurrence===occurrence&&(running.blockId||null)===blockId)return [];
+    return [{blockId,occurrence,slot}];
+  }).sort((a,b)=>a.slot.start-b.slot.start)[0];
+}
+
+export function fixedDeferredDraft(state,task,now=new Date()){
+  const source=nextDeferredBooking(state,task,now);
+  if(source)return {day:source.occurrence,time:timeValue(wallMinute(source.slot.start)),minutes:source.slot.minutes};
+  const minutes=task.estimate||25;
+  const opening=nextGapForBlock(state.tasks,state.calendarEvents,state.availability,null,minutes,now,
+    timeMinutes(state.replanCutoff)||1440,state.planningCooldown);
+  const rounded=new Date(Math.ceil(+now/minute)*minute);
+  return {day:opening?.date||dayKey(rounded),time:timeValue(opening?.start??wallMinute(rounded)),minutes};
+}
+
+export function previewFixedDeferredSlot(state,task,{day,time,minutes},now=new Date()){
+  if(!task||task.done||task.skipped||taskDroppedOn(task,day)||!Number.isInteger(minutes)||minutes<1||minutes>1440||
+    !/^\d{4}-\d{2}-\d{2}$/.test(day)||!/^\d{2}:\d{2}$/.test(time))return null;
+  const start=+new Date(day+'T'+time),end=new Date(day+'T00:00');
+  end.setMinutes(timeMinutes(time)+minutes);
+  if(!Number.isFinite(start)||dayKey(new Date(start))!==day||timeValue(wallMinute(start))!==time||start<+now||+end<=start)return null;
+  const source=nextDeferredBooking(state,task,now);
+  const replacing=source&&{taskId:task.id,blockId:source.blockId,occurrence:source.occurrence};
+  const taskDay=source?.slot.taskDay||(repeating(task)?nextSeriesDates(task,day,1)[0]:day);
+  if(!taskDay||!openFocusBlock({task,occurrence:day,taskDay}))return null;
+  const conflicts=timerExtensionConflicts(state,[[start,+end]],replacing).map(item=>item.title);
+  const from=timeMinutes(time),to=from+minutes;
+  const isFree=(day,from,to)=>agendaGaps(state.tasks,state.calendarEvents,state.availability,day,to,state.planningCooldown,from,replacing)
+    .some(gap=>gap.start===from&&gap.end>=to);
+  const first=date(day);
+  if(!conflicts.length&&(!isFree(first,from,Math.min(to,1440))||to>1440&&!isFree(shiftDay(first,1),0,to-1440))){
+    conflicts.push('Unavailable time, a calendar buffer, or an all-day commitment');
+  }
+  return {day,time,minutes,taskDay,source,conflicts:[...new Set(conflicts)]};
+}
+
+export function pinDeferredSlot(task,preview){
+  const {source,day,time,minutes,taskDay}=preview;
+  const capture=captureTaskChange(task,['date','time','blocks','occurrenceTimes','occurrenceMinutes','pinnedOccurrences']);
+  let blockId=source?.blockId||null;
+  if(source){
+    const sameTime=source.occurrence===day&&time===timeValue(wallMinute(source.slot.start));
+    if(!sameTime||minutes!==source.slot.minutes){
+      moveTimedTaskBlock(task,source.occurrence,blockId,day,[{to:timeMinutes(time),minutes}]);
+      if(!blockId&&source.occurrence!==day){
+        task.pinnedOccurrences=task.pinnedOccurrences?.filter(key=>key!==source.occurrence);
+        if(repeating(task))blockId=task.blocks.at(-1).id;
+      }else if(!blockId&&repeating(task)){
+        task.occurrenceMinutes={...task.occurrenceMinutes,[day]:minutes};
+      }
+    }
+  }else{
+    const block=addTaskBlock(task,day,time,minutes);
+    if(repeating(task))block.taskDay=taskDay;
+    blockId=block.id;
+  }
+  setStudyBlockPin(task,blockId,day,true);
+  return {undo:capture(),blockId};
+}
+
+export function deferredStepLimit(task){
+  return Math.max(1,(task.estimate||1441)-1);
+}
+
+export function splitDeferredStep(state,task,title,minutes){
+  title=title.trim();
+  if(!title||title.length>160||!Number.isInteger(minutes)||minutes<1||minutes>deferredStepLimit(task))return null;
+  const step=cleanTaskCopy(task,{title,subtasks:false,labels:true,references:false});
+  Object.assign(step,{description:'',estimate:minutes,cautiousEstimate:null,minimumUsefulMinutes:null});
+  const capture=captureTaskChange(task,['prerequisiteIds']);
+  task.prerequisiteIds=[...(task.prerequisiteIds||[]),step.id];
+  const index=state.tasks.length;
+  state.tasks.push(step);
+  return {step,undo:groupScheduleUndos([capture(),captureAddedTask(step,index)])};
 }
