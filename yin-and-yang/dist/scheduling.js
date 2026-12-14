@@ -486,10 +486,12 @@ export function canPlanDeadline(task) {
   return !task.done && !task.skipped && !task.optionalDroppedFrom && Number.isInteger(task.estimate) && task.estimate > 0 && Boolean(task.deadline);
 }
 
-function bookedTaskTime(task, now, through, occurrence){
+function bookedTaskTime(task, now, through, occurrence, replacing){
   const existing=(task.blocks||[]).filter(block=>!occurrence||(block.taskDay||block.date)===occurrence)
+    .filter(block=>!replacing||block.id!==replacing.blockId||block.date!==replacing.occurrence)
     .map(block=>calendarTaskBlock(task,block.id,block.date));
-  if(task.date)existing.push(calendarTaskBlock(task,null,occurrence||task.date));
+  const primary=occurrence||task.date;
+  if(task.date&&!(replacing&&!replacing.blockId&&primary===replacing.occurrence))existing.push(calendarTaskBlock(task,null,primary));
   return occupiedMinutes(existing.filter(Boolean).map(block=>({start:+block.start,end:+block.end})),+now,through);
 }
 
@@ -498,7 +500,7 @@ function linkedTaskDay(task,link){
   return link?.taskDay||block?.taskDay||link?.occurrence;
 }
 
-export function taskTimeBudget(task,history,now=new Date(),occurrence=null){
+export function taskTimeBudget(task,history,now=new Date(),occurrence=null,replacing=null){
   const related=history.filter(session=>session.finishedAt<=+now&&
     (session.taskId===task.id||session.replay?.some(event=>event.taskId===task.id)||
       session.focusCorrections?.some(change=>change.task?.id===task.id)));
@@ -508,10 +510,16 @@ export function taskTimeBudget(task,history,now=new Date(),occurrence=null){
     return session.segments.reduce((sum,segment)=>segment.taskId===task.id?sum+segment.end-segment.at:sum,total);
   },0);
   const bookedMs=task.done||occurrence&&(task.completedOn===occurrence||task.completions?.includes(occurrence))?
-    0:bookedTaskTime(task,now,Infinity,occurrence);
+    0:bookedTaskTime(task,now,Infinity,occurrence,replacing);
   const estimateMs=task.estimate>0?task.estimate*minuteMs:null;
   const remainingMs=estimateMs===null?null:Math.max(0,estimateMs-loggedMs);
   return {estimateMs,loggedMs,bookedMs,remainingMs};
+}
+
+export function carryoverTaskBudget(task,history,now,occurrence,replacing){
+  const budget=taskTimeBudget(task,history,now,occurrence,replacing);
+  const minutes=budget.remainingMs===null?null:Math.ceil(Math.max(0,budget.remainingMs-budget.bookedMs)/minuteMs);
+  return {...budget,minutes};
 }
 
 export function catchUpWork(tasks,history,tasksById,now=new Date(),activeTaskId){

@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.14',date:'2026-12-13',title:'Carry over only the work that’s left',changes:[
+    'Move to tomorrow and timer follow-ups show the original estimate, logged focus, and time already booked. Review the remaining time and carry the last handoff into the new Calendar block.'
+  ]},
   {version:'7.1.13',date:'2026-12-13',title:'Find work that fits a gap in Today’s plan',changes:[
     'Open a gap between blocks to see ready tasks or their next unfinished steps. Suggestions use the time left after setup, travel, cooldowns, and availability rules.'
   ]},

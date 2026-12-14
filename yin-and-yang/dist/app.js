@@ -12,7 +12,7 @@ import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day
 import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
 import {currentFocusPause,editFocusPause,loadReplay,previewFocusCorrection,setPairedFocusTask} from './focus-replay.js';
 import {handoffLink,journalPassage,sessionHandoff,nextFocusSubtask,saveSessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
-import {focusFollowUpBudget,openFollowUpTask,scheduleFocusFollowUp} from './focus-follow-up.js';
+import {carryoverTaskHandoff,focusFollowUpBudget,openFollowUpTask,scheduleFocusFollowUp} from './focus-follow-up.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
 import {countdownFinishTime,focusCompletionTaskId,pendingTaskCompletion} from './state.js';
 import {installExamPlans} from './exam-plans.js';
@@ -51,7 +51,7 @@ import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
 import {installCheckedOffDrag} from './checked-off-drag.js';
 import {calendarFocusBudget,calendarRhythm,calendarRhythms,durationWords,finishBreakEarly} from './state.js';
-import {breakReturnWindow,focusPlanGaps} from './scheduling.js';
+import {breakReturnWindow,carryoverTaskBudget,focusPlanGaps} from './scheduling.js';
 import {optionalCutoffPassed,taskDroppedOn} from './state.js';
 import {installCalendarResize,showCalendarDragTip} from './calendar-resize.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
@@ -4338,7 +4338,10 @@ function recapUnfinishedMarkup(today,tomorrow,firstTask,entry,taskTarget){
       ${action(item,'leave','Leave open')}</div>
       ${repeatingUntimed?'<small>Change the date of this untimed recurring task in Planner.</small>':''}
       ${preview?`<div class="recap-move-preview" aria-live="polite">
+        ${preview.budget?carryoverBudgetMarkup(preview.budget):''}
         <p>${escape(preview.error||preview.label)}</p>
+        ${preview.parts&&preview.budget.estimateMs===null?'<p>No estimate set. Using the original block duration.</p>':''}
+        ${preview.parts&&preview.handoff?`<div class="recap-carryover-handoff"><strong>Handoff for the new block</strong>${handoffDetails({...task,...preview.handoff},true)}</div>`:''}
         ${split?`<ol>${preview.parts.map(({to,minutes})=>`<li>${escape(promptBlockTime({date:preview.day,start:to,minutes}))} · ${minutesLabel(minutes)}</li>`).join('')}</ol>`:''}
         ${!preview.error&&task.deadline&&task.deadline<tomorrow?`<p>Deadline stays ${escape(shortScheduleDate(task.deadline))}.</p>`:''}
         <div class="recap-actions">${action(item,'cancel','Cancel')}${preview.error?'':action(item,'move',split?'Confirm split':'Confirm move')}</div>
@@ -4378,8 +4381,17 @@ function returnToRecap(place){
   if(rect.top<bounds.top||rect.bottom>bounds.bottom)target.scrollIntoView({block:'nearest'});
   return true;
 }
-function recapTomorrowMove(item,today){
+function carryoverBudgetMarkup({estimateMs,loggedMs,bookedMs}){
+  const time=ms=>ms===null?'No estimate':ms?durationWords(ms):'0 min';
+  return `<dl class="carryover-budget">
+    <div><dt>Original estimate</dt><dd>${time(estimateMs)}</dd></div>
+    <div><dt>Logged focus</dt><dd>${time(loggedMs)}</dd></div>
+    <div><dt>Already booked</dt><dd>${time(bookedMs)}</dd></div></dl>`;
+}
+
+function recapTomorrowMove(item,now){
   const {task,slot,blockId,occurrence}=item;
+  const today=dayKey(now);
   if(slot?.pinned)return {error:'This block is pinned. Open it in Calendar and choose Edit block to move it.'};
   const date=shiftDay(new Date(today+'T12:00:00'),1),day=dayKey(date);
   const active=state.timer.block||state.timer.calendarBlock;
@@ -4388,11 +4400,18 @@ function recapTomorrowMove(item,today){
     active.occurrence===occurrence&&(active.blockId||null)===blockId:state.timer.mode==='focus')){
     return {error:'Finish the active focus session before moving this item.'};
   }
-  if(!slot)return task.repeat&&task.repeat!=='none'?{error:'Change this recurring date in Planner.'}:
-    {day,label:`Move to ${shortScheduleDate(day)} without a start time.`};
-  const {minutes,flexibility}=slot;
-  const original=slot.start.getHours()*60+slot.start.getMinutes();
-  const source={taskId:task.id,blockId,occurrence};
+  if(!slot&&repeats(task))return {error:'Change this recurring date in Planner.'};
+  const source=slot?{taskId:task.id,blockId,occurrence}:null;
+  const taskDay=repeats(task)?slot?.taskDay||occurrence:null;
+  const {minutes:suggested,estimateMs,loggedMs,bookedMs}=carryoverTaskBudget(task,state.history,now,taskDay,source);
+  const budget={estimateMs,loggedMs,bookedMs};
+  const handoff=carryoverTaskHandoff(task,state.history,now,taskDay);
+  const context={day,budget,handoff};
+  const minutes=suggested??slot?.minutes;
+  if(minutes===0)return {...context,error:'Logged focus and existing bookings cover the estimate. Leave the task open if there’s still more to do.'};
+  if(!minutes)return {...context,label:`Move to ${shortScheduleDate(day)} without a start time.`};
+  const flexibility=slot?.flexibility||task.flexibility;
+  const original=slot?slot.start.getHours()*60+slot.start.getMinutes():null;
   const tasks=gardenTasks();
   const gaps=(day,from,to)=>agendaGaps(tasks,state.calendarEvents,state.availability,day,to,state.planningCooldown,from,source);
   const tomorrow=gaps(date,0,1440);
@@ -4403,7 +4422,7 @@ function recapTomorrowMove(item,today){
   const windowContains=(ranges,start,end)=>ranges.some(gap=>gap.start<=start&&end<=gap.end);
   const end=original+minutes;
   let parts=null;
-  if(valid(original)&&windowContains(tomorrow,original,Math.min(end,1440))&&
+  if(original!==null&&valid(original)&&windowContains(tomorrow,original,Math.min(end,1440))&&
     (end<=1440||windowContains(gaps(shiftDay(date,1),0,1440),0,end-1440))){
     parts=[{to:original,minutes}];
   }else if(flexibility?.mode!=='fixed'){
@@ -4414,10 +4433,10 @@ function recapTomorrowMove(item,today){
     const whole=slots.find(gap=>gap.end-gap.start>=minutes);
     parts=whole?[{to:whole.start,minutes}]:splitAcrossTwoSlots(slots,minutes,1);
   }
-  if(!parts)return {error:'No open time fits tomorrow. Use the task editor to choose a different date or time.'};
+  if(!parts)return {...context,error:'No open time fits tomorrow. Use the task editor to choose a different date or time.'};
   const label=parts.length===2?`Split ${minutesLabel(minutes)} across two openings tomorrow.`:
     `Move to ${promptBlockTime({date:day,start:parts[0].to,minutes})} · ${minutesLabel(minutes)}.`;
-  return {day,parts,from:+slot.start,label};
+  return {...context,parts,label};
 }
 function refreshDayRecap(key,action,showMorning=false){
   if(activePanel!=='day-recap')return;
@@ -4485,22 +4504,34 @@ function actOnRecapItem(button){
   }
   if(!['preview','move'].includes(action))return;
   checkCompletion();
-  const plan=recapTomorrowMove(item,day);
-  const reviewed=recapMove?.day===day&&recapMove.key===key&&JSON.stringify(recapMove.plan)===JSON.stringify(plan);
+  const plan=recapTomorrowMove(item,now);
+  const signature=({budget,...proposal})=>JSON.stringify(proposal);
+  const reviewed=recapMove?.day===day&&recapMove.key===key&&signature(recapMove.plan)===signature(plan);
   if(action==='preview'||!reviewed||plan.error){
     recapMove={day,key,plan};refreshDayRecap(key,plan.error?'cancel':'move');
     if(action==='move'&&!reviewed)announce('Tomorrow’s schedule changed. Review the updated move.');
     return;
   }
-  const capture=captureTaskChange(task,['date','time','blocks','occurrenceTimes','occurrenceMinutes']);
+  const capture=captureTaskChange(task,['date','time','blocks','occurrenceTimes','occurrenceMinutes',
+    'resumeNote','resumeLocation','resumeResource','resumeJournal']);
   const previousActive=state.activeTask;
   if(slot)moveTimedTaskBlock(task,occurrence,blockId,plan.day,plan.parts);
-  else task.date=plan.day;
+  else if(plan.parts){
+    const [first,...extra]=plan.parts;
+    scheduleTask(task,plan.day,first.to);
+    task.occurrenceMinutes={...task.occurrenceMinutes,[plan.day]:first.minutes};
+    for(const part of extra)addTaskBlock(task,plan.day,timeValue(part.to),part.minutes);
+  }else task.date=plan.day;
+  if(plan.handoff){
+    const {resumeNote,resumeLocation,resumeResource,resumeJournal}=plan.handoff;
+    Object.assign(task,{resumeNote,resumeLocation,resumeResource});
+    if(resumeJournal)task.resumeJournal=resumeJournal;
+  }
   if(state.activeTask===task.id&&!gardenFocusQueue().includes(task))state.activeTask=null;
   const undo=restoreActiveTask(capture(),previousActive,state.activeTask);
   if(!persist()){undo?.(state);return;}
   recapMove=null;refreshTasks();refreshDayRecap(nextKey);
-  const when=plan.parts?.length===2?' in two blocks':slot?` at ${timeLabel(plan.parts[0].to)}`:'';
+  const when=plan.parts?.length===2?' in two blocks':plan.parts?` at ${timeLabel(plan.parts[0].to)}`:'';
   confirmChange(`Moved ${task.text} to tomorrow${when}.`,undo);
 }
 function shutdownChecked(today){
@@ -4685,6 +4716,7 @@ function blockEditor(){
       <div class="workspace-editor-body">
       <p class="workspace-editor-context">${escape(task.text)}</p>
       ${followUp?`<section class="calendar-resume-context">
+        ${carryoverBudgetMarkup(followUp.budget)}
         <label class="event-field">Where you stopped<input name="followUpLocation" maxlength="240" value="${escape(followUp.handoff.resumeLocation)}" placeholder="Page 42, problem 8, or chapter3.md"></label>
         <label class="event-field">Next step <span>(optional)</span><textarea name="followUpNote" rows="2" maxlength="500">${escape(followUp.handoff.resumeNote)}</textarea></label>
       </section>`:''}
@@ -5318,14 +5350,12 @@ function openFocusFollowUp(session,task,anchor){
   const opened=findFollowUpOpening(budget.minutes||15,now);
   const handoff=sessionTaskHandoffs(session).find(item=>item.taskId===task.id)?.handoff;
   const detail=budget.estimateMs?
-    [`${durationWords(budget.estimateMs)} estimated`,budget.loggedMs?`${durationWords(budget.loggedMs)} logged`:'',
-      budget.bookedMs?`${durationWords(budget.bookedMs)} already booked ahead`:'',
-      budget.minutes?'Adjust the remaining time if needed.':'The estimate is covered. Enter any additional time you still need.'].filter(Boolean).join(' · '):
+    (budget.minutes?'Adjust the remaining time if needed.':'The estimate is covered. Enter any additional time you still need.'):
     budget.minutes?'Suggested from the time left on the previous timer. Adjust it if needed.':'Enter the time you still expect to need.';
   openBlockEditor(task.id,anchor,null,{
     date:opened?.date||dayKey(shiftDay(now,1)),time:timeValue(opened?.start??540),minutes:budget.minutes,
     followUp:{sessionId:session.id,handoff:{resumeLocation:task.resumeLocation||handoff?.resumeLocation,
-      resumeNote:task.resumeNote||handoff?.resumeNote||nextFocusSubtask(task)?.text},detail}
+      resumeNote:task.resumeNote||handoff?.resumeNote||nextFocusSubtask(task)?.text},budget,detail}
   });
 }
 function updateFollowUpOpening(form){

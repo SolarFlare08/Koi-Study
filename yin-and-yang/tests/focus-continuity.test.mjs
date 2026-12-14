@@ -7,7 +7,24 @@ import {createBackup,readBackup} from '../dist/backup.js';
 import {examPlan} from '../dist/exam-plans.js';
 import {handoffLink,saveSessionHandoff,sessionTaskHandoffs} from '../dist/session-handoff.js';
 import {journalWorkReflection,journalWorkSessions} from '../dist/journal-work.js';
-import {focusFollowUpBudget,scheduleFocusFollowUp} from '../dist/focus-follow-up.js';
+import {carryoverTaskHandoff,focusFollowUpBudget,scheduleFocusFollowUp} from '../dist/focus-follow-up.js';
+import {carryoverTaskBudget} from '../dist/scheduling.js';
+
+test('carryover subtracts logged time and other bookings, excluding the booking being moved',()=>{
+  const day='2026-12-13',tomorrow='2026-12-14',now=new Date(day+'T14:00'),minute=60000;
+  const task={id:'lab',text:'Lab report',date:day,time:'15:00',estimate:90,repeat:'none',
+    blocks:[{id:'tomorrow',date:tomorrow,time:'17:00',minutes:20}]};
+  const history=[{id:'initial',mode:'focus',taskId:task.id,outcome:'partial',focusMs:25*minute,
+    day,finishedAt:+new Date(day+'T13:30'),nextHandoff:{resumeLocation:'Page 8',resumeNote:'Check the units'}}];
+  const replacing={taskId:task.id,blockId:null,occurrence:day};
+  assert.deepEqual(carryoverTaskBudget(task,history,now,null,replacing),{
+    estimateMs:90*minute,loggedMs:25*minute,bookedMs:20*minute,remainingMs:65*minute,minutes:45
+  });
+  assert.equal(carryoverTaskBudget(task,[{...history[0],focusMs:75*minute}],now,null,replacing).minutes,0);
+  assert.equal(carryoverTaskBudget({...task,estimate:null},history,now,null,replacing).minutes,null);
+  assert.equal(carryoverTaskHandoff(task,history,now,null).resumeNote,'Check the units');
+  assert.equal(carryoverTaskHandoff({...task,resumeNote:'Check the diagram'},history,now,null).resumeNote,'Check the diagram');
+});
 
 test('follow-up books only the chosen remaining time, saves a handoff, and can be undone',()=>{
   const day='2026-12-12',now=new Date(day+'T14:00'),m=60000,state=freshState();
