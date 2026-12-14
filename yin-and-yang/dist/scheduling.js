@@ -1,5 +1,5 @@
 import {addTaskBlock, allDayEvents, calendarBlocks, calendarBlockDurationChange, calendarFocusKey, calendarTaskBlock, focusTaskHolds, focusTaskQueue, nextCalendarEntry, openFocusBlock, planningEventRanges, shiftDay, taskTimeFit, timeMinutes, timeValue, withCooldown} from './calendar.js';
-import {dayKey,remaining,taskOccursOn,taskPriority,taskStatus,unfinishedPrerequisites} from './state.js';
+import {dayKey,remaining,taskOccursOn,taskPriority,taskStartsLater,taskStatus,unfinishedPrerequisites} from './state.js';
 import {scheduledRituals} from './daily-rituals.js';
 import {unavailableRanges} from './availability.js';
 import {correctedFocusBy,replaySessions} from './focus-replay.js';
@@ -446,7 +446,7 @@ function studyDay(tasks,events,availability,day,from,end,capacity,cooldown){
 export function todayTradeoffs({task,tasks,events,availability,focus,locked,cutoff,capacity,cooldown,protectedBlock},now=new Date()){
   const today=dayKey(now),tomorrowDate=shiftDay(now,1),tomorrow=dayKey(tomorrowDate);
   const minutes=task.estimate||60;
-  if(task.done||task.optionalDroppedFrom||task.waitingFor||task.snoozedUntil>today||task.deadline&&task.deadline<today||
+  if(task.done||task.optionalDroppedFrom||task.waitingFor||taskStartsLater(task,today)||task.snoozedUntil>today||task.deadline&&task.deadline<today||
     task.repeat&&task.repeat!=='none'&&taskStatus(task,now)!=='todo'||
     unfinishedPrerequisites(task,new Map(tasks.map(item=>[item.id,item]))).length)return [];
   const from=Math.max(workdayStart,Math.ceil(minuteOfDay(now)));
@@ -494,7 +494,8 @@ export function todayTradeoffs({task,tasks,events,availability,focus,locked,cuto
     if(!enough(remaining,minutes))continue;
     const openWithoutBlock=free(remaining,now,from).filter(range=>range.end-range.start>=minutes);
     if(!openWithoutBlock.length)continue;
-    const nextStart=policy&&!policy.tomorrow||other.deadline&&other.deadline<tomorrow||other.snoozedUntil>tomorrow||!enough(nextBlocks,length)?undefined:fitMoved(nextOpen);
+    const nextStart=policy&&!policy.tomorrow||other.deadline&&other.deadline<tomorrow||taskStartsLater(other,tomorrow)||
+      other.snoozedUntil>tomorrow||!enough(nextBlocks,length)?undefined:fitMoved(nextOpen);
     let startNew=openWithoutBlock[0].start, sameStart;
     if(enough(scheduled,minutes)){
       for(const range of openWithoutBlock){
@@ -549,7 +550,7 @@ export function projectHealth(state,now=new Date()){
   const archived=new Set(projects.filter(project=>project.archived).map(project=>project.id));
   const activeTasks=tasks.filter(task=>!archived.has(task.projectId));
   const byId=new Map(tasks.map(task=>[task.id,task]));
-  const ready=new Set(activeTasks.filter(task=>!task.waitingFor&&taskStatus(task,now)==='todo'&&!(task.snoozedUntil>today)&&
+  const ready=new Set(activeTasks.filter(task=>!task.waitingFor&&taskStatus(task,now)==='todo'&&!taskStartsLater(task,today)&&!(task.snoozedUntil>today)&&
     !unfinishedPrerequisites(task,byId).length).map(task=>task.id));
   const deadlineByTask=taskPlanningDeadlines(activeTasks,activeProjects);
   const timed=activeTasks.filter(task=>!task.done&&deadlineByTask.has(task.id))
@@ -566,7 +567,7 @@ export function projectHealth(state,now=new Date()){
     const original=left;
     for(let date=shiftDay(now,0);left>0&&date<=deadline;date=shiftDay(date,1)){
       const key=dayKey(date);
-      if(task.snoozedUntil>key)continue;
+      if(taskStartsLater(task,key)||task.snoozedUntil>key)continue;
       if(!days.has(key)){
         const from=key===today?Math.max(workdayStart,Math.ceil(minuteOfDay(now))):workdayStart;
         days.set(key,studyDay(activeTasks,calendarEvents,availability,date,from,cutoff,studyCapacity,planningCooldown));
@@ -609,7 +610,8 @@ function bookedTaskTime(task, now, through, occurrence, replacing){
     .map(block=>calendarTaskBlock(task,block.id,block.date));
   const primary=occurrence||task.date;
   if(task.date&&!(replacing&&!replacing.blockId&&primary===replacing.occurrence))existing.push(calendarTaskBlock(task,null,primary));
-  return occupiedMinutes(existing.filter(Boolean).map(block=>({start:+block.start,end:+block.end})),+now,through);
+  const availableFrom=task.startAfter?+new Date(task.startAfter+'T00:00:00'):+now;
+  return occupiedMinutes(existing.filter(Boolean).map(block=>({start:+block.start,end:+block.end})),Math.max(+now,availableFrom),through);
 }
 
 function linkedTaskDay(task,link){
@@ -688,7 +690,7 @@ export function draftCatchUp({tasks,events,availability,ritualsForDate,todayCapa
     let left=selection.minutes;
     if(!hold)for(const day of preview){
       if(!left)break;
-      if(task.snoozedUntil>day.date)continue;
+      if(taskStartsLater(task,day.date)||task.snoozedUntil>day.date)continue;
       const nextRanges=[];
       for(const range of day.ranges){
         let start=range.start;
@@ -706,7 +708,8 @@ export function draftCatchUp({tasks,events,availability,ritualsForDate,todayCapa
       day.ranges=nextRanges;
     }
     if(left)leftovers.push({title:task.text,minutes:left,reason:hold||
-      (task.snoozedUntil>preview.at(-1).date?`Snoozed until ${task.snoozedUntil}`:'No room within the selected limits')});
+      (taskStartsLater(task,preview.at(-1).date)?`Available from ${task.startAfter}`:
+        task.snoozedUntil>preview.at(-1).date?`Snoozed until ${task.snoozedUntil}`:'No room within the selected limits')});
   }
   const skipped=[...selected.keys()].filter(id=>!reviewed.has(id)).length;
   return {today,days:preview.map(({date,slots})=>({date,slots:slots.sort((a,b)=>a.start-b.start)})),leftovers,skipped};
@@ -718,7 +721,7 @@ function deadlineWork(task, history, now, firstDay, deadline) {
   let occurrence = null;
   if (recurring) {
     for (let date = deadline; date >= firstDay; date = shiftDay(date, -1)) {
-      if (taskStatus(task, date) !== 'todo') continue;
+      if (taskStartsLater(task,dayKey(date))||taskStatus(task, date) !== 'todo') continue;
       occurrence = dayKey(date);
       break;
     }
@@ -761,6 +764,7 @@ export function planDeadline(task, tasks, events, history, now, cutoff, dailyCap
 
   // Spread the first blocks over separate days before adding more on a day.
   for (let date = deadline; unplaced > 0 && date >= firstDay; date = shiftDay(date, -1)) {
+    if(taskStartsLater(task,dayKey(date)))break;
     const from = dayKey(date) === dayKey(now) ? Math.max(workdayStart, Math.ceil(minuteOfDay(now))) : workdayStart;
     const day = studyDay(tasks,events,availability,date,from,cutoff,dailyCapacity,cooldown);
     if(!day.ranges.length||!day.remaining)continue;
@@ -813,7 +817,7 @@ export function forecastDeadline(task,tasks,events,history,now,cutoff,dailyCapac
 
   for(let date=shiftDay(now,0);date<=through;date=shiftDay(date,1)){
     const day=dayKey(date);
-    if(day<task.snoozedUntil||allDayEvents(events,date).length)continue;
+    if(taskStartsLater(task,day)||day<task.snoozedUntil||allDayEvents(events,date).length)continue;
     const currentMinute=day===today?Math.ceil(minuteOfDay(now)):0;
     const from=Math.max(workdayStart,currentMinute);
     const schedule=commitments(tasks,[],date);
@@ -866,7 +870,7 @@ function weekTaskHold(task,work,today,tasksById){
 function allocateWeeklyWork(days,task,work,minutes,cooldown){
   for(const day of days){
     if(day.date>task.deadline||!minutes)break;
-    if(task.snoozedUntil>day.date)continue;
+    if(taskStartsLater(task,day.date)||task.snoozedUntil>day.date)continue;
     while(minutes&&day.remaining&&day.ranges.length){
       const range=day.ranges[0];
       const length=Math.min(focusBlockMinutes,day.remaining,minutes,range.end-range.start);
@@ -944,7 +948,8 @@ export function draftStudyWeek({tasks, projects=[], events, history, availabilit
       const reserved=reservations.get(day.date);
       const prior=reserved.at(-1);
       const overlaps=prior&&prior.end+cooldown>start;
-      if(!task||task.waitingFor||!work||work.noOccurrence||slot.occurrence!==work.occurrence||task.deadline<slot.date||task.snoozedUntil>slot.date||
+      if(!task||task.waitingFor||!work||work.noOccurrence||slot.occurrence!==work.occurrence||task.deadline<slot.date||
+        taskStartsLater(task,slot.date)||task.snoozedUntil>slot.date||
         unfinishedPrerequisites(task,tasksById).length||!Number.isInteger(start)||!Number.isInteger(minutes)||minutes<1||
         minutes>focusBlockMinutes||minutes>day.remaining||!fits||overlaps){invalid.push(slot);continue;}
       day.remaining-=minutes;

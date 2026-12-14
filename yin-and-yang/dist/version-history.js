@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.25',date:'2026-12-13',title:'Set when a task becomes available',changes:[
+    'Use Start after to set the first day you can work on a task. Garden, Replan today, and tomorrow’s fallback picker respect that date, while Planner still shows the deadline.'
+  ]},
   {version:'7.1.24',date:'2026-12-13',title:'Save why a Calendar block moved',changes:[
     'Add an optional reason when dragging a task block, editing its schedule, or moving several blocks together. Weekly Review shows saved reasons beside the old and new times for task and event moves.'
   ]},

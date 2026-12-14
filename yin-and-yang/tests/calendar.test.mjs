@@ -6,6 +6,24 @@ import {exportCalendar} from '../dist/calendar-export.js';
 import {loadRitualSchedules,ritualComplete} from '../dist/daily-rituals.js';
 import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
+
+test('Start after persists alongside the deadline and gates focus and suggested moves by local date',()=>{
+  const state=freshState(),today='2026-12-13',tomorrow='2026-12-14',later='2026-12-15';
+  const todayAt=time=>new Date(today+'T'+time);
+  const task={id:'lab',text:'Lab report',date:today,time:'10:00',estimate:45,repeat:'none',done:false,startAfter:tomorrow,deadline:tomorrow};
+  state.tasks=[task,{...task,id:'later',time:'11:00',startAfter:later}];
+  const saved=loadState({getItem:()=>JSON.stringify(state)});
+  assert.equal(saved.tasks[0].startAfter,tomorrow);
+  assert.equal(saved.tasks[0].deadline,tomorrow);
+  assert.deepEqual(focusTaskQueue(saved.tasks,todayAt('14:00'),['lab','later']),[]);
+  assert.deepEqual(focusTaskQueue(saved.tasks,new Date(tomorrow+'T00:00')).map(task=>task.id),['lab']);
+  assert.deepEqual(calendarBlocks(saved.tasks,todayAt('14:00')).map(block=>block.task.id),['lab','later']);
+  const options={cutoff:21*60};
+  const result=replanToday(saved.tasks,[],todayAt('14:00'),null,options);
+  assert.deepEqual(result.moves.map(move=>[move.taskId,move.day]),[['lab',tomorrow]]);
+  assert.deepEqual(result.unplaced.map(item=>[item.taskId,item.startAfter,item.deadline]),[['later',later,tomorrow]]);
+  assert.throws(()=>reserveTomorrowFocus(saved.tasks,[],new Date(tomorrow+'T12:00'),{taskId:'later',start:540,minutes:30}),/not available/);
+});
 import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from '../dist/calendar.js';
 import {checkedOffSessions,editCheckedOffTime,moveCheckedOffTime,setCheckedOffCredit} from '../dist/focus-replay.js';
 import {calendarBookingDragLabel,calendarRestBands,setCalendarBookingRhythm,taskCheckoffBooking,tasksWithinTime} from '../dist/calendar.js';

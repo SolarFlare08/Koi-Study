@@ -113,6 +113,8 @@ export function taskStatus(task, date = new Date()) {
   return task.completedOn === today || task.completions?.includes(today) ? 'done' : 'todo';
 }
 
+export const taskStartsLater=(task,day)=>Boolean(task?.startAfter&&task.startAfter>day);
+
 export function completeTask(task, checked, date = new Date()) {
   const day = dayKey(date);
   if (!task.repeat || task.repeat === 'none') {
@@ -314,6 +316,7 @@ function loadTask(task) {
     sectionId:typeof task.sectionId==='string'?task.sectionId:'',
     labels:Array.isArray(task.labels)?task.labels.filter(label=>typeof label==='string'&&label.length<=40):[],
     deadline:isDay(task.deadline)?task.deadline:'',
+    startAfter:isDay(task.startAfter)&&dayKey(new Date(task.startAfter+'T12:00:00'))===task.startAfter?task.startAfter:'',
     snoozedUntil:isDay(task.snoozedUntil)?task.snoozedUntil:'',
     ...(task.waitingFor?{waitingFor:waitingForRecord(task.waitingFor)}:{}),
     ...(task.flexibility?{flexibility:blockFlexibility(task.flexibility)}:{}),
@@ -848,7 +851,7 @@ function advanceTimer(state, now) {
   const next=mode==='focus'?'break':'focus';
   if(taskPlan){
     const task=state.tasks.find(item=>item.id===taskPlan.taskId);
-    const ready=task&&!task.waitingFor&&taskStatus(task,new Date(now))==='todo';
+    const date=new Date(now),ready=task&&!task.waitingFor&&!taskStartsLater(task,dayKey(date))&&taskStatus(task,date)==='todo';
     const stage=taskPlan.stage==='first'?(taskPlan.totalMs>3600000&&ready?'interval':'final'):
       taskPlan.stage==='interval'?(ready?'second':''):taskPlan.stage==='second'?'final':'';
     if(stage)resetTaskTiming(state,{...taskPlan,stage});else reset(state,'focus');

@@ -1,4 +1,4 @@
-import {calendarCycleMs,calendarFocusBudget,calendarRestMs,calendarRhythm,canExtendCalendarTimer,dayKey,durationWords, normalizeSeriesSchedule, optionalCutoffPassed, repeatSettings, taskDroppedOn, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStatus, unfinishedPrerequisites} from './state.js';
+import {calendarCycleMs,calendarFocusBudget,calendarRestMs,calendarRhythm,canExtendCalendarTimer,dayKey,durationWords, normalizeSeriesSchedule, optionalCutoffPassed, repeatSettings, taskDroppedOn, taskIntervalRestMs, taskOccursOn, taskPriority, taskScheduleOn, taskStartsLater, taskStatus, unfinishedPrerequisites} from './state.js';
 
 export function calendarRestBands(minutes, offset=0, length=minutes, rhythm){
   const bands=[];
@@ -717,6 +717,7 @@ export const taskReminderHeld=(task,now=Date.now())=>task.reminderHold===true&&t
 
 export function focusTaskHolds(task,day,tasksById,now=Date.now()){
   const holds=[];
+  if(taskStartsLater(task,day))holds.push({kind:'start-after',day:task.startAfter});
   if(optionalCutoffPassed(task,day))holds.push({kind:'optional-cutoff'});
   if(taskReminderHeld(task,now))holds.push({kind:'reminder',at:task.reminderAt});
   if(task.snoozedUntil>day)holds.push({kind:'snoozed',day:task.snoozedUntil});
@@ -836,6 +837,7 @@ export function reserveTomorrowFocus(tasks,events,date,{taskId,start,minutes},pr
   if(!task||!Number.isInteger(start)||start<0||!Number.isInteger(minutes)||minutes<1||start+minutes>minutesPerDay){
     throw new Error('Choose a task and a focus block that fits within tomorrow.');
   }
+  if(taskStartsLater(task,day))throw new Error('This task is not available tomorrow. Choose another task.');
   const blocked=unavailableRanges(availability,date).find(range=>range.start<start+minutes&&range.end>start);
   if(blocked)throw new Error(`That time is unavailable (${blocked.name}). Choose a different time.`);
   const overlaps=tomorrowBusy(tasks,events,date,previous).filter(block=>block.start<start+minutes&&block.end>start);
@@ -885,7 +887,7 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     .sort((a,b)=>optionalOrder(a.task,b.task));
   const deferred=new Set();
   const optionalBookings=options?movable.filter(block=>block.task.optional&&block.start>=elapsed&&block.start<cutoff&&
-    (!block.task.deadline||block.task.deadline>=tomorrow)).flatMap(block=>{
+    !taskStartsLater(block.task,tomorrow)&&(!block.task.deadline||block.task.deadline>=tomorrow)).flatMap(block=>{
       const booking=calendarTaskBlock(block.task,block.blockId,block.occurrence);
       const rules=booking?.flexibility;
       return booking&&!booking.pinned&&rules?.mode!=='fixed'&&(rules?.mode!=='flexible'||rules.tomorrow)&&
@@ -910,7 +912,8 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     const booking=calendarTaskBlock(task,blockId,block.occurrence);
     if(!booking)continue;
     const {minutes,flexibility}=booking;
-    const details=detailsFor(block,minutes);
+    const held=taskStartsLater(task,day);
+    const details={...detailsFor(block,minutes),...(held?{startAfter:task.startAfter,deadline:task.deadline}:{})};
     if(booking.pinned){pinned.push(details);continue;}
     if(flexibility?.mode==='fixed')continue;
     const [earliest,latest]=limits(flexibility);
@@ -918,9 +921,9 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     const occupied=lostFrom!==null&&block.end>elapsed?
       busy.filter(item=>!item.task||key(item)!==key(block)):busy;
     const from=Math.max(elapsed,earliest);
-    let parts=findParts(occupied,from,latest,minutes,Boolean(options));
+    let parts=held?null:findParts(occupied,from,latest,minutes,Boolean(options));
     let requires=[];
-    if(!parts&&!task.optional&&optionalBookings.length){
+    if(!parts&&!held&&!task.optional&&optionalBookings.length){
       let available=occupied;
       const draftTomorrow=[...busyTomorrow],candidates=[];
       for(const {block:optional,booking} of optionalBookings){
@@ -948,7 +951,8 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
       }
     }
     let targetDay=day, reserved=busy;
-    if(!parts&&options&&(flexibility?.mode!=='flexible'||flexibility.tomorrow)&&(!task.optional||!task.deadline||task.deadline>=tomorrow)){
+    if(!parts&&options&&!taskStartsLater(task,tomorrow)&&(flexibility?.mode!=='flexible'||flexibility.tomorrow)&&
+      (!task.optional||!task.deadline||task.deadline>=tomorrow)){
       parts=findParts(busyTomorrow,Math.max(9*60,earliest),latest,minutes);
       if(parts){targetDay=tomorrow;reserved=busyTomorrow;}
     }

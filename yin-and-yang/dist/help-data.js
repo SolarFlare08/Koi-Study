@@ -406,8 +406,8 @@ export const helpTopics = [
   {id:'task-garden-readiness',group:'Tasks & projects',title:'Find out why a task is missing from Garden',
     summary:'Check the Garden focus queue section in a saved task’s editor.',
     steps:['Open the task in Planner and look for Garden focus queue beneath its name.',
-      'The section lists any snooze date, what you’re waiting for, unfinished prerequisite tasks, or a schedule without work today. It also shows when a task is complete or belongs to an archived project.',
-      'To make it ready sooner, update its snooze, Waiting for, Waiting on, or Schedule fields, then choose Save task. Reopen the editor to check the saved status.'],
+      'The section lists the Start after date, any snooze date, what you’re waiting for, unfinished prerequisite tasks, or a schedule without work today. It also shows when a task is complete or belongs to an archived project.',
+      'To make it ready sooner, update Start after, Snooze until, Waiting for, Waiting on, or Schedule, then choose Save task. Reopen the editor to check the saved status.'],
     action:'planner',actionLabel:'Open Planner',related:['tasks','focus-queue','waiting-for']},
   {
     id:'calendar-task-batch', group:'Calendar & planning', title:'Book several quick tasks as one block',
@@ -1055,6 +1055,15 @@ export const helpTopics = [
       'The sample includes timed task blocks that started in that week and have already ended, including missed blocks. An overnight booking counts once on its start date. The listed rhythm comes from the Calendar booking.',
       'A block counts as finished when recorded focus reaches its planned focus time or the task was checked off for that booking. Each row shows how many blocks were finished and how many were sampled.'],
     related:['block-focus','weekly-visual-timeline'],keywords:'finish rate sample size 5:1 short frequent breaks uninterrupted focus'
+  },
+  {id:'task-start-after',group:'Tasks & projects',title:'Set the first day you can start a task',
+    summary:'Set task availability while keeping the due date visible.',
+    steps:['Open a task in Planner or Calendar. Beside `Deadline`, set `Start after` to the first day you can work on it, then save. To remove the limit, clear the date.',
+      'Garden shows the task in its focus queue when the date arrives and the task is otherwise ready. `Plan tomorrow` shows it as a first task or shorter fallback only if it’s available tomorrow.',
+      '`Replan today` suggests times on or after the availability date. If neither today nor tomorrow works, the missed block stays under the blocks that couldn’t fit.',
+      'The due date and any existing Calendar bookings stay visible. The task editor flags a deadline that falls before the start date.'],
+    action:'planner',actionLabel:'Open Planner',related:['tomorrow','replan','tasks'],
+    keywords:'start after available from earliest date released availability garden queue deadline tomorrow shorter fallback'
   },
   {id:'weekly-deferred',group:'Calendar & planning',title:'Review tasks that keep getting moved',
     summary:'See where repeatedly moved work landed and decide how to handle it next.',

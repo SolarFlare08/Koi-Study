@@ -4,7 +4,7 @@ import {calendarCatalog,importFreshness} from './calendar-layers.js';
 import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyProjectProgress,weeklyRhythmFinishRates,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
 import {crochetSessionBlocks,loadCrochet} from './crochet.js';
 import {installWeeklyReviewPrint} from './weekly-review-print.js';
-import {dayCapacityModes,dayKey,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStatus,unfinishedPrerequisites} from './state.js';
+import {dayCapacityModes,dayKey,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStartsLater,taskStatus,unfinishedPrerequisites} from './state.js';
 import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
 import {handoffLink,nextFocusSubtask} from './session-handoff.js';
@@ -219,6 +219,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
           ${view==='inbox'?'':`<span class="planner-task-project">${project?icon('project'):icon('inbox')} ${escape(project?.name||'Inbox')}</span>`}
           ${priority===1?'<span class="task-importance-badge">★ Important</span>':priority<4?`<span class="planner-priority">P${priority}</span>`:''}
           ${task.deadline?`<span class="planner-deadline">Due ${plainDate(task.deadline)}</span>`:''}
+          ${!complete&&taskStartsLater(task,dayKey())?`<span>Available from ${plainDate(task.startAfter)}</span>`:''}
           ${!complete&&task.snoozedUntil>dayKey()?`<span>Snoozed until ${plainDate(task.snoozedUntil)}</span>`:''}
           ${task.reminderAt?'<span title="Reminder scheduled">◷</span>':''}
           ${task.comments?.length?`<span>${task.comments.length} ${task.comments.length===1?'comment':'comments'}</span>`:''}
@@ -1333,6 +1334,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       <h4>Work in dependency order</h4><ol class="milestone-dependency-list">${rows.map(node=>{
         const {task,linked,ready,hold,archived,unresolved,prerequisites,minutes}=node;
         const status=unresolved?'Blocked by dependency loop':archived?'Archived project':hold?.kind==='waiting'?`Waiting for ${hold.subject||'a response'}`:
+          hold?.kind==='start-after'?`Available from ${plainDate(hold.day)}`:
           hold?.kind==='snoozed'?`Snoozed until ${plainDate(hold.day)}`:prerequisites.length?'Blocked':ready?'Ready':'Scheduled for later';
         const source=task.projectId!==projectId?projectNames.get(task.projectId):'';
         const detail=[status,linked?'Linked task':'Prerequisite',source].filter(Boolean).join(' · ');
