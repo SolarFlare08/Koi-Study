@@ -2752,6 +2752,7 @@ function render(){
   syncFocusMode();
   if(app.dataset.calendarTheme!==state.calendarTheme){app.dataset.calendarTheme=state.calendarTheme;$('#calendar-theme').value=state.calendarTheme;}
   const clock=new Date();
+  if(activePanel==='focus-task')updateFocusPlanNow(clock);
   if(snapshotLayoutId&&!viewedGardenLayout()){
     snapshotLayoutId='';snapshotThrough='';updateGardenSnapshotLabel();renderedGardenGrowth=null;
   }
@@ -6521,7 +6522,7 @@ function focusPlanCalendar(date,tasks,events){
   const now=`<li class="focus-plan-now"><time datetime="${today}T${timeValue(range.now)}">${timeLabel(range.now)}</time><strong>Now</strong></li>`;
   const nowIndex=timed.findIndex(item=>item.at>range.now);
   return `${dayItems.length?`<section class="focus-plan-all-day" aria-label="All-day items"><h4>All day</h4>${dayItems.join('')}</section>`:''}
-    ${timed.length?`<ol class="focus-plan-timeline">${timed.map(({block,date,key},index)=>{
+    <ol class="focus-plan-timeline">${timed.map(({block,date,key},index)=>{
       const {event,task,ritual,blockId,occurrence}=block;
       const label=calendarBlockTimeLabel(block);
       const item=ritual?renderDailyRituals(key,[ritual],false):event?eventItem(event,label):
@@ -6529,11 +6530,41 @@ function focusPlanCalendar(date,tasks,events){
           taskColorAttributes(taskDisplayColor(task)),!openFocusBlock(block));
       const weekday=key===today?'':`<small>${escape(weekdayFormat.format(date))}</small>`;
       return `${index===nowIndex?now:''}<li><time datetime="${key}T${timeValue(block.start)}">${weekday}${timeLabel(block.start)}</time>${item}</li>`;
-    }).join('')}${nowIndex<0?now:''}</ol>`:'<p class="workspace-empty">No timed blocks in this window.</p>'}`;
+    }).join('')}${nowIndex<0?now:''}</ol>
+    ${timed.length?'':'<p class="workspace-empty">No timed blocks in this window.</p>'}`;
 }
-function scrollFocusPlanAgenda(panel){
-  const agenda=panel?.querySelector('.focus-plan-agenda'),timeline=agenda?.querySelector('.focus-plan-timeline');
-  if(timeline)agenda.scrollTop+=timeline.getBoundingClientRect().top-agenda.getBoundingClientRect().top-5;
+function scrollFocusPlanAgenda(panel,jumpToNow=false){
+  const agenda=panel?.querySelector('.focus-plan-agenda');
+  const target=agenda?.querySelector(jumpToNow?'.focus-plan-now':'.focus-plan-timeline');
+  if(target)agenda.scrollTop+=target.getBoundingClientRect().top-agenda.getBoundingClientRect().top-5;
+}
+
+function updateFocusPlanNow(clock){
+  const agenda=root.querySelector('.focus-plan-agenda'),marker=agenda?.querySelector('.focus-plan-now');
+  if(!marker)return;
+  const time=marker.firstElementChild,minute=clock.getHours()*60+clock.getMinutes();
+  const stamp=`${dayKey(clock)}T${timeValue(minute)}`;
+  if(time.dateTime===stamp)return;
+  time.dateTime=stamp;
+  time.textContent=timeLabel(minute);
+
+  const timeline=marker.parentElement;
+  const rows=[...timeline.children].filter(row=>row!==marker);
+  const next=rows.find(row=>row.firstElementChild.dateTime>stamp)||null;
+  if(next===marker.nextElementSibling)return;
+
+  const {top,bottom}=agenda.getBoundingClientRect();
+  const previous=marker.getBoundingClientRect();
+  const following=previous.top>=top&&previous.bottom<=bottom;
+  const anchor=following?null:rows.find(row=>row.getBoundingClientRect().bottom>top);
+  const anchorTop=anchor?.getBoundingClientRect().top;
+  timeline.insertBefore(marker,next);
+  if(anchor)agenda.scrollTop+=anchor.getBoundingClientRect().top-anchorTop;
+  if(following){
+    const position=marker.getBoundingClientRect();
+    if(position.bottom>bottom)agenda.scrollTop+=position.bottom-bottom+5;
+    else if(position.top<top)agenda.scrollTop+=position.top-top-5;
+  }
 }
 
 function focusTaskPicker(){
@@ -6575,7 +6606,7 @@ function focusTaskPicker(){
         <div class="focus-plan-window">
           <span>${focusPlanEarlier?5:2}h back · 7h ahead</span>
           <button type="button" class="text-button" id="focus-plan-earlier" aria-pressed="${focusPlanEarlier}" aria-label="Show up to 5 hours back">5h back</button>
-          <button type="button" class="text-button" id="focus-plan-now" aria-label="Return to the current time window">Now</button>
+          <button type="button" class="text-button" id="focus-plan-now">Jump to now</button>
         </div>
         <div class="focus-plan-agenda" tabindex="0" aria-label="Calendar around the current time">${focusPlanCalendar(date,tasks,events)}</div>
       </section>
@@ -12749,7 +12780,7 @@ root.addEventListener('click',e=>{
     if(btn.id==='focus-plan-earlier'||btn.id==='focus-plan-now'){
       focusPlanEarlier=btn.id==='focus-plan-earlier'&&!focusPlanEarlier;
       refreshPanel();
-      scrollFocusPlanAgenda(visiblePanel());
+      scrollFocusPlanAgenda(visiblePanel(),btn.id==='focus-plan-now');
       $(`#${btn.id}`)?.focus({preventScroll:true});
       return;
     }

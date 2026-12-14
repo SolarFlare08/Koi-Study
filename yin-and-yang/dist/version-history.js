@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.12',date:'2026-12-13',title:'Keep Now in view in Today’s plan',changes:[
+    'The Now marker updates as time passes. Browse earlier or later blocks without losing your place, then choose Jump to now to refresh the agenda and return to the marker.'
+  ]},
   {version:'7.1.11',date:'2026-12-13',title:'Open Today’s plan around the current time',changes:[
     'The agenda opens with two hours of recent blocks and seven hours ahead, even across midnight. Expand to five hours back or choose Now to reset the window.'
   ]},
