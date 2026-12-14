@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.16',date:'2026-12-13',title:'Choose what happens to displaced focus work',changes:[
+    'Start a different task during a booked block and choose whether to keep the plan, swap bookings, or move the remaining work to a previewed opening.'
+  ]},
   {version:'7.1.15',date:'2026-12-13',title:'Preview late starts for Calendar blocks',changes:[
     'Compare keeping the scheduled end with starting the full booked duration. Both choices preview the timer’s end, focus and break split, and any timed overlaps before you start.'
   ]},

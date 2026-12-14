@@ -1,4 +1,4 @@
-import {allDayEvents, calendarBlocks, calendarFocusKey, calendarTaskBlock, focusTaskHolds, focusTaskQueue, nextCalendarEntry, openFocusBlock, planningEventRanges, shiftDay, taskTimeFit, timeMinutes, timeValue, withCooldown} from './calendar.js';
+import {addTaskBlock, allDayEvents, calendarBlocks, calendarBlockDurationChange, calendarFocusKey, calendarTaskBlock, focusTaskHolds, focusTaskQueue, nextCalendarEntry, openFocusBlock, planningEventRanges, shiftDay, taskTimeFit, timeMinutes, timeValue, withCooldown} from './calendar.js';
 import {dayKey,remaining,taskOccursOn,taskPriority,taskStatus,unfinishedPrerequisites} from './state.js';
 import {scheduledRituals} from './daily-rituals.js';
 import {unavailableRanges} from './availability.js';
@@ -215,11 +215,12 @@ export function reminderBookingWindows(state,tasks,task,date,now=new Date()){
   return agendaGaps(tasks,[...state.calendarEvents,...rituals],state.availability,date,cutoff,state.planningCooldown,from);
 }
 
-export function nextGapForBlock(tasks,events,availability,source,minutes,now,cutoff,cooldown){
+export function nextGapForBlock(tasks,events,availability,source,minutes,now,cutoff,cooldown,{earliest=0,latest=cutoff,through}={}){
   const fromToday=Math.max(workdayStart,Math.ceil(minuteOfDay(now)));
   for(let offset=0;offset<=7;offset++){
     const date=shiftDay(now,offset),day=dayKey(date);
-    const ranges=agendaGaps(tasks,events,availability,date,cutoff,cooldown,offset?workdayStart:fromToday,source);
+    if(through&&day>through)break;
+    const ranges=agendaGaps(tasks,events,availability,date,Math.min(cutoff,latest),cooldown,Math.max(earliest,offset?workdayStart:fromToday),source);
     for(const range of ranges){
       for(let start=range.start;start+minutes<=range.end;start++){
         const time=new Date(day+'T'+timeValue(start));
@@ -228,6 +229,88 @@ export function nextGapForBlock(tasks,events,availability,source,minutes,now,cut
     }
   }
   return null;
+}
+
+function openBooking(block){
+  return {...block,blockId:block.blockId||null,slot:calendarTaskBlock(block.task,block.blockId,block.occurrence)};
+}
+
+export function displacedFocusPlan(state,tasks,target,now=new Date()){
+  const at=+now,day=dayKey(now);
+  const activeId=state.timer.block?.taskId||state.timer.replay?.at(-1)?.taskId||state.timer.taskSnapshot?.id;
+  const covering=calendarBlocks(tasks,now).filter(openFocusBlock).map(openBooking)
+    .filter(({slot})=>+slot.start<=at&&at<+slot.end);
+  const booked=covering.find(({task})=>task.id===activeId);
+  if(booked?.task===target||!booked&&covering.some(({task})=>task===target))return null;
+  const source=booked||covering[0];
+  if(!source)return null;
+  const {slot}=source,end=+slot.end;
+  const startAt=Math.ceil(at/minuteMs)*minuteMs,start=minuteOfDay(new Date(startAt));
+  const minutes=Math.max(0,Math.floor((end-startAt)/minuteMs));
+  const elapsed=slot.minutes-minutes;
+  const targetBookings=Array.from({length:8},(_,offset)=>shiftDay(now,offset)).flatMap(date=>
+    calendarBlocks([target],date).filter(openFocusBlock).map(openBooking));
+  const targetOverlap=targetBookings.some(({slot})=>+slot.start<end&&+slot.end>startAt);
+  const movable=minutes>0&&!targetOverlap&&!slot.pinned&&slot.flexibility?.mode!=='fixed'&&
+    end-+slot.start===slot.minutes*minuteMs&&dayKey(new Date(startAt))===day;
+  const plan={source,target,day,start,minutes,elapsed,end,swap:null,opening:null};
+  if(!movable){
+    plan.reason=slot.pinned||slot.flexibility?.mode==='fixed'?'The booked block is protected.':
+      targetOverlap?'The selected task already has overlapping booked time.':'There is no full minute left to reassign.';
+    return plan;
+  }
+
+  const policy=slot.flexibility;
+  const earliest=policy?.earliest?timeMinutes(policy.earliest):0;
+  const latest=policy?.latest?timeMinutes(policy.latest):dayMinutes;
+  const through=policy?.mode==='flexible'&&!policy.tomorrow?day:undefined;
+  const accepts=(date,minute)=>minute>=earliest&&minute+minutes<=latest&&(!through||date<=through);
+  const ritualEvents=Array.from({length:9},(_,offset)=>shiftDay(now,offset)).flatMap(date=>
+    scheduledRituals(state.ritualSchedules,date,'timed').map(kind=>{
+      const {time,minutes}=state.ritualSchedules[kind],start=+new Date(dayKey(date)+'T'+time);
+      return {id:kind,title:kind,start,end:start+minutes*minuteMs};
+    }));
+  const events=[...state.calendarEvents,...ritualEvents];
+  const other=targetBookings.find(({slot})=>+slot.start>=end);
+  plan.targetDay=taskOccursOn(target,now)?day:other?.slot.taskDay||day;
+  if(!other)plan.swap={other:null};
+  else if(!other.slot.pinned&&other.slot.flexibility?.mode!=='fixed'&&other.slot.minutes>=minutes&&
+    accepts(other.occurrence,minuteOfDay(other.slot.start))){
+    const replacement={taskId:target.id,blockId:other.blockId,occurrence:other.occurrence};
+    const minute=minuteOfDay(other.slot.start),date=shiftDay(other.slot.start,0);
+    if(agendaGaps(tasks,events,state.availability,date,Math.min(dayMinutes,minute+minutes),
+      state.planningCooldown,minute,replacement).some(gap=>gap.start===minute&&gap.end>=minute+minutes)){
+      plan.swap={other,date:other.occurrence,start:minute};
+    }
+  }
+  plan.opening=nextGapForBlock(tasks,events,state.availability,null,minutes,new Date(end),
+    timeMinutes(state.replanCutoff)||dayMinutes,state.planningCooldown,{earliest,latest,through});
+  return plan;
+}
+
+function clearFocusBooking({task,blockId,occurrence}){
+  if(blockId)task.blocks=task.blocks.filter(block=>block.id!==blockId);
+  else task.occurrenceTimes={...task.occurrenceTimes,[occurrence]:''};
+}
+
+export function applyDisplacedFocus(plan,choice){
+  const placement=choice==='swap'?plan.swap:choice==='move'?plan.opening:null;
+  if(!placement)return null;
+  const {source,target,day,start,minutes,elapsed}=plan;
+  if(elapsed)Object.assign(source.task,calendarBlockDurationChange(source.task,source.blockId,source.occurrence,elapsed));
+  else clearFocusBooking(source);
+  const swapped=choice==='swap'?placement.other:null;
+  if(swapped)clearFocusBooking(swapped);
+  if(placement.date){
+    const block=addTaskBlock(source.task,placement.date,timeValue(placement.start),minutes);
+    if(source.task.repeat&&source.task.repeat!=='none')block.taskDay=source.slot.taskDay;
+    if(source.slot.rhythm)block.rhythm=source.slot.rhythm;
+    if(source.slot.flexibility)block.flexibility=source.slot.flexibility;
+  }
+  const booking=addTaskBlock(target,day,timeValue(start),minutes);
+  if(swapped?.slot.rhythm||target.bookingRhythm)booking.rhythm=swapped?.slot.rhythm||target.bookingRhythm;
+  if(target.repeat&&target.repeat!=='none')booking.taskDay=swapped?.slot.taskDay||plan.targetDay;
+  return booking;
 }
 
 export function openingChoices(state,tasks,opening,now=new Date()){

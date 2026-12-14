@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {addTaskBlock,applyCalendarReplan,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,breakReturnWindow,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,applyDisplacedFocus,breakReturnWindow,catchUpWork,compareStudyWeeks,displacedFocusPlan,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {loadRitualSchedules} from '../dist/daily-rituals.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
@@ -9,6 +9,46 @@ import {calendarTaskLinks} from '../dist/project-planning.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('displacing booked work previews a buffered opening and swaps only the time left',()=>{
+  const day='2026-11-12',now=date(12,14,20),state=freshState();
+  const source={id:'lab',text:'Lab',date:day,time:'14:00',estimate:60,repeat:'daily'};
+  const target={id:'read',text:'Read',date:day,time:'17:00',estimate:45};
+  state.tasks=[source,target];
+  state.calendarEvents=[{...event('Class',date(12,15,5),date(12,16)),bufferBefore:5,bufferAfter:10}];
+  const plan=displacedFocusPlan(state,state.tasks,target,now);
+  assert.equal(plan.minutes,40);
+  assert.equal(plan.swap.start,17*60);
+  assert.deepEqual(plan.opening,{date:day,start:16*60+10});
+  assert.equal(source.occurrenceMinutes,undefined);
+  const newBooking=applyDisplacedFocus(plan,'swap');
+  assert.equal(source.occurrenceMinutes[day],20);
+  assert.deepEqual(source.blocks.map(({date,time,minutes,taskDay})=>[date,time,minutes,taskDay]),[[day,'17:00',40,day]]);
+  assert.equal(target.occurrenceTimes[day],'');
+  assert.equal(newBooking.time,'14:20');
+  assert.equal(newBooking.minutes,40);
+  assert.equal(source.estimate,60);
+  assert.equal(source.repeat,'daily');
+});
+
+test('pinned booked work offers no plan changes and an unscheduled swap keeps displaced work open',()=>{
+  const day='2026-11-12',now=date(12,14),state=freshState();
+  const source={id:'lab',text:'Lab',date:day,time:'14:00',estimate:60,pinnedOccurrences:[day]};
+  const target={id:'read',text:'Read',estimate:45};
+  state.tasks=[source,target];
+  assert.equal(displacedFocusPlan(state,state.tasks,source,now),null);
+  const pinned=displacedFocusPlan(state,state.tasks,target,now);
+  assert.match(pinned.reason,/protected/);
+  assert.equal(pinned.swap,null);
+  assert.equal(pinned.opening,null);
+  source.pinnedOccurrences=[];
+  const plan=displacedFocusPlan(state,state.tasks,target,now);
+  assert.equal(plan.swap.other,null);
+  assert.ok(applyDisplacedFocus(plan,'swap'));
+  assert.equal(source.occurrenceTimes[day],'');
+  assert.equal(source.blocks,undefined);
+  assert.equal(source.done,undefined);
+});
 
 test('early break fit respects calendar buffers and uses only reclaimed time on an open day',()=>{
   const now=date(12,14),until=+date(12,14,8);

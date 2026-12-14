@@ -51,7 +51,7 @@ import {installMiniTimer} from './mini-timer.js';
 import {installReferenceEditor} from './focus-reference.js';
 import {installCheckedOffDrag} from './checked-off-drag.js';
 import {calendarFocusBudget,calendarRhythm,calendarRhythms,durationWords,finishBreakEarly} from './state.js';
-import {breakReturnWindow,carryoverTaskBudget,focusPlanGaps} from './scheduling.js';
+import {applyDisplacedFocus,breakReturnWindow,carryoverTaskBudget,displacedFocusPlan,focusPlanGaps} from './scheduling.js';
 import {optionalCutoffPassed,taskDroppedOn} from './state.js';
 import {installCalendarResize,showCalendarDragTip} from './calendar-resize.js';
 import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from './calendar-day-canvas.js';
@@ -1658,6 +1658,12 @@ function requestTaskSelection(task,anchor){
     return false;
   }
   const current=focusedTask(),sessionId=current&&currentHandoffSession(current.id);
+  if(state.timer.block&&current?.id!==task.id){
+    if(!reviewFocusDisplacement(task,anchor,handoff=>{
+      if(saveUnbookedReplacement(task,handoff))finishDisplacedFocusStart('Started focus. The booked plan is in place.');
+    }))toast('Finish or reset the current Calendar timer before switching.');
+    return false;
+  }
   if(sessionId&&current.id!==task.id&&!state.timer.block&&!state.timer.mistakeId){
     focusSwitch={fromId:current.id,taskId:task.id,sessionId};
     openPanel('switch-focus-task',anchor);
@@ -1781,6 +1787,9 @@ function previewPromptSwitch(id,reviewed,location){
   checkCompletion();
   const now=new Date(),task=gardenFocusQueue(now).find(item=>item.id===id),timer=state.timer;
   if(!task)return {text:'That task is no longer ready. Run switch again to choose another task.'};
+  if(timer.block&&focusedTask(now)?.id!==id&&reviewFocusDisplacement(task,document.activeElement,handoff=>{
+    if(saveUnbookedReplacement(task,handoff))finishDisplacedFocusStart('Started focus. The booked plan is in place.');
+  }))return {text:'Review how to handle the booked focus block.'};
   if(timer.block||timer.sequence||timer.mistakeId||timer.status==='overtime'){
     const session=timer.block?'calendar block':timer.sequence?'routine':timer.mistakeId?'mistake retry':'overtime session';
     return {text:`Finish or reset the current ${session} before switching to ${task.text}.`};
@@ -3509,7 +3518,7 @@ function saveWaitingReply(form){
   closePanel();refreshTasks();confirmChange(message,undo,`Recorded a reply for ${task.text}`);
 }
 function action(fn){checkCompletion();fn();persist();render();wake();if(activePanel==='pagoda')refreshPanel();}
-function runPromptTimer(command,ms=0,taskId,pauseReason=''){
+function runPromptTimer(command,ms=0,taskId,pauseReason='',reviewed=false){
   const timed=ms>0;
   checkCompletion();
   const timer=state.timer;
@@ -3536,6 +3545,11 @@ function runPromptTimer(command,ms=0,taskId,pauseReason=''){
   if(command==='pause'&&timer.status!=='running')return 'There’s no running countdown to pause.';
   if(command==='start'&&timer.status==='running')return 'The countdown is already running.';
   if(timer.status==='overtime')return 'Finish overtime in Garden before starting another countdown.';
+  const focusTarget=task||focusedTask(now);
+  if(!reviewed&&focusTarget&&!timer.id&&(command==='focus'||command==='start'&&timer.mode==='focus')&&
+      reviewFocusDisplacement(focusTarget,document.activeElement,()=>toast(runPromptTimer(command,ms,taskId,pauseReason,true)))){
+    return 'Review how to handle the booked focus block.';
+  }
   const {activeTask,activeTaskDay,activeBundle}=state;
   const previous={activeTask,activeTaskDay,activeBundle,timer:structuredClone(timer)};
   if(timed){
@@ -3599,11 +3613,18 @@ function toggleFocusTimer(task,now=Date.now()){
     state.timer.calendarBlock={occurrence,blockId,taskDay};
   }
 }
-timerButton.onclick=()=>action(()=>{
+function runGardenTimer(){action(()=>{
   const overtime=state.timer.status==='overtime';
   toggleFocusTimer(focusedTask());
   announce(overtime?'Overtime recorded.':state.timer.status==='running'?`${state.timer.mode} timer started.`:'Timer paused.');
-});
+});}
+timerButton.onclick=()=>{
+  checkCompletion();
+  const task=focusedTask(),timer=state.timer;
+  if(task&&!timer.id&&!timer.block&&!timer.sequence&&timer.mode==='focus'&&
+      reviewFocusDisplacement(task,timerButton,runGardenTimer))return;
+  runGardenTimer();
+};
 $('#focus-subtasks').onclick=()=>openPanel('focus-subtasks',$('#focus-subtasks'));
 $('#focus-first-step').onclick=()=>{
   const button=$('#focus-first-step'),task=focusedTask();
@@ -5549,7 +5570,8 @@ function startClassFitTask(id,buffer){
   if(!task){updateClassFitResults();toast('The available time changed. Pick a task that still fits.');return;}
   startFittedFocus(task,taskTimeFit(task,slot.minutes,true).minutes,now,{buffer});
 }
-function startFittedFocus(task,minutes,now,{buffer,step,stepId}={}){
+function startFittedFocus(task,minutes,now,{buffer,step,stepId,reviewed=false}={}){
+  if(!reviewed&&!step&&!stepId&&reviewFocusDisplacement(task,timerButton,()=>startFittedFocus(task,minutes,new Date(),{buffer,reviewed:true})))return true;
   const {activeTask,activeTaskDay,activeBundle,timer}=state,oldBuffer=state.settings.classBuffer;
   const subtasks=task.subtasks;
   state.activeTask=task.id;state.activeTaskDay=dayKey(now);pauseBundleForTask(task.id);
@@ -6444,12 +6466,25 @@ function saveFocusPair(pair){
   return true;
 }
 function saveCalendarBlockFocus(task,blockId,occurrence,taskDay,timing,now,handoff){
+  const slot=calendarTaskBlock(task,blockId,occurrence);
+  return saveReplacementFocus(task,now,handoff,()=>startBlockFocus(state,task.id,timing.available,'ratio',now,occurrence,blockId||null,taskDay||occurrence,slot?.rhythm));
+}
+
+function saveUnbookedReplacement(task,handoff){
+  const now=Date.now();
+  return saveReplacementFocus(task,now,handoff,()=>{
+    state.activeTask=task.id;state.activeTaskDay=dayKey(new Date(now));
+    if(!startTaskTiming(state,task.id,taskFocusMinutes(task,now)))reset(state,'focus');
+    toggleFocusTimer(task,now);
+  });
+}
+
+function saveReplacementFocus(task,now,handoff,launch){
   const {activeTask,activeTaskDay,activeBundle,timer}=state,historyLength=state.history.length;
   const restoreHandoff=stageStoppingPoint(handoff);
   const skipped=record(state,'skipped',now);
   pauseBundleForTask(task.id);
-  const slot=calendarTaskBlock(task,blockId,occurrence);
-  startBlockFocus(state,task.id,timing.available,'ratio',now,occurrence,blockId||null,taskDay||occurrence,slot?.rhythm);
+  launch();
   if(persist())return {skipped};
   Object.assign(state,{activeTask,activeTaskDay,activeBundle,timer});
   state.history.length=historyLength;
@@ -6460,6 +6495,88 @@ function saveCalendarBlockFocus(task,blockId,occurrence,taskDay,timing,now,hando
 function calendarBlockRhythm(available,rhythm){
   const focus=calendarFocusBudget(available,rhythm),rest=available-focus;
   return `${durationWords(focus)} focus${rest?` + ${durationWords(rest)} rest`:''}`;
+}
+
+let pendingFocusDisplacement=null;
+function reviewFocusDisplacement(task,anchor,keep,handoff){
+  const plan=displacedFocusPlan(state,gardenTasks(),task);
+  if(!plan)return false;
+  const {id,status,mode}=state.timer;
+  pendingFocusDisplacement={taskId:task.id,plan,keep,handoff,timer:{id,status,mode}};
+  openPanel('focus-displacement',anchor);
+  return activePanel==='focus-displacement';
+}
+
+function displacementTime({date,start},minutes){
+  return promptBlockTime({date,start,minutes});
+}
+
+function focusDisplacementMarkup(){
+  const {plan,handoff}=pendingFocusDisplacement;
+  const {source,target,swap,opening,minutes}=plan;
+  const current=focusedTask(),sessionId=current&&currentHandoffSession(current.id);
+  const incoming=minutes?displacementTime({date:plan.day,start:plan.start},minutes):'';
+  return `${header('CALENDAR FOCUS','Change of plan?')}
+    <p><strong>${escape(source.task.text)}</strong> is booked until ${clockFormat.format(source.slot.end)}. You’re starting <strong>${escape(target.text)}</strong>.</p>
+    ${sessionId&&current.id!==target.id&&!handoff?stoppingPointField(current,{named:true}):''}
+    <div class="focus-displacement-options">
+      <div><button type="button" class="panel-primary" data-displaced-focus="keep">Keep the plan</button>
+        <p>Start ${escape(target.text)} and record it in Actual time.</p></div>
+      <div><button type="button" class="text-button" data-displaced-focus="swap" ${swap?'':'disabled'}>Swap tasks</button>
+        <p>${swap?.other?`${escape(target.text)} takes ${escape(incoming)}. ${escape(source.task.text)} gets ${escape(displacementTime(swap,minutes))}.`:
+          swap?`${escape(target.text)} takes ${escape(incoming)}. ${escape(source.task.text)} stays open without a replacement booking.`:
+          escape(plan.reason||'The other booking is protected or too short for the displaced time.')}</p></div>
+      <div><button type="button" class="text-button" data-displaced-focus="move" ${opening?'':'disabled'}>Find another slot</button>
+        <p>${opening?`${escape(target.text)} takes ${escape(incoming)}. ${escape(source.task.text)} moves to ${escape(displacementTime(opening,minutes))}.`:
+          escape(plan.reason||'No available slot fits the displaced time in the next seven days.')}</p></div>
+    </div><p class="event-error" data-displacement-error role="alert" hidden></p>`;
+}
+
+function focusDisplacementSignature(plan,choice){
+  const {source,day,start,minutes}=plan;
+  const placement=choice==='swap'?plan.swap:plan.opening;
+  return JSON.stringify([source.task.id,source.task.text,source.blockId,source.occurrence,+source.slot.start,+source.slot.end,day,start,minutes,
+    placement?.date,placement?.start,placement?.other?.blockId,placement?.other?.occurrence,Boolean(placement)]);
+}
+
+function finishDisplacedFocusStart(message,undo){
+  closePanel(false);
+  if(inSchedule())closeCalendar();
+  if(!durationForm.hidden)finishEdit();
+  refreshTasks();wake();timerButton.focus({preventScroll:true});
+  confirmChange(message,undo);
+}
+
+function applyFocusDisplacementChoice(choice){
+  const pending=pendingFocusDisplacement;
+  if(!pending)return;
+  checkCompletion();
+  const now=new Date(),target=gardenTasks().find(task=>task.id===pending.taskId),timer=state.timer;
+  const fail=message=>{const error=$('[data-displacement-error]');error.textContent=message;error.hidden=false;};
+  if(!target||target.done||taskDroppedOn(target,dayKey(now))||focusTaskHolds(target,dayKey(now),taskIndex(),+now).length){
+    return fail('That task is no longer available for focus.');
+  }
+  if(Object.entries(pending.timer).some(([key,value])=>timer[key]!==value))return fail('The timer changed. Close this panel and choose the task again.');
+  const input=visiblePanel().querySelector('[name="stopLocation"]'),location=input?.value;
+  const current=focusedTask(),sessionId=current&&currentHandoffSession(current.id);
+  const handoff=pending.handoff||(location?.trim()?{task:current,location,sessionId}:undefined);
+  if(choice==='keep'){closePanel(false);pending.keep(handoff);return;}
+  const plan=displacedFocusPlan(state,gardenTasks(),target,now);
+  if(!plan)return fail('This booking ended or changed. You can still keep the plan and start focus.');
+  if(focusDisplacementSignature(plan,choice)!==focusDisplacementSignature(pending.plan,choice)){
+    pending.plan=plan;refreshPanel();
+    if(input){const field=visiblePanel().querySelector('[name="stopLocation"]');if(field)field.value=location;}
+    fail('The available time changed. Review the updated choices.');return;
+  }
+  const fields=['blocks','occurrenceTimes','occurrenceMinutes'];
+  const captures=[plan.source.task,target].map(task=>captureTaskChange(task,fields));
+  const booking=applyDisplacedFocus(plan,choice);
+  if(!booking)return fail('That option is no longer available.');
+  const undo=groupScheduleUndos(captures.map(capture=>capture()).filter(Boolean));
+  if(!saveCalendarBlockFocus(target,booking.id,booking.date,booking.taskDay,{available:plan.end-now},+now,handoff)){
+    undo(state);return fail('The plan and timer could not be saved. Try again.');
+  }
+  finishDisplacedFocusStart(choice==='swap'?'Tasks swapped. Focus started.':'Displaced work rebooked. Focus started.',undo);
 }
 
 const lateBlockChoices={end:'Keep end time',full:'Keep full duration'};
@@ -6702,11 +6819,11 @@ function focusTaskPicker(){
     const dateLabel=todayStart!==undefined?timeLabel(todayStart):booked?`Booked ${shortScheduleDate(booked)}`:
       next===today?'Due today':next>today?shortScheduleDate(next):'No time set';
     const details=[dateLabel,holdLabel,task.estimate?minutesLabel(task.estimate):''].filter(Boolean).join(' · ');
-    const canSelect=ready&&(!state.timer.block||ordering);
+    const canSelect=ready&&(!state.timer.block||task.id!==current?.id);
     const completionDay=repeats(task)&&next&&todayStart===undefined?new Date(next+'T12:00:00'):date;
     return `<li class="focus-queue-row" data-queue-id="${id}" data-important="${taskPriority(task)===1}">
       ${ordering?'<span class="focus-queue-grip" aria-hidden="true" title="Drag to reorder">⠿</span>':''}
-      <button type="button" ${canSelect?`data-focus-task="${id}" aria-pressed="${selected}" ${state.timer.block?'disabled':''}`:`data-edit-focus-plan-task="${id}" aria-haspopup="dialog"`}>
+      <button type="button" ${canSelect?`data-focus-task="${id}" aria-pressed="${selected}"`:`data-edit-focus-plan-task="${id}" aria-haspopup="dialog"`}>
         <span><strong>${taskPriority(task)===1?'<span class="focus-plan-important">★ <span class="sr-only">Important </span></span>':''}${title}</strong><small>${escape(details)}</small></span>
         ${due?`<span class="focus-plan-late">Overdue · ${escape(shortScheduleDate(due))}</span>`:selected?'<span class="task-current-indicator" aria-hidden="true">Current</span>':''}
       </button>
@@ -7328,6 +7445,7 @@ function panelContent(id){
       <button type="submit" class="panel-primary">Download PNG</button></div>
       <p id="postcard-status" role="status" hidden></p></form>`;
   if(id==='focus-task')return focusTaskPicker();
+  if(id==='focus-displacement')return focusDisplacementMarkup();
   if(id==='switch-focus-task'){
     const source=state.tasks.find(task=>task.id===focusSwitch?.fromId);
     const target=state.tasks.find(task=>task.id===focusSwitch?.taskId);
@@ -7790,6 +7908,7 @@ function closePanel(restore=true,taskEditsResolved=false){
     returnToCaptureInbox=false;openCaptureInbox(false);return;
   }
   const closed=activePanel,wasEvening=closed==='evening-lights';
+  if(closed==='focus-displacement')pendingFocusDisplacement=null;
   const discardFocusPreview=closed==='focus-replay'&&focusCorrectionPreview;
   if(discardFocusPreview)focusCorrectionPreview=null;
   const resumeToday=restore&&takeTodayBlockReturn();
@@ -12969,9 +13088,10 @@ root.addEventListener('click',e=>{
     return;
   }
   if(btn.id==='reset-focus-order'){saveFocusOrder([]);return;}
+  if(btn.dataset.displacedFocus){applyFocusDisplacementChoice(btn.dataset.displacedFocus);return;}
   if(btn.dataset.focusTask){
     const task=gardenFocusQueue().find(item=>item.id===btn.dataset.focusTask);
-    if(!task||state.timer.block)return;
+    if(!task)return;
     if(!requestTaskSelection(task,currentTaskButton))return;
     closePanel(false);refreshTasks();
     timerButton.focus({preventScroll:true});
@@ -13043,16 +13163,19 @@ root.addEventListener('click',e=>{
       const warning=stop.querySelector('[role="alert"]');
       warning.textContent='The focus session changed. Reopen the block to review the switch.';warning.hidden=false;return;
     }
-    const result=saveCalendarBlockFocus(task,block,occurrence,taskDay,timing,now,
-      stop?{task:source,location:where,sessionId:stop.dataset.sessionId}:undefined);
-    if(!result)return;
-    closePanel(false);
-    if(inSchedule())closeCalendar();
-    if(!durationForm.hidden)finishEdit();
-    refreshTasks();wake();
-    $('#toggle-timer').focus({preventScroll:true});
-    const message=result.skipped?'Block focus started. The previous session was skipped.':'Block focus started.';
-    toast(message);announce(message+(hasHandoff(task)||task?.reference?' Open Deskscape for saved focus context.':''));
+    const anchor=lastAnchor,handoff=source?{task:source,location:where,sessionId:stop.dataset.sessionId}:undefined;
+    const launch=stopPoint=>{
+      const startedAt=Date.now(),late=lateBlockStartOptions(state,task,block,occurrence,startedAt);
+      if(late?(!choice||reviewed!==lateBlockReviewKey(late,choice)):choice){
+        openCalendarBlock(anchor);announce('Review the updated start timing and overlaps.');return;
+      }
+      const fresh=late?late[choice]:blockFocusTiming(task,block,occurrence,startedAt);
+      if(!fresh?.available){toast('This booking is no longer available to start.');return;}
+      const result=saveCalendarBlockFocus(task,block,occurrence,taskDay,fresh,startedAt,stopPoint);
+      if(result)finishDisplacedFocusStart(result.skipped?'Block focus started. The previous session was skipped.':'Block focus started.');
+    };
+    if(!reviewFocusDisplacement(task,anchor,launch,handoff))launch(handoff);
+    return;
   }
   if(btn.id==='panel-timer-toggle')$('#toggle-timer').click();
   if(btn.id==='timer-notifications')toggleNotifications();
@@ -13486,6 +13609,9 @@ root.addEventListener('submit',e=>{
     if(!task||task.waitingFor||waitingOn(task).length||taskStatus(task)==='done'){
       fail('That task is no longer available.');return;
     }
+    if(timer.mode==='focus'&&timer.status==='running'&&reviewFocusDisplacement(task,currentTaskButton,()=>{
+      if(saveTaskSelection(task,undefined,{settleFirst:false,handoff:{task:source,location,sessionId}}))finishDisplacedFocusStart('Switched focus. The booked plan is in place.');
+    },{task:source,location,sessionId}))return;
     if(!saveTaskSelection(task,undefined,{settleFirst:false,handoff:{task:source,location,sessionId}})){
       fail('Could not save the task switch.');return;
     }
