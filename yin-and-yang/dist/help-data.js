@@ -402,6 +402,15 @@ export const helpTopics = [
       'To make it ready sooner, update its snooze, Waiting for, Waiting on, or Schedule fields, then choose Save task. Reopen the editor to check the saved status.'],
     action:'planner',actionLabel:'Open Planner',related:['tasks','focus-queue','waiting-for']},
   {
+    id:'calendar-task-batch', group:'Calendar & planning', title:'Book several quick tasks as one block',
+    summary:'Group open tasks into one Calendar booking and check them off under one Garden timer.',
+    steps:['In Calendar, choose `Batch tasks`. Select two to ten open one-time tasks with no upcoming booking. Name the block and set its date, start, and duration. Tasks without an estimate contribute 10 minutes to the suggestion.',
+      'Review any overlaps and choose `Book batch`. The new block contains a linked checklist. Open it and choose `Start focus` or a late-start option.',
+      'Garden opens `Batch checklist` beside the timer. Check off each task as you finish it. The next unfinished task is highlighted and the timer continues. Checkoffs update the original tasks in Planner. The batch is marked complete after its last task.'],
+    tip:'Batched tasks stay out of Garden’s automatic focus queue while their batch is booked. The timer records one session for the batch.',
+    action:'calendar',actionLabel:'Open Calendar',related:['calendar','block-focus','task-bundles'],keywords:'batch quick tasks group errands checklist timer'
+  },
+  {
     id:'task-bundles', group:'Tasks & projects', title:'Work through a task bundle in order',
     summary:'Group existing tasks and pick up where you left off across focus sessions.',
     steps:['Open Planner → `Task bundles` → `New bundle`. Name it and add saved tasks in the order you want. Use the arrows to change the order.',

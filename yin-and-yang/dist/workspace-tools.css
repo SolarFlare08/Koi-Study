@@ -298,6 +298,20 @@
 .focus-displacement-options { display: grid; gap: 7px; margin-block: 10px; }
 .focus-displacement-options > div { padding: 8px 10px; border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-raised); }
 .focus-displacement-options p { margin: 5px 0 0; color: var(--surface-muted); font-size: 12px; overflow-wrap: anywhere; }
+.task-batch-form fieldset { min-width: 0; margin: 8px 0 12px; border: 1px solid var(--surface-line); border-radius: 8px; }
+.task-batch-options { display: grid; gap: 4px; max-height: min(25vh,220px); overflow: auto; scrollbar-width: thin; }
+.task-batch-options label { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 7px; align-items: center; padding: 5px 6px; border-radius: 5px; background: var(--surface-field); }
+.task-batch-options span, #focus-task-batch li span { overflow-wrap: anywhere; }
+.task-batch-options small, .task-batch-form [data-batch-total] { color: var(--surface-muted); font-size: 11px; }
+#focus-task-batch { padding: 5px 8px; border: 1px solid var(--surface-line); border-radius: 7px; background: var(--surface-field); font-size: 12px; }
+#focus-task-batch summary { cursor: pointer; }
+#focus-task-batch summary small { margin-inline-start: 8px; color: var(--surface-muted); }
+#focus-task-batch ul { display: grid; gap: 2px; max-height: min(22vh,160px); overflow: auto; scrollbar-width: thin; margin: 5px 0 0; padding: 0; list-style: none; }
+#focus-task-batch li label { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 6px; padding: 3px; }
+#focus-task-batch input:checked + span { text-decoration: line-through; color: var(--surface-muted); }
+#focus-task-batch [data-batch-next] { background: var(--surface-raised); border-radius: 4px; }
+#focus-task-batch .batch-next { color: var(--ui-accent); }
+#focus-task-batch li:not([data-batch-next]) .batch-next { visibility: hidden; }
 #extend-running-block { margin: 5px 0; }
 .focus-timer-context { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: min(300px,85vw); margin: 5px 0; padding: 6px 9px; border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-paper); color: var(--surface-ink); text-align: left; text-shadow: none; font-size: 11px; }
 #focus-wrap-preview { margin: 5px 0; font-size: 11px; line-height: 1.4; }

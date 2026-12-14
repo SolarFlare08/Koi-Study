@@ -80,6 +80,10 @@
         <div id="focus-pair" hidden><span>Also focusing on <strong></strong></span>
           <button id="handoff-focus-pair" class="paired-handoff-button" type="button" aria-haspopup="dialog">Handoff</button>
           <button id="finish-focus-pair" type="button">Finish</button><button id="remove-focus-pair" type="button">Remove</button></div>
+        <details id="focus-task-batch" hidden>
+          <summary><span>Batch checklist</span><small data-batch-progress></small></summary>
+          <ul aria-label="Tasks in this booking"></ul>
+        </details>
         <button id="pick-up-here" type="button" aria-controls="focus-pick-up" aria-expanded="false" hidden>
           <span data-icon="sidebar" aria-hidden="true"></span><span>Deskscape</span>
           <span id="deskscape-summary"></span><span class="deskscape-chevron" data-icon="down" aria-hidden="true"></span>
@@ -279,6 +283,7 @@
           <div class="calendar-toolbar-actions">
             <button id="calendar-opening-review" type="button" aria-haspopup="dialog" hidden>Review opening</button>
             <button id="calendar-batch" type="button">Move blocks…</button>
+            <button id="book-task-batch" type="button" aria-haspopup="dialog">Batch tasks</button>
             <button id="calendar-brush" type="button" aria-expanded="false">Paint blocks</button>
             <div id="calendar-activity-mode" role="group" aria-label="Schedule source" hidden>
               <button type="button" data-calendar-activity="planned" aria-pressed="true">Planned</button>

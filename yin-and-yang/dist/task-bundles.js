@@ -1,3 +1,10 @@
+export const taskBatchLimit=10;
+
+export function taskBatchIds(value,parentId){
+  if(!Array.isArray(value))return [];
+  return [...new Set(value.filter(id=>typeof id==='string'&&id&&id!==parentId))].slice(0,taskBatchLimit);
+}
+
 export function loadTaskBundles(value){
   const bundles=new Map();
   for(const item of Array.isArray(value)?value:[]){

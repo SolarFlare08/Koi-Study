@@ -28,7 +28,7 @@ import {loadDayTemplates} from './calendar-day-templates.js';
 import {calendarColor,customCalendarColor,customColorStyle,loadCalendarImports,loadCalendars,loadHiddenCalendars,calendarTheme} from './calendar-layers.js';
 import {handoffLink,journalPassage,loadTaskHandoffs,sessionHandoff} from './session-handoff.js';
 import {loadMistakes} from './mistake-notebook.js';
-import {loadTaskBundles} from './task-bundles.js';
+import {loadTaskBundles,taskBatchIds} from './task-bundles.js';
 import {blockFlexibility,waitingForRecord} from './task-readiness.js';
 import {loadWeeklyReflections} from './journal-patterns.js';
 import {loadSubscriptions} from './subscriptions.js';
@@ -155,6 +155,38 @@ export function recordTaskCompletion(state, task, checked, occurrence = new Date
   return undo;
 }
 
+export function createTaskBatch({title,date,time,minutes,taskIds},id=crypto.randomUUID()){
+  const ids=taskBatchIds(taskIds,id);
+  if(ids.length<2||!isDay(date)||!isTime(time)||!Number.isInteger(minutes)||minutes<1||minutes>1440)return null;
+  return loadTask({id,text:title.trim().slice(0,100)||'Quick tasks',date,time,estimate:minutes,
+    done:false,repeat:'none',bookingRhythm:'uninterrupted',batchTaskIds:ids});
+}
+
+export function isTaskBatchMember(task,date=new Date()){
+  return Boolean(task&&!task.skipped&&!task.batchTaskIds?.length&&
+    (!task.repeat||task.repeat==='none')&&!taskDroppedOn(task,dayKey(date)));
+}
+
+export function setTaskBatchItem(state,batchId,taskId,checked,now=Date.now()){
+  const batch=state.tasks.find(item=>item.id===batchId),task=state.tasks.find(item=>item.id===taskId);
+  const date=new Date(now);
+  if(!batch?.batchTaskIds?.includes(taskId)||!isTaskBatchMember(task,date)||task.done===checked)return null;
+  const itemUndo=recordTaskCompletion(state,task,checked,date,now);
+  const finishBatch=captureTaskChange(batch,['done','completedOn','completions']);
+  const members=state.tasks.filter(item=>batch.batchTaskIds.includes(item.id)&&isTaskBatchMember(item,date));
+  const finished=members.length>0&&members.every(item=>item.done);
+  if(finished!==batch.done)completeTask(batch,finished,date);
+  const batchUndo=finishBatch();
+  const apply=(latest,change,parent,rollback)=>{
+    if(!change(latest))return false;
+    if(parent&&!parent(latest)){rollback(latest);return false;}
+    return true;
+  };
+  const undo=latest=>apply(latest,itemUndo,batchUndo,itemUndo.redo);
+  undo.redo=latest=>apply(latest,itemUndo.redo,batchUndo?.redo,itemUndo);
+  return undo;
+}
+
 export const taskCalendarColors={jade:'Jade',lake:'Lake blue',plum:'Plum',rose:'Rose',amber:'Amber',clay:'Terracotta'};
 export const taskTypes={
   admin:{label:'Admin',color:'clay'},
@@ -218,8 +250,10 @@ export function createsDependencyCycle(taskId, prerequisiteIds, tasksById) {
 
 function loadTask(task) {
   const repeat = Object.hasOwn(taskFrequencies,task.repeat) ? task.repeat : 'none';
+  const batchTaskIds=taskBatchIds(task.batchTaskIds,task.id);
   return {
     id:task.id, text:task.text, done:task.done,
+    ...(batchTaskIds.length?{batchTaskIds}:{}),
     ...(repeat==='none'&&!task.done&&task.skipped===true?{skipped:true}:{}),
     description:typeof task.description === 'string' ? task.description : '',
     ...(Array.isArray(task.journalEntryIds)?{journalEntryIds:[...new Set(task.journalEntryIds.filter(id=>typeof id==='string'&&id))]}:{}),

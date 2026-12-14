@@ -14,10 +14,10 @@ import {currentFocusPause,editFocusPause,loadReplay,previewFocusCorrection,setPa
 import {handoffLink,journalPassage,sessionHandoff,nextFocusSubtask,saveSessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
 import {carryoverTaskHandoff,focusFollowUpBudget,openFollowUpTask,scheduleFocusFollowUp} from './focus-follow-up.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
-import {countdownFinishTime,focusCompletionTaskId,pendingTaskCompletion} from './state.js';
+import {countdownFinishTime,createTaskBatch,focusCompletionTaskId,isTaskBatchMember,pendingTaskCompletion,setTaskBatchItem} from './state.js';
 import {installExamPlans} from './exam-plans.js';
 import {installMistakeNotebook,mistakeSource,needsRetry} from './mistake-notebook.js';
-import {bundleProgress,installBundleEditor} from './task-bundles.js';
+import {bundleProgress,installBundleEditor,taskBatchLimit} from './task-bundles.js';
 import {guardWindowClose,saveStatus} from './save-status.js';
 import {CAPTURE_PREFIX, bindCaptureDraft, cleanCaptureContext, readCaptures, saveCapture, storeCapture} from './capture.js';
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskBlock,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from './day-recap.js';
@@ -1517,7 +1517,8 @@ function focusOrderPins(date){
 }
 function gardenFocusQueue(date=new Date(),tasks=gardenTasks(),tasksById=taskIndex()){
   const parked=new Set(state.courseSessions.map(item=>item.timer.courseContext.taskId));
-  return focusTaskQueue(parked.size?tasks.filter(task=>!parked.has(task.id)):tasks,date,focusOrderPins(date),tasksById);
+  const reserved=reservedBatchTasks(state.tasks,date);
+  return focusTaskQueue(tasks.filter(task=>!parked.has(task.id)&&!reserved.has(task.id)),date,focusOrderPins(date),tasksById);
 }
 function pinnedFirstTask(date=new Date()){
   const day=dayKey(date),pin=state.tomorrowPin?.day===day?state.tomorrowPin:state.tomorrowPlan?.day===day?state.tomorrowPlan:null;
@@ -1608,6 +1609,8 @@ function focusedTask(date=new Date()){
   if(state.timer.courseContext)return state.tasks.find(task=>task.id===state.timer.courseContext.taskId);
   if(state.timer.mistakeId)return state.tasks.find(task=>task.id===state.timer.taskSnapshot?.id);
   if(state.timer.block)return state.tasks.find(task=>task.id===state.timer.block.taskId&&!task.waitingFor);
+  const timedBatch=state.timer.id&&state.timer.mode==='focus'&&state.tasks.find(task=>task.id===state.timer.taskSnapshot?.id&&task.batchTaskIds?.length);
+  if(timedBatch)return timedBatch;
   const plan=state.timer.taskPlan;
   const planned=plan&&plan.stage!=='final'&&state.tasks.find(task=>task.id===plan.taskId&&!task.skipped&&!task.waitingFor&&!taskReminderHeld(task,+date)&&!taskDroppedOn(task,dayKey(date))&&taskStatus(task,date)!=='done');
   if(planned)return planned;
@@ -2683,6 +2686,60 @@ function pickupTask(task=focusedTask()){
   const previous=resumeTaskId||recent?.replay?.at(-1)?.taskId||recent?.taskId;
   return state.tasks.find(item=>item.id===previous);
 }
+
+function taskBatchEntries(batch){
+  const tasks=taskIndex(),date=new Date();
+  return batch.batchTaskIds.map(id=>{
+    const item=tasks.get(id);
+    const task=isTaskBatchMember(item,date)?item:null;
+    return {id,task};
+  });
+}
+
+function batchBookingSummary(batch){
+  const entries=taskBatchEntries(batch);
+  return `<details class="calendar-resume-context"><summary>Batch checklist · ${entries.filter(({task})=>task?.done).length}/${entries.filter(({task})=>task).length} done</summary>
+    <ul>${entries.map(({task})=>`<li>${escape(task?.text||'Task unavailable')}${task?.done?' · Done':''}</li>`).join('')}</ul></details>`;
+}
+
+let batchChecklistKey='';
+function renderTaskBatchChecklist(batch){
+  const details=$('#focus-task-batch');
+  details.hidden=!batch?.batchTaskIds?.length;
+  if(details.hidden){delete details.dataset.batchId;return;}
+  if(details.dataset.batchId!==batch.id){details.dataset.batchId=batch.id;details.open=true;}
+  const entries=taskBatchEntries(batch),available=entries.filter(({task})=>task);
+  const done=available.filter(({task})=>task.done).length;
+  const next=available.find(({task})=>!task.done)?.id;
+  const progress=details.querySelector('[data-batch-progress]'),list=details.querySelector('ul');
+  const label=`${done} of ${available.length} done`;
+  if(progress.textContent!==label)progress.textContent=label;
+  const key=JSON.stringify([batch.id,entries.map(({id,task})=>[id,task?.text])]);
+  if(key!==batchChecklistKey){
+    const focused=list.contains(document.activeElement)&&document.activeElement.dataset.batchItem;
+    list.innerHTML=entries.map(({id,task})=>`<li><label><input type="checkbox" data-batch-item="${escape(id)}" ${task?'':'disabled'}>
+      <span>${escape(task?.text||'Task unavailable')}</span><small class="batch-next">Next</small></label></li>`).join('');
+    batchChecklistKey=key;
+    if(focused)(list.querySelector(`[data-batch-item="${CSS.escape(focused)}"]`)||details.querySelector('summary')).focus({preventScroll:true});
+  }
+  list.querySelectorAll('input').forEach((input,index)=>{
+    const {id,task}=entries[index];
+    input.checked=Boolean(task?.done);
+    input.closest('li').toggleAttribute('data-batch-next',id===next);
+  });
+}
+
+$('#focus-task-batch').addEventListener('change',event=>{
+  const input=event.target,batch=focusedTask();
+  if(!input.dataset.batchItem||batch?.id!==event.currentTarget.dataset.batchId)return;
+  const task=state.tasks.find(item=>item.id===input.dataset.batchItem);
+  const undo=setTaskBatchItem(state,batch.id,input.dataset.batchItem,input.checked);
+  if(!undo){renderTaskBatchChecklist(batch);return;}
+  if(!persist()){undo(state);renderTaskBatchChecklist(batch);return;}
+  if(input.checked)animateTaskCompletion(input);
+  refreshTasks();
+  confirmChange(`${task.text} ${task.done?'completed':'reopened'}.`,undo);
+});
 function closePickup(restoreFocus=false){
   pickupPanel.hidden=true;
   delete pickupPanel.dataset.taskId;
@@ -2887,6 +2944,7 @@ function render(){
   list.hidden=!subtasks.length||Boolean(t.mistakeId);
   const checklist=`Subtasks · ${subtasks.filter(item=>item.done).length}/${subtasks.length}`;
   if(list.textContent!==checklist)list.textContent=checklist;
+  renderTaskBatchChecklist(task);
   renderFirstStep(task);
   const extra=$('#focus-overtime');
   extra.hidden=t.mode!=='focus'||Boolean(t.block||t.sequence||t.mistakeId||t.taskPlan?.setupStepId)||overtime;
@@ -6340,6 +6398,7 @@ function calendarBlockPreview(){
     ${slot?.pinned?`<p class="study-block-pin-status">${icon('pin')} <strong>Pinned</strong> · Kept in place by planning tools</p>`:''}
     <p id="block-focus-time"></p>
     <p id="block-actual-focus"></p>
+    ${task?.batchTaskIds?.length?batchBookingSummary(task):''}
     ${slot?`<label class="event-field" for="calendar-booking-rhythm">Block rhythm
       <select id="calendar-booking-rhythm">${Object.entries(calendarRhythms).map(([key,{label}])=>
         `<option value="${key}" ${calendarRhythm(slot.rhythm)===key?'selected':''}>${label}</option>`).join('')}</select>
@@ -6743,7 +6802,7 @@ function focusPlanCalendar(date,tasks,events){
   const eventItem=(event,label)=>calendarItem(event.title,label,`data-focus-plan-block data-calendar-event="${escape(event.id)}" data-event-day="${escape(eventOccurrenceDay(event))}"`,calendarEventAppearance(event));
   const dayItems=allDayEvents(events,date).map(event=>eventItem(event,'All day'));
   if(showTasks){
-    for(const task of calendarAllDayTasks(tasks,date,true)){
+    for(const task of unbatchedAllDayTasks(tasks,date,true)){
       dayItems.push(calendarItem(task.text,'All day',`data-edit-focus-plan-task="${escape(task.id)}"`,taskColorAttributes(taskDisplayColor(task)),taskStatus(task,date)==='done'));
     }
     const ritualsToday=renderDailyRituals(today,scheduledRituals(state.ritualSchedules,date,'allDay'),false);
@@ -7445,6 +7504,7 @@ function panelContent(id){
       <button type="submit" class="panel-primary">Download PNG</button></div>
       <p id="postcard-status" role="status" hidden></p></form>`;
   if(id==='focus-task')return focusTaskPicker();
+  if(id==='task-batch')return taskBatchMarkup();
   if(id==='focus-displacement')return focusDisplacementMarkup();
   if(id==='switch-focus-task'){
     const source=state.tasks.find(task=>task.id===focusSwitch?.fromId);
@@ -7948,6 +8008,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   wake();
 }
 function refreshPanel(){
+  if(activePanel==='task-batch')return;
   if(activePanel==='garden-studio'||activePanel==='capture'||taskEditorConflict.open||hasUnsavedTaskEdits()||hasUnsavedEventEdits())return;
   if(!activePanel||activePanel==='music'||activePanel==='waiting-reply'||activePanel==='focus-replay'&&$('#focus-correction')?.open)return;
   const p=visiblePanel();
@@ -8978,7 +9039,7 @@ function renderPlannerDays(now=new Date()){
     const key=dayKey(date),current=key===today;
     const from=+shiftDay(date,0)-180*60000,to=+shiftDay(date,1)+180*60000;
     const nearbyEvents=eventRanges.filter(({start,end,recurring})=>start<to&&(recurring||end>from)).map(({event})=>event);
-    const allDay=actual?[]:calendarAllDayTasks(tasks,date,showCompleted);
+    const allDay=actual?[]:unbatchedAllDayTasks(tasks,date,showCompleted);
     const imports=actual?[]:allDayEvents(nearbyEvents,date);
     const create=workspace==='calendar'&&!actual;
     const stamp=`<span>${current?'Today':date.toLocaleDateString([],{weekday:'short'})}</span><strong>${date.getDate()}</strong>`;
@@ -10522,6 +10583,94 @@ function calendarDraft(){
   const now=new Date(), key=dayKey(date);
   const minute=key===dayKey(now)?Math.min(23*60+45,Math.ceil((now.getHours()*60+now.getMinutes())/15)*15):9*60;
   return {date:key,time:timeValue(minute)};
+}
+
+function taskHasFutureBooking(task,now){
+  const primary=task.date&&calendarTaskBlock(task,null,task.date);
+  return primary&&primary.end>now||task.blocks?.some(block=>calendarTaskBlock(task,block.id,block.date)?.end>now);
+}
+
+function unbatchedAllDayTasks(tasks,date,showCompleted){
+  const parents=tasks.filter(task=>task.batchTaskIds?.length);
+  const members=new Set(calendarBlocks(parents,date).flatMap(({task})=>task.batchTaskIds));
+  return calendarAllDayTasks(tasks,date,showCompleted).filter(task=>!members.has(task.id));
+}
+
+function reservedBatchTasks(tasks,now){
+  const active=state.timer.block?.taskId||state.timer.taskSnapshot?.id;
+  return new Set(tasks.flatMap(task=>task.batchTaskIds?.length&&!task.done&&!task.skipped&&
+    !state.projects.some(project=>project.id===task.projectId&&project.archived)&&
+    (state.timer.id&&active===task.id||taskHasFutureBooking(task,now))?task.batchTaskIds:[]));
+}
+
+function taskBatchCandidates(now=new Date()){
+  const tasks=gardenTasks(),reserved=reservedBatchTasks(tasks,now),byId=taskIndex();
+  return tasks.filter(task=>!task.done&&isTaskBatchMember(task,now)&&!reserved.has(task.id)&&
+    !taskHasFutureBooking(task,now)&&!focusTaskHolds(task,dayKey(now),byId,+now).length)
+    .sort((a,b)=>(a.estimate||10)-(b.estimate||10)||a.text.localeCompare(b.text));
+}
+
+function taskBatchMarkup(){
+  const {date,time}=calendarDraft(),tasks=taskBatchCandidates();
+  return `${header('CALENDAR','Batch tasks')}
+    ${tasks.length<2?'<p>Add at least two open, unbooked tasks to create a batch.</p>':`
+    <form id="task-batch-form" class="task-batch-form">
+      <label class="event-field">Block name<input name="title" maxlength="100" value="Quick tasks"></label>
+      <fieldset><legend>Choose 2–${taskBatchLimit} tasks</legend>
+        <label class="event-field">Find a task<input name="filter" type="search"></label>
+        <div class="task-batch-options">${tasks.map(task=>`<label data-batch-option>
+          <input type="checkbox" name="taskIds" value="${escape(task.id)}" data-minutes="${task.estimate||10}">
+          <span>${escape(task.text)}</span><small>${task.estimate?minutesLabel(task.estimate):'10 min suggested'}</small></label>`).join('')}</div>
+        <p data-batch-total role="status">Choose tasks to estimate the block.</p>
+      </fieldset>
+      <div class="task-editor-grid">
+        <label class="event-field">Date<input name="date" type="date" value="${date}" required></label>
+        <label class="event-field">Start<input name="time" type="time" value="${time}" required></label>
+      </div>
+      <label class="event-field">Duration (min)<input name="minutes" type="number" min="1" max="1440" required></label>
+      ${schedulePreviewRegion()}
+      <p class="event-error" role="alert" hidden></p>
+      <div class="panel-actions"><button class="panel-primary" type="submit" disabled>Book batch</button></div>
+    </form>`}`;
+}
+
+function updateTaskBatchForm(form,field){
+  const {filter,date,time,minutes}=form.elements,query=filter.value.trim().toLowerCase();
+  const options=[...form.querySelectorAll('[data-batch-option]')];
+  const checked=options.map(row=>row.querySelector('input')).filter(box=>box.checked);
+  if(field==='minutes')minutes.dataset.manual='true';
+  const estimate=checked.reduce((sum,box)=>sum+Number(box.dataset.minutes),0);
+  if(!minutes.dataset.manual)minutes.value=estimate?Math.min(1440,estimate):'';
+  for(const row of options){
+    const box=row.querySelector('input');
+    box.disabled=!box.checked&&checked.length>=taskBatchLimit;
+    row.hidden=!box.checked&&!row.textContent.toLowerCase().includes(query);
+  }
+  form.querySelector('[data-batch-total]').textContent=checked.length?
+    `${checked.length} selected · ${minutesLabel(estimate)} estimated`:'Choose tasks to estimate the block.';
+  const preview=checked.length>=2&&date.value&&time.value&&minutes.value&&minutes.validity.valid?
+    schedulePreview({date:date.value,start:timeMinutes(time.value),minutes:minutes.valueAsNumber}):null;
+  const region=form.querySelector('[data-schedule-preview]');
+  region.hidden=!preview;region.innerHTML=preview?.markup||'';
+  form.querySelector('[type="submit"]').disabled=!preview;
+  form.querySelector('[role="alert"]').hidden=true;
+}
+
+function saveTaskBatch(form){
+  const fields=new FormData(form),date=fields.get('date'),time=fields.get('time'),minutes=Number(fields.get('minutes'));
+  const ids=fields.getAll('taskIds'),now=new Date(),ready=new Set(taskBatchCandidates(now).map(task=>task.id));
+  const fail=message=>{const error=form.querySelector('[role="alert"]');error.textContent=message;error.hidden=false;};
+  if(ids.length<2||ids.length>taskBatchLimit||ids.some(id=>!ready.has(id)))return fail('Choose 2–10 tasks that are still open and unbooked.');
+  const start=new Date(`${date}T${time}`);
+  if(!Number.isFinite(+start)||dayKey(start)!==date||timeValue(start.getHours()*60+start.getMinutes())!==time||
+    +start<Math.floor(+now/60000)*60000)return fail('Choose a valid start time from now onward.');
+  const task=createTaskBatch({title:fields.get('title'),date,time,minutes,taskIds:ids});
+  if(!task)return fail('Choose a valid date, time, and duration.');
+  const index=state.tasks.length;
+  state.tasks.push(task);
+  if(!persist()){state.tasks.pop();return fail('The batch could not be saved. Try again.');}
+  closePanel();refreshTasks();
+  confirmChange(`Booked ${ids.length} tasks in one Calendar block.`,captureAddedTask(task,index),'Booked a task batch',{taskId:task.id,date});
 }
 
 function schedulingCutoff(){return timeMinutes(state.replanCutoff)||24*60;}
@@ -12445,6 +12594,8 @@ calendarPanel.addEventListener('click',event=>{
     return;
   }
   const addEvent=event.target.closest('[data-calendar-add-event]');
+  const batch=event.target.closest('#book-task-batch');
+  if(batch){openPanel('task-batch',batch);return;}
   if(addEvent){openCalendarEvent(addEvent);return;}
   const add=event.target.closest('[data-calendar-new]');
   if(add){
@@ -13287,6 +13438,7 @@ root.addEventListener('keydown',event=>{
   visiblePanel()?.querySelector('[data-home-tool]:not([hidden])')?.click();
 });
 root.addEventListener('input',e=>{
+  if(e.target.form?.id==='task-batch-form'){updateTaskBatchForm(e.target.form,e.target.name);return;}
   if(e.target.form?.id==='checked-off-credit-form'){previewCheckedOffCredit(e.target.form);return;}
   if(e.target.form?.id==='focus-correction-form'){invalidateFocusCorrection(e.target.form,e.target);return;}
   if(e.target.form?.id==='reminder-slot-form'){
@@ -13554,6 +13706,7 @@ root.addEventListener('invalid',event=>{
 },true);
 root.addEventListener('submit',e=>{
   e.preventDefault();
+  if(e.target.id==='task-batch-form')return saveTaskBatch(e.target);
   if(e.target.id==='waiting-reply-form')return saveWaitingReply(e.target);
   if(e.target.id==='checked-off-credit-form')return saveCheckedOffCredit(e.target);
   if(e.target.id==='actual-overlap-trim')return saveActualOverlapTrim(e.target,e.submitter?.value==='reset');

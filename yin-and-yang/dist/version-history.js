@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.17',date:'2026-12-13',title:'Book quick tasks together',changes:[
+    'Batch two to ten tasks into one Calendar block. Check off the linked tasks in Garden while the same timer runs, and see what’s next on the checklist.'
+  ]},
   {version:'7.1.16',date:'2026-12-13',title:'Choose what happens to displaced focus work',changes:[
     'Start a different task during a booked block and choose whether to keep the plan, swap bookings, or move the remaining work to a previewed opening.'
   ]},
