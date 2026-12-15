@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.27',date:'2026-12-14',title:'Move the Calendar block popup',changes:[
+    'Drag the popup by its header or move it with the arrow keys. It stays inside the visible window, and long details scroll beneath the header.'
+  ]},
   {version:'7.1.26',date:'2026-12-13',title:'Give Garden reminders a backup time',changes:[
     'Add a backup date and time to a break, task-start, or Calendar reminder. Whichever comes first delivers the reminder once, and the saved reminder shows which trigger fired.'
   ]},

@@ -4168,7 +4168,7 @@ for(const event of ['pointermove','pointerdown','keydown','focusin'])document.ad
 document.addEventListener('pointermove',event=>{
   capturePointer={x:event.clientX,y:event.clientY,screenX:event.screenX,screenY:event.screenY};
 },{passive:true});
-function header(eyebrow,title){return `<div class="panel-header"><div><span class="eyebrow">${eyebrow}</span><h2 id="panel-title">${title}</h2></div><button class="icon-button close-panel" aria-label="Close panel">${icon('close')}</button></div>`;}
+function header(eyebrow,title,actions=''){return `<div class="panel-header"><div><span class="eyebrow">${eyebrow}</span><h2 id="panel-title">${title}</h2></div>${actions}<button class="icon-button close-panel" aria-label="Close panel">${icon('close')}</button></div>`;}
 function landmarkAnchor(index){
   return $(`[data-garden-landmark="${index}"]:not([hidden]),[data-member-stars~="${index}"]:not([hidden])`)||$('[data-panel="progress"]');
 }
@@ -6679,7 +6679,9 @@ function calendarBlockPreview(){
   const slot=task&&calendarTaskBlock(task,blockId,occurrence);
   const hasReference=Boolean(task?.reference),resume=hasHandoff(task)||hasReference;
   const source=focusedTask(),sessionId=source&&currentHandoffSession(source.id);
-  return `${header('CALENDAR BLOCK',escape(task?.text||'Task unavailable'))}
+  const grip='<button type="button" id="move-calendar-popup" class="icon-button" aria-label="Move popup with the arrow keys" title="Drag to move · Arrow keys when focused"><span aria-hidden="true">⠿</span></button>';
+  return `${header('CALENDAR BLOCK',escape(task?.text||'Task unavailable'),grip)}
+    <div class="calendar-block-popup-body" role="region" aria-label="Calendar block details" tabindex="0">
     ${slot?`<p class="block-scheduled-time">${calendarBlockTimeLabel({task,blockId,occurrence},slot)}</p>`:''}
     ${task?.deadline?`<p class="panel-subtle">Due ${escape(shortScheduleDate(task.deadline))}</p>`:''}
     ${slot?.pinned?`<p class="study-block-pin-status">${icon('pin')} <strong>Pinned</strong> · Kept in place by planning tools</p>`:''}
@@ -6712,7 +6714,7 @@ function calendarBlockPreview(){
       ${slot?`<button type="button" class="text-button" id="toggle-study-block-pin">${slot.pinned?'Unpin block':'Pin block'}</button>`:''}
       ${lastAnchor.dataset.block?'<button type="button" class="text-button" id="edit-calendar-task">Edit task</button>':''}
     </div>
-    ${task?taskColorPicker(task):''}`;
+    ${task?taskColorPicker(task):''}</div>`;
 }
 function saveBookingRhythm(select){
   const {task:id,block,occurrence}=lastAnchor.dataset;
@@ -8003,7 +8005,64 @@ const landmarkPanelSize=new ResizeObserver(repositionLandmark);
 window.visualViewport?.addEventListener('resize',repositionLandmark);
 window.visualViewport?.addEventListener('scroll',repositionLandmark);
 
+function positionCalendarPopup(panel,anchor,point){
+  const viewport=window.visualViewport,appBounds=app.getBoundingClientRect(),gap=12;
+  const left=Math.max(appBounds.left,viewport?.offsetLeft||0)+gap;
+  const top=Math.max(appBounds.top,viewport?.offsetTop||0)+gap;
+  const right=Math.min(appBounds.right,(viewport?.offsetLeft||0)+(viewport?.width||innerWidth))-gap;
+  const bottom=Math.min(appBounds.bottom,(viewport?.offsetTop||0)+(viewport?.height||innerHeight))-gap;
+  panel.style.setProperty('--calendar-popup-width',`${Math.max(0,right-left)}px`);
+  panel.style.setProperty('--calendar-popup-height',`${Math.max(0,bottom-top)}px`);
+  const {offsetWidth:width,offsetHeight:height}=panel;
+  let x=point?.x??(parseFloat(panel.style.left)||left),y=point?.y??(parseFloat(panel.style.top)||top);
+  if(!point&&!panel.hasAttribute('data-popup-moved')&&anchor?.isConnected){
+    const rect=anchor.getBoundingClientRect();
+    x=rect.left+(rect.width-width)/2;
+    y=rect.top-height-8>=top?rect.top-height-8:rect.bottom+8;
+  }
+  panel.style.left=`${Math.max(left,Math.min(x,right-width))}px`;
+  panel.style.top=`${Math.max(top,Math.min(y,bottom-height))}px`;
+  if(point)panel.setAttribute('data-popup-moved','');
+}
+function clampOpenCalendarPopup(){
+  if(activePanel==='calendar-block')positionCalendarPopup(visiblePanel());
+}
+const calendarPopupSize=new ResizeObserver(clampOpenCalendarPopup);
+window.visualViewport?.addEventListener('resize',clampOpenCalendarPopup);
+window.visualViewport?.addEventListener('scroll',clampOpenCalendarPopup);
+
+let calendarPopupDrag;
+root.addEventListener('pointerdown',event=>{
+  const panel=event.target.closest('.calendar-block-popup');
+  if(!panel||!event.isPrimary||event.button!==0||!event.target.closest('.panel-header')||
+    event.target.closest('button:not(#move-calendar-popup)'))return;
+  const {left,top}=panel.getBoundingClientRect();
+  calendarPopupDrag={panel,id:event.pointerId,dx:event.clientX-left,dy:event.clientY-top};
+  panel.setPointerCapture(event.pointerId);
+  event.preventDefault();
+  panel.querySelector('#move-calendar-popup').focus({preventScroll:true});
+});
+document.addEventListener('pointermove',event=>{
+  if(calendarPopupDrag?.id!==event.pointerId)return;
+  const {panel,dx,dy}=calendarPopupDrag;
+  positionCalendarPopup(panel,null,{x:event.clientX-dx,y:event.clientY-dy});
+});
+for(const type of ['pointerup','pointercancel']){
+  document.addEventListener(type,event=>{
+    if(calendarPopupDrag?.id===event.pointerId)calendarPopupDrag=undefined;
+  });
+}
+root.addEventListener('keydown',event=>{
+  if(event.target.id!=='move-calendar-popup')return;
+  const direction={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
+  if(!direction)return;
+  event.preventDefault();
+  const panel=event.target.closest('.calendar-block-popup'),rect=panel.getBoundingClientRect();
+  positionCalendarPopup(panel,null,{x:rect.left+direction[0]*24,y:rect.top+direction[1]*24});
+});
+
 function positionPanel(panel,anchor){
+  if(panel?.classList.contains('calendar-block-popup')){positionCalendarPopup(panel,anchor);return;}
   if(!anchor||!panel)return;
   if(panel.classList.contains('landmark-panel')){positionLandmarkPanel(panel,landmarkAnchor(selectedLandmark));return;}
   if(panel.classList.contains('capture-panel')){
@@ -8229,6 +8288,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='focus-task')panel.classList.add('focus-plan-panel');
   if(id==='admin-sandbox')panel.classList.add('admin-sandbox-panel');
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
+  if(id==='calendar-block')panel.classList.add('calendar-block-popup');
   if(id==='schedule-opening'||id==='day-canvas-gap')panel.classList.add('task-editor','event-editor');
   if(id==='progress')panel.classList.add('focus-today-panel');
   if(id==='day-recap')panel.classList.add('day-recap-panel');
@@ -8258,6 +8318,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='music')syncSound();
   positionPanel(panel,anchor);wake();
   if(id==='garden-landmark')landmarkPanelSize.observe(panel);
+  if(id==='calendar-block')calendarPopupSize.observe(panel);
   const firstControl=panel.querySelector(id==='appearance'?'input:checked':id==='task-editor'||id==='event-editor'?'[name=title]':'input,textarea,select')||panel.querySelector('button');
   const initialFocus=panel.classList.contains('garden-settings-panel')||['replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','project-context','schedule-drop','garden-landmark','garden-comparison','garden-studio','garden-tools','focus-task'].includes(id)||id==='task-editor'&&editingTaskId?panel.querySelector('#panel-title'):firstControl;
   if(initialFocus.id==='panel-title')initialFocus.tabIndex=-1;
@@ -8289,6 +8350,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   editorScroll=null;recapReturn=null;
   app.classList.remove('evening-view','evening-layout');
   if(activePanel==='garden-landmark')landmarkPanelSize.disconnect();
+  if(closed==='calendar-block'){calendarPopupSize.disconnect();calendarPopupDrag=undefined;}
   const p=visiblePanel();if(p){if(p.id==='music-panel'){p.classList.add('music-hidden');p.setAttribute('aria-hidden','true');p.inert=true;p.querySelector('h2').id='music-hidden-title';p.setAttribute('aria-labelledby','music-hidden-title');}else p.remove();}
   lastAnchor?.setAttribute('aria-expanded','false');
   if(selectedLandmark!==null)$(`[data-garden-landmark="${selectedLandmark}"]`)?.classList.remove('landmark-selected');
@@ -8325,6 +8387,7 @@ function refreshPanel(){
   const planScroll=activePanel==='focus-task'?['.focus-plan-layout','.focus-plan-agenda','.focus-plan-work'].map(selector=>
     [selector,p.querySelector(selector).scrollTop]):[];
   const sandboxDataOpen=p.querySelector('.sandbox-data')?.open;
+  const calendarPopupScroll=p.querySelector('.calendar-block-popup-body')?.scrollTop;
   p.innerHTML=panelContent(activePanel);
   for(const [selector,top] of planScroll)p.querySelector(selector).scrollTop=top;
   if(activePanel==='garden-tools')filterGardenTools(p);
@@ -8341,6 +8404,7 @@ function refreshPanel(){
     eventEditorBaseline=taskEditorFields(form);installEditorSaveStatus(form);
   }
   if(activePanel==='calendar-block')updateBlockPreview(Date.now());
+  if(calendarPopupScroll)p.querySelector('.calendar-block-popup-body').scrollTop=calendarPopupScroll;
   if(activePanel==='break-ideas')renderBreakSuggestion();
   if(activePanel==='appearance')renderSeasonPreview();
   if(activePanel==='garden-comparison')renderGardenComparison(comparisonDates);
