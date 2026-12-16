@@ -456,6 +456,20 @@
   pointer-events: auto;
 }
 #focus-completion-task { margin: 3px 0 0; color: var(--surface-muted); overflow-wrap: anywhere; }
+#garden-notice-stack > #prerequisite-unlocks { border-inline-start: 4px solid var(--ui-accent); }
+#prerequisite-unlock-list {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 2px 3px;
+  max-height: min(230px,32vh);
+  overflow-y: auto;
+}
+#prerequisite-unlock-list li { padding-block-start: 6px; border-top: 1px solid var(--surface-line); overflow-wrap: anywhere; }
+#prerequisite-unlock-list small { display: block; margin-top: 2px; color: var(--surface-muted); }
+#prerequisite-unlock-list .focus-completion-actions { margin-top: 4px; flex-wrap: wrap; }
+#prerequisite-unlock-list button[data-unlock-action="start"]:enabled { background: var(--ui-accent); color: var(--ui-on-accent); }
 .garden-reminder-heading { display: flex; align-items: center; gap: 7px; color: var(--surface-accent); }
 .garden-reminder-heading svg { width: 15px; height: 15px; }
 .reminder-kind-badge {

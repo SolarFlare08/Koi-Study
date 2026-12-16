@@ -914,8 +914,8 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
         <span class="reading-spine"><span>${escape(book.title)}</span>${tierBadge(ratingTier(book.finished?.rating))}
           ${status?`<time class="reading-return-date" datetime="${escape(day)}" title="${escape(due)}">${escape(shelfDateFormat.format(new Date(day+'T12:00:00')))}</time>`:''}</span>
         <span class="reading-spine-preview" aria-hidden="true"></span></button>
-        <button type="button" class="reading-spine-log" data-quick-reading-log="${escape(book.id)}"
-          aria-haspopup="dialog" aria-label="Log reading for ${escape(book.title)}" title="Log reading"><span aria-hidden="true">+</span></button></div>`;
+        ${book.finished?'':`<button type="button" class="reading-spine-log" data-quick-reading-log="${escape(book.id)}"
+          aria-haspopup="dialog" aria-label="Log reading for ${escape(book.title)}" title="Log reading"><span aria-hidden="true">+</span></button>`}</div>`;
     };
     list.innerHTML=arranged?Array.from({length:rows},(_,row)=>`<div class="reading-shelf-row" role="group" aria-label="Shelf ${row+1}">
       ${Array.from({length:booksPerShelf},(_,index)=>{
@@ -1202,7 +1202,7 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
   });
   function openQuickLog(id){
     const book=visibleBooks.find(item=>item.id===id);
-    if(!book)return;
+    if(!book||book.finished)return;
     const {bookmark}=previewContext(book);
     quickLog.dataset.bookId=id;
     quickLog.innerHTML=`<button type="button" class="reading-dialog-close" data-quick-log-close aria-label="Close quick log">×</button>

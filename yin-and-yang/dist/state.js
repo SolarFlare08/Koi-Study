@@ -259,6 +259,15 @@ export function unfinishedPrerequisites(task, tasksById) {
   });
 }
 
+export function dependentsWaitingOnlyOn(tasks,prerequisiteId){
+  const byId=new Map(tasks.map(task=>[task.id,task]));
+  return tasks.filter(task=>{
+    if(task.done||task.skipped||task.batchClosedChecklist||!task.prerequisiteIds?.includes(prerequisiteId))return false;
+    const remaining=unfinishedPrerequisites(task,byId);
+    return remaining.length===1&&remaining[0].id===prerequisiteId;
+  });
+}
+
 export function createsDependencyCycle(taskId, prerequisiteIds, tasksById) {
   const pending = [...prerequisiteIds];
   const visited = new Set();

@@ -1,4 +1,4 @@
-import {STORAGE_KEY,freshState,loadState,remaining,startPause,startBlockFocus,skipPhase,reset,record,recoverTimer,consumeTimerWarning,dayCapacityModes,todayProgress,duration,formatDuration,formatTypedDuration,parseDuration,dayKey,taskOccursOn,taskStatus,taskCompletionId,recordTaskCompletion,taskEnergyLevels,taskFrequencies,taskCalendarColors,taskCalendarColor,taskColorAttributes,taskDisplayColor as resolveTaskColor,taskType,taskTypeOptions,taskTypeDefinition,loadTaskTypeCatalog,repeatSettings,taskPriority,createsDependencyCycle,unfinishedPrerequisites,breakIdeaMinutes,breakIdeasThatFit,loadSoundtracks,startTaskTiming,resetTaskTiming,taskFinishBreak,overtimeElapsed,finishOvertime} from './state.js';
+import {STORAGE_KEY,freshState,loadState,remaining,startPause,startBlockFocus,skipPhase,reset,record,recoverTimer,consumeTimerWarning,dayCapacityModes,todayProgress,duration,formatDuration,formatTypedDuration,parseDuration,dayKey,taskOccursOn,taskStatus,taskCompletionId,recordTaskCompletion,taskEnergyLevels,taskFrequencies,taskCalendarColors,taskCalendarColor,taskColorAttributes,taskDisplayColor as resolveTaskColor,taskType,taskTypeOptions,taskTypeDefinition,loadTaskTypeCatalog,repeatSettings,taskPriority,createsDependencyCycle,dependentsWaitingOnlyOn,unfinishedPrerequisites,breakIdeaMinutes,breakIdeasThatFit,loadSoundtracks,startTaskTiming,resetTaskTiming,taskFinishBreak,overtimeElapsed,finishOvertime} from './state.js';
 import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveningCamera,gardenFieldSketch,gardenGrowthMarkup,gardenLandmarkPositions,applySceneryAppearance,mountGardenPreview,applyGardenDesign,constellationLitPoints,mountainRidges,mountainCovers} from './scenery.js';
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
@@ -120,6 +120,8 @@ let liveStorage;
 try{liveStorage=localStorage;}catch{liveStorage={getItem:()=>null,setItem:()=>{throw new Error('Storage unavailable');}};}
 const adminSandbox=isAdminSandbox(),storage=adminSandbox?adminSandboxStorage(liveStorage):liveStorage;
 let state=loadState(storage),activePanel=null,lastAnchor=null,idleTimeout,toastTimeout,lastBlossoms=-1;
+const pendingPrerequisiteUnlocks=[],prerequisiteUnlocks=new Map();
+let renderedUnlocks='';
 const app=$('#app');
 $('[data-open-admin]').hidden=!adminSandbox;
 app.classList.toggle('admin-sandbox',adminSandbox);
@@ -240,15 +242,21 @@ function persist(moveReason){
   state.planHistory=recordPlanChanges(previousPlanHistory,savedPlan,plan,Date.now(),moveReason);
   try{
     storage.setItem(STORAGE_KEY,JSON.stringify(state));savedSchedule=schedule;savedPlan=plan;savedTimer=JSON.stringify(state.timer);
-    $('#saved-status').innerHTML='<span class="tiny-dot"></span>'+(adminSandbox?'Saved in sandbox':'Saved on this device');return true;
+    $('#saved-status').innerHTML='<span class="tiny-dot"></span>'+(adminSandbox?'Saved in sandbox':'Saved on this device');
   }catch{
     state.scheduleMoves=previous;
     state.planHistory=previousPlanHistory;
     state.firstTaskPlans=previousFirstTaskPlans;
     if(replay)state.timer.replay=replay;
     $('#saved-status').textContent='Storage unavailable — keep this tab open';
+    pendingPrerequisiteUnlocks.length=0;
     toast('Your browser could not save changes. Keep this tab open.');return false;
   }
+  for(const {activity,taskIds} of pendingPrerequisiteUnlocks.splice(0)){
+    if(!state.taskActivity.includes(activity))continue;
+    for(const id of taskIds)prerequisiteUnlocks.set(id,activity);
+  }
+  return true;
 }
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$('#toast').classList.remove('visible'),4200);}
 function announce(text){$('#announcer').textContent=text;}
@@ -2938,7 +2946,7 @@ $('#focus-task-batch').addEventListener('change',event=>{
   const input=event.target,batch=focusedTask();
   if(!input.dataset.batchItem||batch?.id!==event.currentTarget.dataset.batchId)return;
   const task=state.tasks.find(item=>item.id===input.dataset.batchItem);
-  const undo=setTaskBatchItem(state,batch.id,input.dataset.batchItem,input.checked);
+  const undo=trackPrerequisiteCompletion(task,input.checked,()=>setTaskBatchItem(state,batch.id,input.dataset.batchItem,input.checked));
   if(!undo){renderTaskBatchChecklist(batch);return;}
   if(!persist()){undo(state);renderTaskBatchChecklist(batch);return;}
   if(input.checked)animateTaskCompletion(input);
@@ -3468,7 +3476,91 @@ function visibleGardenReminders(now){
   return [...context,...due.filter(item=>item.kind==='task'&&!item.acknowledged),
     ...due.filter(item=>item.kind!=='task'&&!dismissed.has(item.key))];
 }
+function unlockedTaskRows(now=new Date()){
+  if(!prerequisiteUnlocks.size)return [];
+  const tasks=gardenTasks(),indexed=taskIndex(),live=new Map(state.taskActivity.map(item=>[item.id,item.at]));
+  const ready=new Set(gardenFocusQueue(now,tasks,indexed).map(task=>task.id));
+  const timer=state.timer,locked=Boolean(timer.block||timer.sequence||timer.mode==='focus'&&timer.id);
+  const rows=[];
+  for(const [id,activity] of prerequisiteUnlocks){
+    const task=tasks.find(item=>item.id===id);
+    if(!task||task.done||task.batchClosedChecklist||live.get(activity.id)!==activity.at||
+      !task.prerequisiteIds?.includes(activity.taskId)||unfinishedPrerequisites(task,indexed).length){
+      prerequisiteUnlocks.delete(id);continue;
+    }
+    const available=ready.has(id);
+    const current=focusTimerUsesTask(id);
+    const detail=current?'In focus now':!available?'Dependency cleared · Check the task’s schedule or holds':
+      locked?'Ready · Finish the current session to start':task.estimate?`${minutesLabel(task.estimate)} estimated`:'Ready for focus';
+    rows.push({task,activity,canStart:available&&!locked,detail});
+  }
+  return rows;
+}
+
+function renderPrerequisiteUnlocks(now=new Date()){
+  const notice=$('#prerequisite-unlocks'),list=$('#prerequisite-unlock-list');
+  const rows=workspace==='focus'&&!activePanel?unlockedTaskRows(now):[];
+  notice.hidden=!rows.length;
+  if(!rows.length)return;
+  const key=JSON.stringify(rows.map(({task,activity,canStart,detail})=>[task.id,task.text,activity.text,canStart,detail]));
+  if(key===renderedUnlocks)return;
+  const focused=list.contains(document.activeElement)?document.activeElement.dataset:null;
+  renderedUnlocks=key;
+  $('#prerequisite-unlocks-title').textContent=rows.length===1?'1 task unlocked':`${rows.length} tasks unlocked`;
+  list.innerHTML=rows.map(({task,activity,detail,canStart})=>{
+    const id=escape(task.id),label=escape(task.text);
+    const button=(action,text)=>`<button type="button" data-unlock-action="${action}" data-unlock-task="${id}" aria-label="${text} · ${label}" ${action==='start'&&!canStart?'disabled':''}>${text}</button>`;
+    return `<li><strong>${label}</strong><small>After ${escape(activity.text)} · ${escape(detail)}</small>
+      <div class="focus-completion-actions">${button('start','Start focus')}${button('book','Book')}${button('leave','Leave in Planner')}</div></li>`;
+  }).join('');
+  if(focused){
+    const match=list.querySelector(`[data-unlock-task="${CSS.escape(focused.unlockTask)}"][data-unlock-action="${CSS.escape(focused.unlockAction)}"]:enabled`);
+    (match||list.querySelector('button:enabled'))?.focus({preventScroll:true});
+  }
+}
+
+$('#prerequisite-unlocks').addEventListener('click',event=>{
+  const button=event.target.closest('[data-unlock-action]');
+  if(!button)return;
+  checkCompletion();
+  const now=new Date();
+  const row=unlockedTaskRows(now).find(item=>item.task.id===button.dataset.unlockTask);
+  if(!row){renderPrerequisiteUnlocks(now);return;}
+  const {task}=row;
+  const action=button.dataset.unlockAction;
+  if(action==='leave'){
+    prerequisiteUnlocks.delete(task.id);
+    renderPrerequisiteUnlocks(now);
+    if($('#prerequisite-unlocks').hidden)timerButton.focus({preventScroll:true});
+    announce(`${task.text} is still open in Planner.`);
+    return;
+  }
+  if(action==='book'){
+    const minutes=task.estimate||taskFocusMinutes(task,+now)||Math.max(1,Math.round(state.settings.focus));
+    const today=dayKey(now);
+    const earliest=[today,task.date,task.startAfter,task.snoozedUntil].filter(Boolean).sort().at(-1);
+    const from=earliest===today?now:new Date(earliest+'T09:00');
+    const slot=nextGapForBlock(gardenTasks(),state.calendarEvents,state.availability,null,minutes,from,schedulingCutoff(),state.planningCooldown,{task});
+    const start=Math.ceil((now.getHours()*60+now.getMinutes())/15)*15;
+    const fallbackDay=earliest===today&&start>=1440?dayKey(shiftDay(now,1)):earliest;
+    const time=slot?timeValue(slot.start):timeValue(fallbackDay===today?start:9*60);
+    openBlockEditor(task.id,button,null,{date:slot?.date||fallbackDay,time,minutes,unlockedTask:true});
+    return;
+  }
+  if(!row.canStart){renderPrerequisiteUnlocks(now);return;}
+  const launch=handoff=>{
+    if(!unlockedTaskRows().find(item=>item.task.id===task.id)?.canStart){
+      toast('This task is no longer ready to start.');return;
+    }
+    if(!saveUnbookedReplacement(task,handoff))return;
+    prerequisiteUnlocks.delete(task.id);
+    finishDisplacedFocusStart(`Focus started for ${task.text}.`);
+  };
+  if(!reviewFocusDisplacement(task,button,launch))launch();
+});
+
 function renderGardenTaskReminder(now=new Date()){
+  renderPrerequisiteUnlocks(now);
   const popup=$('#garden-task-reminder');
   const due=workspace==='focus'&&!activePanel?visibleGardenReminders(now):[];
   const item=due.find(reminder=>reminder.key===gardenReminderKey)||due[0];
@@ -5223,7 +5315,7 @@ function blockEditor(){
         <label class="event-field">Next step <span>(optional)</span><textarea name="followUpNote" rows="2" maxlength="500">${escape(followUp.handoff.resumeNote)}</textarea></label>
       </section>`:''}
       <div class="task-editor-grid">
-        <div><label class="field-label" for="block-date">Date</label><input id="block-date" name="date" type="date" value="${escape(block?.date||blockDraft?.date||task.date||dayKey())}" required></div>
+        <div><label class="field-label" for="block-date">Date</label><input id="block-date" name="date" type="date" value="${escape(block?.date||blockDraft?.date||task.date||dayKey())}" ${blockDraft?.unlockedTask&&task.startAfter?`min="${escape(task.startAfter)}"`:''} required></div>
         <div><label class="field-label" for="block-time">Time</label><input id="block-time" name="time" type="time" value="${escape(block?.time||blockDraft?.time||task.time||'09:00')}" required></div>
       </div>
       ${tomorrowScheduleButton()}
@@ -10837,6 +10929,18 @@ function animateTaskCompletion(anchor){
   effect.addEventListener('animationend',()=>effect.remove(),{once:true});
   setTimeout(()=>effect.remove(),760);
 }
+function trackPrerequisiteCompletion(task,done,complete){
+  const waiting=task&&done?dependentsWaitingOnlyOn(state.tasks,task.id):[];
+  const undo=complete();
+  if(undo&&waiting.length){
+    const activity=state.taskActivity.findLast(item=>item.taskId===task.id);
+    if(activity)pendingPrerequisiteUnlocks.push({activity,taskIds:waiting.map(item=>item.id)});
+  }
+  return undo;
+}
+function recordGardenTaskCompletion(task,done,day,now,bookedTime){
+  return trackPrerequisiteCompletion(task,done,()=>recordTaskCompletion(state,task,done,day,now,bookedTime));
+}
 function markTask(task,done,day=new Date(),anchor,creditTime=true){
   const before=state.activeTask,now=Date.now();
   let bookedTime;
@@ -10857,7 +10961,7 @@ function markTask(task,done,day=new Date(),anchor,creditTime=true){
       }
     }
   }
-  const undo=recordTaskCompletion(state,task,done,day,now,bookedTime);
+  const undo=recordGardenTaskCompletion(task,done,day,now,bookedTime);
   withUndoDetails(undo,[{title:`${task.text} · ${undoDate(dayKey(day))}`,before:done?'Incomplete':'Complete',after:done?'Complete':'Incomplete'}]);
   if(done&&undo)animateTaskCompletion(anchor);
   if(done&&state.activeTask===task.id&&taskStatus(task)==='done')state.activeTask=null;
@@ -10881,7 +10985,7 @@ function finishOnePairedTask(id,button){
   }
   const {activeTask,activeTaskDay}=state;
   const solo=timer.replay.at(-1);
-  const undo=recordTaskCompletion(state,task,true,day,now);
+  const undo=recordGardenTaskCompletion(task,true,day,now);
   withUndoDetails(undo,[{title:`${task.text} · ${undoDate(dayKey(day))}`,before:'Incomplete',after:'Complete'}]);
   Object.assign(state,{timer,activeTask:solo.taskId,activeTaskDay:dayKey(new Date(now))});
   if(!persist()){
@@ -10955,7 +11059,7 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
     return 'The focus session changed. Open the completion prompt again.';
   }
   const restoreHandoff=stageStoppingPoint({task,location,sessionId});
-  const undo=taskStatus(task,occurrence)!=='done'?recordTaskCompletion(state,task,true,occurrence,now):null;
+  const undo=taskStatus(task,occurrence)!=='done'?recordGardenTaskCompletion(task,true,occurrence,now):null;
   const previousOpenings=state.calendarOpenings, released=undo&&earlyStudySlot(task,priorTimer,now);
   const opening=released&&noteCalendarOpening(task.text,+released.start,+released.end,task.id);
   if(priorTimer.mode==='focus'){
@@ -10969,7 +11073,9 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   const finishedBundle=wasBundle?.next?.id===task.id&&!wasBundle.run.paused&&!active?.next;
   const next=finishedBundle?undefined:focusedTask();
   if(next&&state.timer.mode==='focus')startTaskTiming(state,next.id,taskFocusMinutes(next,now));
-  if(next||state.timer.mode==='break'||startWithoutTask&&!finishedBundle&&(!active?.next||active.run.paused))toggleFocusTimer(next,now);
+  const unlockedNow=new Set(pendingPrerequisiteUnlocks.flatMap(item=>item.taskIds));
+  const chooseUnlocked=!fromPrompt&&mode==='focus'&&unlockedNow.size&&gardenFocusQueue(today).some(item=>unlockedNow.has(item.id));
+  if(!chooseUnlocked&&(next||state.timer.mode==='break'||startWithoutTask&&!finishedBundle&&(!active?.next||active.run.paused)))toggleFocusTimer(next,now);
   if(!persist()){
     undo?.(state);
     state.timer=priorTimer;state.activeTask=priorSelection;state.history.length=priorHistoryLength;state.timerFinishNotice=priorNotice;
@@ -10982,9 +11088,9 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   if(activePanel==='finish-task')closePanel(false);
   refreshTasks();wake();
   if(workspace==='focus')timerButton.focus({preventScroll:true});
-  const activity=state.timer.mode==='break'?'Break started.':state.timer.status==='running'?'Focus started.':
+  const activity=chooseUnlocked?'Choose what to start next.':state.timer.mode==='break'?'Break started.':state.timer.status==='running'?'Focus started.':
     activeBundleStatus()?.next?'Bundle is waiting on the next task.':finishedBundle?'Bundle complete.':'No ready tasks left.';
-  const message=`Task finished. ${activity}${next?` Up next: ${next.text}.`:''}${opening?' Review opening is available.':''}`;
+  const message=`Task finished. ${activity}${next&&!chooseUnlocked?` Up next: ${next.text}.`:''}${opening?' Review opening is available.':''}`;
   const restore=openingUndo(undo,opening);
   if(fromPrompt)rememberPromptEdit(message,`completing ${task.text}`,restore);
   else confirmChange(message,restore,`Completed ${task.text}`);
@@ -15310,6 +15416,9 @@ root.addEventListener('submit',e=>{
     if(blockDraft?.followUp){saveFollowUpEditor(e.target,task);return;}
     const {date:dayField,time:timeField,minutes:durationField,overridePin}=e.target.elements;
     const date=dayField.value,time=timeField.value,minutes=durationField.valueAsNumber;
+    if(blockDraft?.unlockedTask&&(!unlockedTaskRows().some(row=>row.task.id===task.id)||taskStartsLater(task,date))){
+      toast('This task is blocked or unavailable on the selected date.');return;
+    }
     if(timingOverridesStudyPin(task,date,time,minutes)){
       updateScheduleEditor(e.target);
       if(!overridePin.checked){
@@ -15347,6 +15456,7 @@ root.addEventListener('submit',e=>{
     if(flexibility)block.flexibility=flexibility;else delete block.flexibility;
     const undo=finishUndo();
     if(!persist(fields.get('moveReason'))){undo?.(state);return;}
+    if(blockDraft?.unlockedTask)prerequisiteUnlocks.delete(task.id);
     if(workspace==='calendar'||recapReturn)finishCalendarEdit();
     else{
       closePanel(false);refreshTasks();

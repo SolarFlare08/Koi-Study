@@ -3,7 +3,7 @@ import {finishesAfterDeadline} from '../dist/task-deadline.js';
 import assert from 'node:assert/strict';
 import {addTaskBlock,applyCalendarReplan,calendarTaskBlock,releaseTentativeTaskBooking,replanToday,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
 import {displacedDeadlineWork,afternoonReflow,agendaConflicts,agendaGaps,applyDisplacedFocus,breakReturnWindow,catchUpWork,compareStudyWeeks,displacedFocusPlan,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,morningFallbackPlan,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
-import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
+import {completeTask,createsDependencyCycle,dependentsWaitingOnlyOn,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {loadRitualSchedules} from '../dist/daily-rituals.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
 import {calendarTaskLinks} from '../dist/project-planning.js';
@@ -48,6 +48,23 @@ test('Replan keeps started, pinned, and fixed tentative bookings occupied',()=>{
     assert.equal(plan.moves[0].day,'2026-11-12');
     assert.equal(plan.tentative,undefined);
   }
+});
+
+test('only the last unfinished prerequisite unlocks a dependent task',()=>{
+  const analysis={id:'analysis',repeat:'none'},data={id:'data',repeat:'daily'};
+  const report={id:'report',prerequisiteIds:['analysis','data']};
+  const reading={id:'reading',prerequisiteIds:['analysis']};
+  const completed={id:'done',done:true,prerequisiteIds:['analysis']};
+  const skipped={id:'skipped',skipped:true,prerequisiteIds:['analysis']};
+  const tasks=[analysis,data,report,reading,completed,skipped];
+  assert.deepEqual(dependentsWaitingOnlyOn(tasks,analysis.id).map(task=>task.id),['reading']);
+  assert.deepEqual(dependentsWaitingOnlyOn(tasks,data.id),[]);
+  completeTask(analysis,true,date(12));
+  assert.deepEqual(dependentsWaitingOnlyOn(tasks,data.id).map(task=>task.id),['report']);
+  completeTask(data,true,date(12));
+  assert.deepEqual(dependentsWaitingOnlyOn(tasks,data.id),[]);
+  completeTask(analysis,false,date(13));
+  assert.deepEqual(dependentsWaitingOnlyOn(tasks,analysis.id).map(task=>task.id),['report','reading']);
 });
 
 test('a non-overlapping booking can take the last continuous opening before an exact deadline',()=>{

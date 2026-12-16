@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.1.38',date:'2026-12-16',title:'Choose what to do with unlocked tasks',changes:[
+    'Garden shows tasks when you finish their last prerequisite. Start focus, review a Calendar booking, or leave the task open in Planner.',
+    'Hide the quick-log plus on finished Reading spines. Unfinished books still offer quick logging from the shelf.'
+  ]},
   {version:'7.1.37',date:'2026-12-16',title:'Separate scope changes from short estimates',changes:[
     'Classify each overrun in Weekly Review. Scope changes stay visible in time history and are excluded from estimate suggestions, accuracy reports, deadline forecasts, and proposed estimate updates.'
   ]},
