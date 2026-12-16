@@ -19,6 +19,7 @@ import {loadGardenGrowth} from './garden-growth.js';
 import {addReplayEvent,loadFocusCorrections,loadReplay} from './focus-replay.js';
 import {loadActualActivities} from './actual-activities.js';
 import {loadTodayPriorities} from './today-priorities.js';
+import {loadFirstTaskPlans,rememberFirstTaskPlans} from './first-task-plans.js';
 import {loadActualTimeTrims,loadIntentionalActualOverlaps} from './actual-overlaps.js';
 import {loadActualDayDraft} from './actual-day-draft.js';
 import {loadEventAttendance} from './event-attendance.js';
@@ -400,7 +401,7 @@ export function freshState() {
     replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], planHistory:[], captureArchive:[], gardenReminderDismissals:[],contextReminders:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
     taskBundles:[],activeBundle:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
-    taskTypeCatalog:[],todayPriorities:[],actualActivities:[],actualTimeTrims:[],intentionalActualOverlaps:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
+    taskTypeCatalog:[],todayPriorities:[],firstTaskPlans:[],actualActivities:[],actualTimeTrims:[],intentionalActualOverlaps:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
 }
 export function routinePhases(value) {
   if(!Array.isArray(value)||value.length<2||value.length>12)return null;
@@ -477,6 +478,7 @@ export function loadState(storage) {
     base.calendarEvents=loadCalendarEvents(raw.calendarEvents);
     base.actualActivities=loadActualActivities(raw.actualActivities);
     base.todayPriorities=loadTodayPriorities(raw.todayPriorities);
+    base.firstTaskPlans=loadFirstTaskPlans(raw.firstTaskPlans);
     base.actualTimeTrims=loadActualTimeTrims(raw.actualTimeTrims);
     base.intentionalActualOverlaps=loadIntentionalActualOverlaps(raw.intentionalActualOverlaps);
     base.actualTomorrowDraft=loadActualDayDraft(raw.actualTomorrowDraft);
@@ -600,6 +602,7 @@ export function loadState(storage) {
         (plan.blockId===null||typeof plan.blockId==='string')){
       base.tomorrowPlan={day:plan.day,taskId:plan.taskId,blockId:plan.blockId,ownsBlock:plan.ownsBlock===true&&Boolean(plan.blockId)};
     }
+    if(base.tomorrowPlan||base.tomorrowPin)base.firstTaskPlans=rememberFirstTaskPlans(base,dayKey());
     if (Array.isArray(raw.history)) base.history=raw.history.filter(h=>h && typeof h.id==='string' && ['completed','skipped'].includes(h.outcome) && ['focus','break'].includes(h.mode) && Number.isFinite(h.finishedAt) && Number.isFinite(h.focusMs))
       .map(h=>({...h,
         ...(Array.isArray(h.replay)?{replay:loadReplay(h.replay)}:{}),

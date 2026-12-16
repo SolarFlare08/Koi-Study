@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.31',date:'2026-12-15',title:'Remember when the fallback helped',changes:[
+    'Day review shows whether you started your first task or used its shorter fallback, and whether you returned to the main task later. Mark when you ran out of room for both. An existing pin carries into Day review, and new pins are saved by date.'
+  ]},
   {version:'7.1.30',date:'2026-12-15',title:'Compare focus rhythms for similar work',changes:[
     'Filter Weekly Review’s rhythm finish rates by task type, booking length, or both. Each rhythm shows the finish rate and sample count for the matching blocks.'
   ]},

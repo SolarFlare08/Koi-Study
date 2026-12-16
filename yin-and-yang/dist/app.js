@@ -34,6 +34,7 @@ import {journalWorkSessions} from './journal-work.js';
 import {installTodayDashboard} from './today-dashboard.js';
 import {todayOverview,todayReflection} from './today-overview.js';
 import {changeTodayPriorities} from './today-priorities.js';
+import {rememberFirstTaskPlans} from './first-task-plans.js';
 import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId,stickyPinIds} from './sticky-notes.js';
 import {loadNoteAreas} from './notes-board.js';
 import {currentPageBookmark,ratingTier,radiantRatingLabels} from './reading-progress.js';
@@ -229,6 +230,8 @@ function persist(moveReason){
   morningFallbackCache=null;
   const previous=state.scheduleMoves, schedule=snapshotSchedule(state);
   const previousPlanHistory=state.planHistory,plan=snapshotPlan(state);
+  const previousFirstTaskPlans=state.firstTaskPlans;
+  state.firstTaskPlans=rememberFirstTaskPlans(state,dayKey());
   const replay=state.timer.replay;
   if(state.timer.mode==='focus'&&state.timer.replay?.length)replayTaskSwitch(state.timer,focusedTask(),Date.now());
   state.scheduleMoves=recordScheduleMoves(previous,savedSchedule,schedule);
@@ -239,6 +242,7 @@ function persist(moveReason){
   }catch{
     state.scheduleMoves=previous;
     state.planHistory=previousPlanHistory;
+    state.firstTaskPlans=previousFirstTaskPlans;
     if(replay)state.timer.replay=replay;
     $('#saved-status').textContent='Storage unavailable — keep this tab open';
     toast('Your browser could not save changes. Keep this tab open.');return false;
@@ -710,9 +714,26 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
   getPassageTargets:journalPassageTargets,savePassageAction:saveJournalPassageAction,
   onChange:()=>{if(inSchedule())renderCalendar();}
 });
-const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan:todayPlan,runAction:runTodayAction,openQuickAdd:openCompactQuickAdd,savePriority:saveTodayPriority,
-  getOverview:(date,view)=>todayOverview(state,{date,now:new Date(),tasks:gardenTasks(),includePlanChanges:view==='review',
-    events:visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),crochet:crochet.sessionBlocks(date)})});
+const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan:todayPlan,runAction:runTodayAction,openQuickAdd:openCompactQuickAdd,
+  savePriority:saveTodayPriority,saveFirstTaskNoRoom,getOverview:todayOverviewFor});
+function todayOverviewFor(date,view){
+  return todayOverview(state,{date,now:new Date(),tasks:gardenTasks(),includePlanChanges:view==='review',
+    events:visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),crochet:crochet.sessionBlocks(date)});
+}
+function saveFirstTaskNoRoom(day){
+  const previous=state.firstTaskPlans,today=dayKey();
+  if(day>today)return {error:'Choose today or an earlier date.'};
+  const result=todayOverviewFor(new Date(day+'T12:00:00'),'review').firstTask;
+  if(!result||!['none','no-room'].includes(result.status))return {error:'The first-task outcome has changed.'};
+  const plans=rememberFirstTaskPlans(state,today);
+  const plan=plans.find(item=>item.day===day);
+  const noRoom=!plan.noRoom;
+  const updated={...plan};
+  if(noRoom)updated.noRoom=true;else delete updated.noRoom;
+  state.firstTaskPlans=plans.map(item=>item===plan?updated:item);
+  if(!persist()){state.firstTaskPlans=previous;return {error:'Could not save the first-task outcome.'};}
+  return {message:noRoom?'Marked as ran out of room.':'Cleared the ran-out-of-room status.'};
+}
 const stickyBoard=installStickyNotes({root:$('#notes-workspace'),getNotes:()=>state.stickyNotes,getTasks:gardenTasks,getRelated:relatedNoteTargets,saveNotes:saveStickyNotes,
   getAreas:()=>state.noteAreas,saveAreas:saveStickyAreas,
   getPins:()=>state.notePins,savePins:saveStickyPins,

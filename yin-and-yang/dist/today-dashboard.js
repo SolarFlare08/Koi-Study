@@ -134,6 +134,25 @@ function planHistoryMarkup(model){
   </section>`;
 }
 
+function firstTaskMarkup(outcome){
+  if(!outcome)return '';
+  const {main,fallback,mainAt,fallbackAt,status}=outcome;
+  const started=(name,at)=>`${escape(name)} at ${clock.format(at)}`;
+  const heading=fallback?'First task and fallback':'First task';
+  const result=status==='main'?`Started the main task · ${started(main.title,mainAt)}`:
+    status==='fallback'?`Used the fallback · ${started(fallback.title,fallbackAt)}`:
+    status==='no-room'?'Ran out of room':fallback?'Neither task has recorded focus yet.':'The first task has no recorded focus yet.';
+  const followThrough=mainAt!==null?`Returned to ${started(main.title,mainAt)}.`:`${escape(main.title)} · 0 min focused`;
+  const canMark=status==='none'||status==='no-room';
+  return `<section class="today-card today-first-task" aria-labelledby="today-first-task-title">
+    <header><h3 id="today-first-task-title">${heading}</h3></header>
+    <p><strong>${result}</strong></p>
+    ${status==='fallback'? `<p>${followThrough}</p>`:''}
+    ${canMark?`<p class="today-quiet">${escape(main.title)}${fallback?` · Fallback ${escape(fallback.title)}`:''}</p>
+      <div class="today-actions"><button type="button" data-first-task-no-room>${status==='no-room'?'Clear status':'Mark ran out of room'}</button></div>`:''}
+  </section>`;
+}
+
 function reviewMarkup(model){
   const max=Math.max(1,model.booked,model.focus);
   const summary=[['Focus recorded',duration(model.focus)],['Focus booked',duration(model.booked)],['Tasks completed',model.finished.length]];
@@ -144,6 +163,7 @@ function reviewMarkup(model){
   </section>
   ${extra.length?`<ul class="today-breakdown" aria-label="Other recorded time">${extra.map(([label,ms])=>`<li>${label} <strong>${duration(ms)}</strong></li>`).join('')}</ul>`:''}
   ${prioritiesMarkup(model.priorities)}
+  ${firstTaskMarkup(model.firstTask)}
   <div class="today-columns">
     <section class="today-card"><header><h3>Recorded work</h3>${action('actual','Actual time')}</header>
       ${list(model.strip,item=>`<li><span class="today-list-time">${item.at!==undefined?clock.format(item.at):timeLabel(item.minute)}</span>
@@ -162,7 +182,7 @@ function reviewMarkup(model){
   </nav>`;
 }
 
-export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd,savePriority}){
+export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd,savePriority,saveFirstTaskNoRoom}){
   const heading=dialog.querySelector('h2'),body=dialog.querySelector('[data-today-body]');
   const dateInput=dialog.querySelector('[data-today-date]');
   const timerNotice=dialog.querySelector('.today-timer-notice');
@@ -201,6 +221,13 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
     const button=event.target.closest('button');
     if(!button)return;
     if(button.dataset.removeTodayPriority){changePriority(button.dataset.removeTodayPriority,true);return;}
+    if(button.hasAttribute('data-first-task-no-room')){
+      const scrollTop=body.scrollTop,result=saveFirstTaskNoRoom(model.day);
+      render();body.scrollTop=scrollTop;
+      (body.querySelector('[data-first-task-no-room]')||heading).focus({preventScroll:true});
+      saveStatus.hidden=false;saveStatus.textContent=result.error||result.message;
+      return;
+    }
     if(button.hasAttribute('data-today-close')){dialog.close();return;}
     if(button.dataset.todayView){view=button.dataset.todayView;render();return;}
     if(button.hasAttribute('data-today-prev')||button.hasAttribute('data-today-next')){

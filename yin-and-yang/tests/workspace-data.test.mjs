@@ -238,6 +238,31 @@ test('course skies connect earned exams in date order and keep legacy and standa
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from '../dist/day-recap.js';
 import {todayOverview,todayReflection} from '../dist/today-overview.js';
 import {changeTodayPriorities,prioritiesOn} from '../dist/today-priorities.js';
+import {rememberFirstTaskPlans} from '../dist/first-task-plans.js';
+
+test('Day review keeps the previous plan after repinning and derives whether the fallback helped',()=>{
+  const state=freshState(),day='2026-12-15',at=time=>+new Date(day+'T'+time);
+  state.tasks=['main','fallback','next'].map(id=>({id,text:id,done:false}));
+  state.tomorrowPin={day,taskId:'main',fallbackTaskId:'fallback'};
+  assert.equal(loadState({getItem:()=>JSON.stringify(state)}).firstTaskPlans[0].fallback.id,'fallback');
+  state.firstTaskPlans=rememberFirstTaskPlans(state,'2026-12-14');
+  state.tomorrowPin={day:'2026-12-16',taskId:'next'};
+  state.firstTaskPlans=rememberFirstTaskPlans(state,day);
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  const review=()=>todayOverview(restored,{date:new Date(at('12:00')),now:new Date(at('20:00')),tasks:restored.tasks,events:[]}).firstTask;
+  assert.equal(review().status,'none');
+  restored.firstTaskPlans.find(plan=>plan.day===day).noRoom=true;
+  assert.equal(review().status,'no-room');
+  const session=(id,end)=>({id,taskId:id,mode:'focus',outcome:'completed',finishedAt:at(end),focusMs:10*60000});
+  restored.history=[session('fallback','09:25')];
+  assert.equal(review().status,'fallback');
+  assert.equal(review().mainAt,null);
+  restored.history.push(session('main','13:00'));
+  assert.equal(review().mainAt,at('12:50'));
+  assert.equal(review().fallbackAt,at('09:15'));
+  restored.history=[session('main','09:00'),session('fallback','10:00')];
+  assert.equal(review().status,'main');
+});
 
 test('Today priorities stop at three and retain separate dated lists through reload',()=>{
   const state=freshState(),today='2026-12-12',yesterday='2026-12-11';
