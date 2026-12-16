@@ -1,5 +1,5 @@
 import {shiftDay,weekDays} from './calendar.js';
-import {dayKey} from './state.js';
+import {dayKey,overrunReasons} from './state.js';
 import {replaySessions} from './focus-replay.js';
 
 const minute=60_000;
@@ -111,15 +111,21 @@ function measuredWork(state,from,through,now){
 export function weeklyOverruns(state,week,now=new Date()){
   const days=weekDays(week),first=shiftDay(days[0],-21),last=days[6],through=Math.min(+now,+shiftDay(last,1)-1);
   const groups=new Map();
+  const reasons={scope:0,underestimated:0,unclassified:0};
   for(const sample of measuredWork(state,+first,through,+now)){
     const {key,label}=sample.type;
-    if(!groups.has(key))groups.set(key,{label,samples:0,cases:[],focusOver:0,workOver:0,pauseOnly:0,setup:0,interrupt:0,paused:0});
+    if(!groups.has(key))groups.set(key,{key,label,samples:0,estimateSamples:0,cases:[],focusOver:0,workOver:0,pauseOnly:0,setup:0,interrupt:0,paused:0});
     const group=groups.get(key);
+    const reason=Object.hasOwn(overrunReasons,sample.event.overrunReason)?sample.event.overrunReason:'unclassified';
     group.samples++;
+    if(reason!=='scope')group.estimateSamples++;
     if(sample.elapsedOver<minute)continue;
-    group.cases.push(sample);
-    group.focusOver+=Number(sample.focusOver>=minute);
-    group.workOver+=Number(sample.focusOver-sample.setupFocus>=minute);
+    group.cases.push({...sample,reason});
+    reasons[reason]++;
+    if(reason!=='scope'){
+      group.focusOver+=Number(sample.focusOver>=minute);
+      group.workOver+=Number(sample.focusOver-sample.setupFocus>=minute);
+    }
     group.pauseOnly+=Number(sample.focusOver<minute);
     group.setup+=Number(sample.setupFocus+sample.setupPause>0);
     group.interrupt+=Number(sample.interrupt>0);
@@ -128,8 +134,8 @@ export function weeklyOverruns(state,week,now=new Date()){
   const rows=[...groups.values()].filter(group=>group.cases.length);
   for(const row of rows){
     row.cases.sort((a,b)=>b.event.at-a.event.at);
-    row.typicalFocusOver=row.workOver>=2&&row.workOver*2>row.samples;
+    row.typicalFocusOver=row.workOver>=2&&row.workOver*2>row.estimateSamples;
   }
   rows.sort((a,b)=>b.cases.length-a.cases.length||b.focusOver-a.focusOver||a.label.localeCompare(b.label));
-  return {first:dayKey(first),last:dayKey(last),samples:[...groups.values()].reduce((sum,group)=>sum+group.samples,0),groups:rows};
+  return {first:dayKey(first),last:dayKey(last),samples:[...groups.values()].reduce((sum,group)=>sum+group.samples,0),groups:rows,reasons};
 }

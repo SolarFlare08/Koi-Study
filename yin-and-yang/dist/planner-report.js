@@ -89,7 +89,7 @@ function* completedTaskWork(state){
     for(const event of events.sort((a,b)=>a.at-b.at)){
       let actual=0;
       while(index<work.length&&work[index].finishedAt<=event.at)actual+=work[index++].focusMs;
-      if(actual)yield {event,actual};
+      if(actual&&event.overrunReason!=='scope')yield {event,actual};
     }
   }
 }

@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.37',date:'2026-12-16',title:'Separate scope changes from short estimates',changes:[
+    'Classify each overrun in Weekly Review. Scope changes stay visible in time history and are excluded from estimate suggestions, accuracy reports, deadline forecasts, and proposed estimate updates.'
+  ]},
   {version:'7.1.36',date:'2026-12-16',title:'Record what a focus session produced',changes:[
     'Log session output at the timer finish or from Session details. Link a sticky note, web file, or local path and find it later under Session outputs in the task editor. Paired and switched sessions support separate outputs for each task.'
   ]},

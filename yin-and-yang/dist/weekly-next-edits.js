@@ -39,7 +39,7 @@ export function weeklyEditSuggestions(state,week,now=new Date(),overruns=weeklyO
   }).filter(([,item])=>!state.projects.some(project=>project.id===item.task.projectId&&project.archived)));
   const repeats=new Map();
   for(const {event,focus,focusOver} of overruns.groups.flatMap(group=>group.cases)){
-    if(!upcoming.has(event.taskId)||focusOver<minute)continue;
+    if(!upcoming.has(event.taskId)||focusOver<minute||event.overrunReason==='scope')continue;
     const values=repeats.get(event.taskId)||[];
     values.push(focus);repeats.set(event.taskId,values);
   }

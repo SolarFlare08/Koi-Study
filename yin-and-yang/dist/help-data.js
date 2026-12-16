@@ -1052,14 +1052,15 @@ export const helpTopics = [
       'Find `Calendar move history` to see what moved during that week, where it landed, and any reason you saved.',
       'Under `Missed deadlines`, expand a task due in the selected week. Compare its estimate, booked time, and recorded focus through its deadline time or the end of the due date if no time is set. The move history shows changes made before the deadline, including moves that pushed work past it. Choose `Open task` to split it into subtasks, revise the estimate, or change its schedule.',
       'Under Where planned time went, select Intended task, Other work, or Unused. Open a session to see task switches and pauses, or review the windows with no logged focus under Unused. The breakdown counts overlapping timed Calendar blocks once and ignores time that has yet to pass.',
-      'Open a type under `Overrun patterns` to compare the original estimate, focused time, and resumed pauses for individual tasks. Select `Open replay` to see a session and its pause notes.',
+      'Open a task type under `Overrun patterns`. Set `Reason` to `Scope changed` if the work grew, or `Work was underestimated` if the original work took longer than expected. The review counts the reasons separately. Choose `Unclassified` to clear a reason. Open a replay to see the focus and pause evidence.',
+      'Scope changes still count toward actual focus totals. Estimate suggestions, accuracy reports, deadline forecasts, and Next week’s edits leave those completions out. Underestimated work still informs future estimates.',
       'Choose `Print summary`. Pick any date in the week you want, then choose which sections to preview. Focus time, completed tasks, reading, and crochet are selected by default. You can also include open work or hide zero-focus days.',
       'Expand `Private notes to include` and select individual handoffs, reading reviews, or crochet checkpoint and pattern notes. These start unchecked. Choosing a different date clears the private selections.',
       'Check the preview, then choose `Print / Save PDF`. The print dialog lets you pick a printer or Save as PDF.',
       'Use `Move to today` on eligible carried-over tasks to bring them back into today’s plan.'],
     tip:'Overrun patterns covers the selected week and the three preceding weeks. It groups completed tasks by recognizable labels or titles, using the first saved label for custom types. It flags overruns of at least one minute. Define first step tracks setup focus, and pause notes mentioning setup or interruptions add evidence without changing the recorded focus time.',
     action:'review', actionLabel:'Open Weekly review', related:['weekly-visual-timeline','workload','reporting','tomorrow'],
-    keywords:'overrun patterns find cause underestimate setup interruption task type logged pauses print summary weekly study personal review reading crochet private notes save pdf'
+    keywords:'overrun patterns scope changed work was underestimated find cause underestimate setup interruption task type logged pauses print summary weekly study personal review reading crochet private notes save pdf'
   },
   {id:'weekly-rhythms',group:'Calendar & planning',title:'Compare finish rates by focus rhythm',
     summary:'See how often you finish Calendar blocks with each focus and break rhythm.',
@@ -1140,7 +1141,7 @@ export const helpTopics = [
       'Single sample marks a course with only one qualifying completed task. CSV filenames include the selected date range. With Any date, they use the first and last dated results included in the export.',
       'Metrics shows focus minutes, completed tasks and sessions, skipped sessions, active days, averages, and completion rate. Choose a daily metric to compare days.',
       'For Estimate accuracy, set a task estimate, complete focus sessions with that task selected, and mark the task done. Use `Export CSV` to download the current report.'],
-    tip:'Estimate accuracy compares the saved estimate with completed focus time for each completed occurrence. Repeated overruns are flagged when enough completed examples exist.',
+    tip:'Estimate accuracy compares the saved estimate with completed focus time. Completions marked Scope changed in Weekly Review are excluded. Repeated overruns are flagged when enough comparable examples exist.',
     action:'reporting', actionLabel:'Open Reporting', related:['block-focus','tasks','weekly-review']
   },
   {

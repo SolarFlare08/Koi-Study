@@ -5,7 +5,7 @@ import {calendarCatalog,importFreshness} from './calendar-layers.js';
 import {summarizeWeek,weeklyActualTime,weeklyMissedDeadlines,weeklyPlannedTime,weeklyProjectProgress,weeklyRhythmFinishRates,weeklyRhythmLengths,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
 import {crochetSessionBlocks,loadCrochet} from './crochet.js';
 import {installWeeklyReviewPrint} from './weekly-review-print.js';
-import {dayCapacityModes,dayKey,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStartsLater,taskStatus,unfinishedPrerequisites} from './state.js';
+import {dayCapacityModes,dayKey,overrunReasons,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStartsLater,taskStatus,unfinishedPrerequisites} from './state.js';
 import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
 import {handoffLink,nextFocusSubtask} from './session-handoff.js';
@@ -639,6 +639,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   function weeklyOverrunMarkup(report){
     const date=key=>parseDay(key).toLocaleDateString(undefined,{dateStyle:'medium'});
     const stamp=`Completions from ${date(report.first)} to ${date(report.last)}`;
+    const labels={...overrunReasons,unclassified:'Unclassified'};
+    const openTypes=new Set([...content.querySelectorAll('[data-overrun-type][open]')].map(item=>item.dataset.overrunType));
     const rows=report.groups.map(group=>{
       const patterns=[
         group.typicalFocusOver?'Focus often runs over excluding recorded setup':group.focusOver?`Focus over estimate on ${group.focusOver}`:'',
@@ -647,7 +649,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         group.interrupt?`Interruptions noted on ${group.interrupt}`:'',
         group.paused?`Pauses on ${group.paused}`:''
       ].filter(Boolean);
-      const cases=group.cases.map(sample=>{
+      function caseMarkup(sample){
         const {event}=sample;
         const notes=[
           sample.setupFocus?`${reviewDuration(sample.setupFocus)} setup focus`:'',
@@ -659,17 +661,30 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         return `<li><div class="weekly-overrun-case-title"><strong>${escape(event.text)}</strong>
           <span>${escape(date(dayKey(new Date(event.at))))} · ${reviewDuration(sample.elapsedOver)} over</span></div>
           <p>${reviewDuration(sample.estimate)} estimated · ${reviewDuration(sample.focus)} focused · ${reviewDuration(sample.paused)} paused</p>
-          ${notes.length?`<p>${notes.join(' · ')}</p>`:''}<div class="weekly-overrun-links">${links}</div></li>`;
+          ${notes.length?`<p>${notes.join(' · ')}</p>`:''}
+          <div class="weekly-overrun-actions"><label>Reason
+            <select aria-label="Overrun reason for ${escape(event.text)} on ${escape(date(dayKey(new Date(event.at))))}"
+              data-overrun-completion="${escape(event.id)}" data-completed-at="${event.at}">
+              ${[['',labels.unclassified],...Object.entries(overrunReasons)].map(([id,label])=>
+                `<option value="${id}" ${(event.overrunReason||'')===id?'selected':''}>${label}</option>`).join('')}
+            </select></label><div class="weekly-overrun-links">${links}</div></div></li>`;
+      }
+      const cases=Object.entries(labels).map(([kind,label])=>{
+        const matching=group.cases.filter(sample=>sample.reason===kind);
+        return matching.length?`<section class="weekly-overrun-reason" data-overrun-reason="${kind}">
+          <h4>${label} <small>${matching.length}</small></h4>
+          <ul class="weekly-overrun-cases">${matching.map(caseMarkup).join('')}</ul></section>`:'';
       }).join('');
-      return `<details class="weekly-overrun-type"><summary><strong>${escape(group.label)}</strong>
+      return `<details class="weekly-overrun-type" data-overrun-type="${escape(group.key)}" ${openTypes.has(group.key)?'open':''}><summary><strong>${escape(group.label)}</strong>
         <span>${group.cases.length} of ${group.samples} over</span></summary>
         <ul class="weekly-overrun-patterns" aria-label="Patterns">${patterns.map(pattern=>`<li>${pattern}</li>`).join('')}</ul>
-        <ul class="weekly-overrun-cases">${cases}</ul></details>`;
+        ${cases}</details>`;
     }).join('');
     return `<section class="weekly-time weekly-overruns" aria-labelledby="weekly-overruns-title">
       <header><h3 id="weekly-overruns-title">Overrun patterns</h3><span>${escape(stamp)}</span></header>
+      ${rows?`<dl class="weekly-overrun-summary">${Object.entries(labels).map(([kind,label])=>`<div><dt>${label}</dt><dd>${report.reasons[kind]}</dd></div>`).join('')}</dl>`:''}
       ${rows||`<p>${report.samples?'No measured task completions ran at least a minute over.':'Finish a task with an estimate and logged focus to build a comparison.'}</p>`}
-      ${rows?'<p>Focus and resumed pauses are measured separately. Setup and interruption details come from setup sessions and pause notes.</p>':''}</section>`;
+      ${rows?'<p>Scope changes stay in your time history. Estimate suggestions, accuracy reports, and deadline forecasts leave those completions out.</p>':''}</section>`;
   }
 
   function weeklyNextEditsMarkup(choices){
@@ -2061,6 +2076,29 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   });
   root.addEventListener('change',event=>{
     const target=event.target;
+    if(Object.hasOwn(target.dataset,'overrunCompletion')){
+      const {overrunCompletion:id,completedAt}=target.dataset;
+      const previous=state().taskActivity;
+      const completion=previous.find(item=>item.id===id&&item.at===Number(completedAt));
+      const value=target.value;
+      if(!completion||value&&!Object.hasOwn(overrunReasons,value)){
+        renderContent();return;
+      }
+      const updated={...completion};
+      if(value)updated.overrunReason=value;else delete updated.overrunReason;
+      state().taskActivity=previous.map(item=>item===completion?updated:item);
+      if(!commit()){
+        state().taskActivity=previous;
+        renderContent();
+      }else notify(value?'Overrun reason saved.':'Overrun reason cleared.');
+      const select=content.querySelector(`[data-overrun-completion="${CSS.escape(id)}"]`);
+      if(select){
+        select.closest('details').open=true;
+        select.focus({preventScroll:true});
+        select.scrollIntoView({block:'nearest'});
+      }
+      return;
+    }
     if(target.dataset.rhythmFilter){
       const key=target.dataset.rhythmFilter;
       rhythmFilters[key]=key==='type'&&target.value==='all'?null:target.value;

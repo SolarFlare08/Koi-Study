@@ -39,6 +39,7 @@ import {loadSubscriptions} from './subscriptions.js';
 export const STORAGE_KEY = 'yin-and-yang.v1';
 import {loadQuestions} from './office-hours.js';
 export const taskEnergyLevels={light:'Light',moderate:'Moderate',demanding:'Demanding'};
+export const overrunReasons={scope:'Scope changed',underestimated:'Work was underestimated'};
 export const dayCapacityModes={light:{label:'Light',factor:0.5},normal:{label:'Normal',factor:1},full:{label:'Full',factor:1.5}};
 export const dayKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 export const taskFrequencies = { none:'Does not repeat', daily:'Every day', weekdays:'Weekdays', weekly:'Every week', monthly:'Every month', yearly:'Every year', interval:'Every N days' };
@@ -587,7 +588,8 @@ export function loadState(storage) {
     if (Array.isArray(raw.plannerFilters)) base.plannerFilters=raw.plannerFilters.filter(filter=>filter&&typeof filter.id==='string'&&typeof filter.name==='string'&&typeof filter.query==='string')
       .map(filter=>({...filter,pinned:filter.pinned===true}));
     if (Array.isArray(raw.plannerLabels)) base.plannerLabels=raw.plannerLabels.filter(label=>typeof label==='string'&&label.length>0&&label.length<=40);
-    if (Array.isArray(raw.taskActivity)) base.taskActivity=raw.taskActivity.filter(event=>event&&typeof event.id==='string'&&typeof event.taskId==='string'&&typeof event.text==='string'&&Number.isFinite(event.at));
+    if (Array.isArray(raw.taskActivity)) base.taskActivity=raw.taskActivity.filter(event=>event&&typeof event.id==='string'&&typeof event.taskId==='string'&&typeof event.text==='string'&&Number.isFinite(event.at))
+      .map(({overrunReason,...event})=>Object.hasOwn(overrunReasons,overrunReason)?{...event,overrunReason}:event);
     base.activeTask=base.tasks.some(t=>t.id===raw.activeTask&&!t.done&&!t.skipped)?raw.activeTask:null;
     if(base.activeTask&&isDay(raw.activeTaskDay))base.activeTaskDay=raw.activeTaskDay;
     const plan=raw.tomorrowPlan;

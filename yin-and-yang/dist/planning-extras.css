@@ -133,6 +133,36 @@
 #weekly-visual-detail button { border: 1px solid var(--planner-line); border-radius: 5px; padding: 5px 8px; color: var(--planner-accent); font-size: 11px; }
 #weekly-visual-detail button:hover { background: var(--planner-tint); }
 .weekly-overruns > p { margin-top: 8px; }
+.weekly-overrun-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(120px,1fr));
+  gap: 6px;
+  margin: 8px 0;
+}
+.weekly-overrun-summary > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 8px;
+  border: 1px solid var(--planner-line);
+  border-radius: 7px;
+  background: var(--surface-field);
+}
+.weekly-overrun-summary dd { margin: 0; font-weight: 700; }
+.weekly-overrun-reason { margin-top: 12px; }
+.weekly-overrun-reason h4 { margin-bottom: 4px; font-size: .85rem; }
+.weekly-overrun-reason h4 small { color: var(--planner-muted); margin-inline-start: 3px; }
+.weekly-overrun-actions,.weekly-overrun-actions label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.weekly-overrun-actions { justify-content: space-between; }
+.weekly-overrun-actions label { font-size: .8rem; }
+.weekly-overrun-actions select {
+  max-width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--planner-line);
+  border-radius: 5px;
+  color: var(--planner-ink);
+  background: var(--surface-field);
+}
 .weekly-overrun-type { margin-top: 7px; padding: 7px 10px; border: 1px solid var(--planner-line); border-radius: 8px; background: var(--planner-sidebar); }
 .weekly-overrun-type summary { cursor: pointer; overflow-wrap: anywhere; }
 .weekly-overrun-type summary span { margin-inline-start: 6px; color: var(--planner-muted); font-size: .8rem; }

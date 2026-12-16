@@ -1,13 +1,37 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {freshState,record} from '../dist/state.js';
+import {freshState,loadState,record} from '../dist/state.js';
 import {weeklyOverruns} from '../dist/weekly-overruns.js';
+import {deadlinePace,estimateAccuracy,reportEvents,reportMetrics,suggestTaskEstimate} from '../dist/planner-report.js';
+import {weeklyEditSuggestions} from '../dist/weekly-next-edits.js';
 
 const minute=60_000;
 const at=(day,hour=12)=>+new Date(2026,11,day,hour);
 const completion=(id,text,estimate,day,extra={})=>({id:id+':once',taskId:id,text,estimate,at:at(day),...extra});
 const session=(taskId,day,minutes,extra={})=>({id:`${taskId}-${day}`,taskId,mode:'focus',outcome:'completed',
   finishedAt:at(day,10),focusMs:minutes*minute,...extra});
+
+test('scope changes remain in Weekly Review and actual totals but do not train estimates or consume the next sample',()=>{
+  const state=freshState(),now=new Date(at(12,14));
+  const task={id:'set',text:'Problem set',repeat:'daily',date:'2026-12-07',time:'10:00',estimate:30,done:false};
+  state.tasks=[task];
+  for(const [day,minutes,overrunReason] of [[8,90,'scope'],[9,40,'underestimated'],[10,25,null]]){
+    const date=`2026-12-${String(day).padStart(2,'0')}`;
+    state.taskActivity.push(completion(task.id,task.text,30,day,{id:`set:${date}`,overrunReason}));
+    state.history.push(session(task.id,day,minutes,{day:date,calendarBlock:{occurrence:date,blockId:null}}));
+  }
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  const review=weeklyOverruns(restored,now,now);
+  assert.deepEqual(review.reasons,{scope:1,underestimated:1,unclassified:0});
+  assert.deepEqual(review.groups[0].cases.map(({reason,focus})=>[reason,focus/minute]),[['underestimated',40],['scope',90]]);
+  assert.equal(review.groups[0].focusOver,1);
+  assert.equal(review.groups[0].typicalFocusOver,false);
+  assert.equal(reportMetrics(reportEvents(restored)).total.ms,155*minute);
+  assert.deepEqual(suggestTaskEstimate(restored,task),{count:2,min:25,max:40,estimate:33});
+  assert.equal(estimateAccuracy(restored,{},now)[0].actualMs,65*minute);
+  assert.deepEqual(deadlinePace(restored,task,now),{factor:65/60,count:2,scope:'project'});
+  assert.deepEqual(weeklyEditSuggestions(restored,now,now),[]);
+});
 
 test('weekly overruns separate short estimates, setup focus and paused interruption time over four weeks',()=>{
   const state=freshState(),now=new Date(at(3,21));
