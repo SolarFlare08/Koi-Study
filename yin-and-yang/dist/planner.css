@@ -159,6 +159,14 @@
 .weekly-move-history small { color: var(--planner-muted); }
 .weekly-move-history summary { cursor: pointer; }
 .weekly-move-reason { font-weight: 600; overflow-wrap: anywhere; }
+.weekly-missed-deadlines > details { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--planner-line); border-radius: 8px; overflow-wrap: anywhere; }
+.weekly-missed-deadlines summary { cursor: pointer; }
+.weekly-missed-deadlines summary small { margin-inline-start: 8px; color: var(--planner-muted); }
+.weekly-missed-deadlines ol span { display: block; }
+.weekly-missed-deadlines h4 { margin-bottom: 4px; }
+.weekly-deadline-totals { display: grid; grid-template-columns: repeat(auto-fit,minmax(105px,1fr)); gap: 8px; margin: 10px 0; }
+.weekly-deadline-totals dt { color: var(--planner-muted); font-size: 11px; }
+.weekly-deadline-totals dd { margin: 2px 0 0; font-weight: 650; }
 .weekly-deferred-actions button, .weekly-deferred form { padding: 5px 8px; border: 1px solid var(--planner-line); border-radius: 7px; }
 .weekly-deferred form { display: grid; gap: 7px; margin-top: 8px; }
 .weekly-deferred form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }

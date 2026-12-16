@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseCalendarImport,previewCalendarImport} from '../dist/calendar-import.js';
 import {calendarBlocks,allDayEvents,calendarEventOccurrences,calendarTaskBlock} from '../dist/calendar.js';
-import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyRhythmFinishRates,weeklyStudySummary,weeklyTaskTypeTime,weeklyVisualTimeline} from '../dist/weekly-planning.js';
+import {summarizeWeek,weeklyActualTime,weeklyMissedDeadlines,weeklyPlannedTime,weeklyRhythmFinishRates,weeklyStudySummary,weeklyTaskTypeTime,weeklyVisualTimeline} from '../dist/weekly-planning.js';
 import {actualDayEntries,actualOverlapPairs,distinctActualTime} from '../dist/actual-overlaps.js';
 import {replayBlocks,replaySessions} from '../dist/focus-replay.js';
 import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
@@ -58,6 +58,29 @@ test('rhythm comparisons combine task type and booked length without changing ch
   assert.deepEqual(standard({length:'medium'}),{rhythm:'standard',samples:2,finished:1});
   assert.deepEqual(standard({type:'',length:'long'}),{rhythm:'standard',samples:1,finished:0});
   assert.equal(standard({type:'reading',length:'long'}).samples,0);
+});
+
+test('missed deadline review restores the as-of schedule and clips focus at the end of the due date',()=>{
+  const state=freshState(),day='2026-12-11',at=value=>+new Date(value),now=new Date('2026-12-13T14:00');
+  const task={id:'lab',text:'Lab report',deadline:day,date:day,time:'23:30',estimate:60,repeat:'none',done:false,
+    blocks:[{id:'prep',date:day,time:'14:00',minutes:25}]};
+  const done={id:'done',text:'Completed on time',deadline:day,completedOn:day,done:true};
+  state.tasks=[task,done];
+  let before=snapshotPlan(state);
+  task.blocks[0].date='2026-12-12';
+  state.planHistory=recordPlanChanges([],before,snapshotPlan(state),at(day+'T13:00'),'Class ran late');
+  before=snapshotPlan(state);
+  task.time='15:00';task.date='2026-12-13';task.estimate=90;
+  state.planHistory=recordPlanChanges(state.planHistory,before,snapshotPlan(state),at('2026-12-12T10:00'),'Resumed later');
+  state.history=[{id:'night',taskId:'lab',mode:'focus',outcome:'completed',finishedAt:at('2026-12-12T00:10'),focusMs:30*60000}];
+  const rows=weeklyMissedDeadlines(state,state.tasks,now,now);
+  assert.deepEqual(rows.map(row=>row.task.id),['lab']);
+  const [row]=rows;
+  assert.equal(row.estimate,60*60000);
+  assert.equal(row.booked,30*60000);
+  assert.equal(row.focus,20*60000);
+  assert.deepEqual(row.moves.map(move=>move.reason),['Class ran late']);
+  assert.ok(row.moves[0].legs[0].after.start>=row.cutoff);
 });
 
 test('Weekly Review counts repeated edits to one booking and includes landings outside the selected week',()=>{

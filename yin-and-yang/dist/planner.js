@@ -1,7 +1,7 @@
 import {calendarProgressLabel,calendarAllDayTasks,calendarBlockIsVisible,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
-import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyProjectProgress,weeklyRhythmFinishRates,weeklyRhythmLengths,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
+import {summarizeWeek,weeklyActualTime,weeklyMissedDeadlines,weeklyPlannedTime,weeklyProjectProgress,weeklyRhythmFinishRates,weeklyRhythmLengths,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
 import {crochetSessionBlocks,loadCrochet} from './crochet.js';
 import {installWeeklyReviewPrint} from './weekly-review-print.js';
 import {dayCapacityModes,dayKey,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStartsLater,taskStatus,unfinishedPrerequisites} from './state.js';
@@ -740,6 +740,36 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     </section>`;
   }
 
+  function weeklyMissedDeadlineMarkup(rows){
+    const expanded=new Set([...content.querySelectorAll('[data-missed-deadline][open]')].map(item=>item.dataset.missedDeadline));
+    return `<section class="weekly-time weekly-missed-deadlines" aria-labelledby="weekly-missed-deadlines-title">
+      <h3 id="weekly-missed-deadlines-title">Missed deadlines</h3>
+      ${rows.length?rows.map(({task,estimate,booked,focus,moves,bookings,cutoff,recorded,completedDay})=>{
+        const id=escape(task.id),pushed=moves.filter(move=>move.legs.some(({before,after})=>before.start<cutoff&&after.start>=cutoff)).length;
+        const evidence=[
+          pushed?`${pushed} ${pushed===1?'move pushed work':'moves pushed work'} past the deadline.`:'',
+          !booked?'No timed work was booked before the deadline.':estimate&&booked<estimate?'Booked time fell short of the estimate.':'',
+          estimate&&focus>=estimate?'Logged focus reached the estimate.':''
+        ].filter(Boolean).join(' ');
+        return `<details data-missed-deadline="${id}" ${expanded.has(task.id)?'open':''}>
+          <summary><strong>${escape(task.text)}</strong><small>Due ${plainDate(task.deadline)} · ${completedDay?`Completed ${plainDate(completedDay)}`:'Still open'}</small></summary>
+          <dl class="weekly-deadline-totals">
+            <div><dt>Estimate</dt><dd>${estimate===null?'None saved':reviewDuration(estimate)}</dd></div>
+            <div><dt>Booked before deadline</dt><dd>${reviewDuration(booked)}</dd></div>
+            <div><dt>Focus before deadline</dt><dd>${reviewDuration(focus)}</dd></div>
+          </dl>
+          ${evidence?`<p>${evidence}</p>`:''}
+          ${recorded?'':'<p>Booked time uses the current Calendar.</p>'}
+          ${bookings.length?`<h4>Bookings at the deadline</h4><ul>${bookings.map(slot=>
+            `<li>${escape(deferredPosition(slot))} · ${reviewDuration(Math.min(+slot.end,cutoff)-slot.start)}</li>`).join('')}</ul>`:''}
+          <h4>Moves before the deadline</h4>
+          ${moves.length?`<ol>${moves.map(move=>`<li>${moveHistoryDetail(move)}</li>`).join('')}</ol>`:'<p>No moves recorded before the deadline.</p>'}
+          <button type="button" class="planner-primary" data-week-task="${id}" aria-haspopup="dialog">Open task</button>
+        </details>`;
+      }).join(''):'<p>No missed deadlines in the selected week.</p>'}
+    </section>`;
+  }
+
   function weeklyDeferredMarkup(tasks,moves){
     const model=state(),now=new Date(),byId=new Map(tasks.map(task=>[task.id,task]));
     const rows=taskMovesInReviewWeek(model,reviewWeek,now,moves).filter(({id})=>byId.has(id));
@@ -881,6 +911,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const moves=calendarMovesInReviewWeek(state(),reviewWeek);
     const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty workspace-empty">Nothing here.</p>';
     return header+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${actual.focusCount}</dd></div><div><dt>Focus time</dt><dd>${hours(actual.focusMs/60000)}</dd></div><div><dt>Actual time</dt><dd>${hours(actual.actualMs/60000)}</dd></div></dl>
+      ${weeklyMissedDeadlineMarkup(weeklyMissedDeadlines(state(),tasks,reviewWeek))}
       ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
       ${weeklyTaskTypeMarkup(weeklyTaskTypeTime(state(),tasks,reviewWeek))}

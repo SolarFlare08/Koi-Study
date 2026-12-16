@@ -9,6 +9,11 @@ const midday=day=>new Date(day+'T12:00:00');
 const dayString=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
 const position=(start,end,allDay=false)=>({start:+start,end:+end,allDay});
 const allDayPosition=(day,endDay)=>position(shiftDay(midday(day),0),endDay?shiftDay(midday(endDay),0):shiftDay(midday(day),1),true);
+function recordedSlot(slot){
+  if(!dayString(slot?.date))return null;
+  const start=+new Date(slot.date+'T'+(slot.time||'00:00'));
+  return Number.isFinite(start)?{start,allDay:!slot.time}:null;
+}
 
 export function snapshotPlan(state){
   const records=new Map();
@@ -99,6 +104,46 @@ export function planChangesOn(history=[],date){
     .map(({key,...change})=>change);
 }
 
+export function taskPlanBeforeDeadline(history,task,cutoff){
+  const entries=(history||[]).flatMap(entry=>{
+    const changes=entry.changes.filter(change=>{
+      const record=change.after||change.before;
+      return record.kind==='task'&&record.id===task.id;
+    });
+    return changes.length?[{...entry,changes}]:[];
+  });
+  const after=entries.find(entry=>entry.at>=cutoff);
+  const before=entries.filter(entry=>entry.at<cutoff);
+  const snapshot=after?after.changes[0].before:before.length?before.at(-1).changes.at(-1).after:
+    snapshotPlan({tasks:[task],calendarEvents:[]}).get('task:'+task.id);
+  return {snapshot,entries:before,recorded:entries.length>0};
+}
+
+export function taskMovesBeforeDeadline(entries,deadline,occurrence,legacy=[],taskId){
+  const moves=entries.flatMap(entry=>{
+    const records=entry.changes.flatMap(({before,after})=>[before,after].filter(Boolean));
+    const linked=new Set(records.flatMap(record=>(record.blocks||[])
+      .filter(block=>(block.taskDay||block.date)===occurrence).map(block=>'block:'+block.id)));
+    const legs=planPositionsChanged([entry],[occurrence||deadline],-Infinity,Infinity,true)
+      .filter(({key,labels})=>{
+        const [, ,slot]=JSON.parse(key);
+        return (!occurrence||slot===occurrence||linked.has(slot))&&(labels.includes('Moved')||labels.includes('Time changed'));
+      }).map(({before,after})=>({before,after}));
+    return legs.length?[{at:entry.at,reason:entry.reason,legs}]:[];
+  });
+  const auditedDays=new Set(entries.map(entry=>dayKey(new Date(entry.at))));
+  for(const move of legacy){
+    if(!dayString(move.day)||move.day>deadline||auditedDays.has(move.day))continue;
+    let id,type;
+    try{[id,type]=JSON.parse(JSON.parse(move.id)[1]);}catch{continue;}
+    if(id!==taskId||type==='event'||occurrence&&occurrence!==move.from?.date&&occurrence!==move.to?.date)continue;
+    const before=recordedSlot(move.from),after=recordedSlot(move.to);
+    if(before&&after&&(before.start!==after.start||before.allDay!==after.allDay))
+      moves.push({at:+midday(move.day),dateOnly:true,legs:[{before,after}]});
+  }
+  return moves.sort((a,b)=>b.at-a.at);
+}
+
 export function planMovesForReview(history,first,last,through){
   const from=+shiftDay(first,0),to=+shiftDay(last,1),days=[];
   for(let day=shiftDay(first,-1);+day<to;day=shiftDay(day,1))days.push(dayKey(day));
@@ -173,11 +218,6 @@ export function taskMovesInReviewWeek(state,week,now=new Date(),moves=calendarMo
   }
   // Older backups only have the daily move summary, which combines edits on the same day.
   const legacy=new Map();
-  const recordedSlot=slot=>{
-    if(!dayString(slot?.date))return null;
-    const start=+new Date(slot.date+'T'+(slot.time||'00:00'));
-    return Number.isFinite(start)?{start,allDay:!slot.time}:null;
-  };
   for(const move of state.scheduleMoves||[]){
     if(move.day<firstDay||move.day>=lastDay||move.day>dayKey(now))continue;
     let id,type;

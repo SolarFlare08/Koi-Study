@@ -1044,6 +1044,7 @@ export const helpTopics = [
       'Under Weekly project goals, choose `Set goals` on a project. Set focus minutes, chapters, or both. Select that project when you save a chapter log in Annotate.',
       'Review completed-task and focus totals, plus lists of still-open work from earlier weeks, open work this week, and next week’s tasks.',
       'Find `Calendar move history` to see what moved during that week, where it landed, and any reason you saved.',
+      'Under `Missed deadlines`, expand a task due in the selected week. Compare its estimate, booked time, and recorded focus through the end of its due date. The move history shows changes made before the deadline, including moves that pushed work past it. Choose `Open task` to split it into subtasks, revise the estimate, or change its schedule.',
       'Under Where planned time went, select Intended task, Other work, or Unused. Open a session to see task switches and pauses, or review the windows with no logged focus under Unused. The breakdown counts overlapping timed Calendar blocks once and ignores time that has yet to pass.',
       'Open a type under `Overrun patterns` to compare the original estimate, focused time, and resumed pauses for individual tasks. Select `Open replay` to see a session and its pause notes.',
       'Choose `Print summary`. Pick any date in the week you want, then choose which sections to preview. Focus time, completed tasks, reading, and crochet are selected by default. You can also include open work or hide zero-focus days.',

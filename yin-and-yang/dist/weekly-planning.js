@@ -1,5 +1,5 @@
 import {calendarAllDayTasks,calendarBlocks,calendarFocusKey,calendarFocusTotals,calendarTaskBlock,allDayEvents,layoutBlocks,planningEventRanges,shiftDay,taskCheckoffBooking,timeMinutes,weekDays} from './calendar.js';
-import {calendarFocusBudget,calendarRhythm,dayKey,taskOccursOn,taskStatus,taskTypeOptions} from './state.js';
+import {calendarFocusBudget,calendarRhythm,dayKey,taskCompletionId,taskOccursOn,taskStatus,taskTypeOptions} from './state.js';
 import {countReadingChapters} from './reading-shelf.js';
 import {reportEvents} from './planner-report.js';
 import {sessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
@@ -9,6 +9,51 @@ import {actualActivityBlocks} from './actual-activities.js';
 import {attendanceBlocks} from './event-attendance.js';
 import {unavailableRanges} from './availability.js';
 import {milestoneProgress} from './project-planning.js';
+import {taskMovesBeforeDeadline,taskPlanBeforeDeadline} from './plan-history.js';
+
+export function weeklyMissedDeadlines(state,tasks,date,now=Date.now()){
+  const week=new Set(weekDays(date).map(dayKey));
+  const due=tasks.filter(task=>week.has(task.deadline)&&task.deadline<dayKey(new Date(now))&&!task.skipped&&!task.batchClosedChecklist);
+  if(!due.length)return [];
+  const sessions=replaySessions(state.history.filter(session=>session.finishedAt<=+now),state.timer,+now);
+  const sumBefore=(spans,cutoff)=>distinctActualTime(spans.map(({from,to})=>({from,to:Math.min(to,cutoff)})));
+  return due.flatMap(task=>{
+    const deadline=new Date(task.deadline+'T12:00:00'),cutoff=+shiftDay(deadline,1);
+    const plan=taskPlanBeforeDeadline(state.planHistory,task,cutoff);
+    const source=plan.snapshot||task;
+    let occurrence='';
+    if(source.repeat&&source.repeat!=='none'){
+      for(let offset=0;offset<366;offset++){
+        const day=shiftDay(deadline,-offset);
+        if(taskOccursOn(source,day)){occurrence=dayKey(day);break;}
+      }
+      if(!occurrence)return [];
+    }
+    const completionId=taskCompletionId(source,occurrence?new Date(occurrence+'T12:00:00'):deadline);
+    const checked=state.taskActivity.find(event=>event.taskId===task.id&&(!occurrence||event.id===completionId));
+    const occurrenceCompleted=occurrence&&(task.completedOn===occurrence||task.completions?.includes(occurrence));
+    const completedDay=checked?dayKey(new Date(checked.at)):occurrence?occurrenceCompleted?occurrence:'':task.completedOn;
+    const completed=Boolean(checked||(occurrence?occurrenceCompleted:task.done));
+    if(completed&&(!completedDay||completedDay<=task.deadline))return [];
+    const bookings=plan.snapshot?[
+      calendarTaskBlock(source,null,occurrence||source.date),
+      ...(source.blocks||[]).filter(block=>!occurrence||(block.taskDay||block.date)===occurrence)
+        .map(block=>calendarTaskBlock(source,block.id,block.date))
+    ].filter(slot=>slot&&+slot.start<cutoff).sort((a,b)=>a.start-b.start):[];
+    const logged=sessions.flatMap(session=>session.segments.flatMap(segment=>{
+      const pair=segment.pairedTask?.id===task.id?segment.pairedTask:null;
+      if(!pair&&segment.taskId!==task.id)return [];
+      const booking=pair||segment.booking||(session.taskId===task.id?session.calendarBlock:null);
+      const day=booking?.taskDay||booking?.occurrence||dayKey(new Date(segment.at));
+      return !occurrence||day===occurrence?[{from:segment.at,to:segment.end}]:[];
+    }));
+    const booked=sumBefore(bookings.map(slot=>({from:+slot.start,to:+slot.end})),cutoff);
+    const focus=sumBefore(logged,cutoff);
+    const estimate=plan.snapshot?.estimate>0?plan.snapshot.estimate*60000:null;
+    const moves=taskMovesBeforeDeadline(plan.entries,task.deadline,occurrence,state.scheduleMoves,task.id);
+    return [{task,cutoff,booked,focus,estimate,moves,bookings,recorded:plan.recorded,completedDay:completed?completedDay:''}];
+  }).sort((a,b)=>a.cutoff-b.cutoff||a.task.text.localeCompare(b.task.text));
+}
 
 function weeklyFocusBlocks(state,days,now,completedOnly=false){
   const history=state.history.filter(item=>item.finishedAt>=+days[0]&&(!completedOnly||item.outcome==='completed'));

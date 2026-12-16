@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.32',date:'2026-12-15',title:'Review why a deadline was missed',changes:[
+    'Open a missed deadline in Weekly Review to see the estimate, Calendar bookings, recorded focus, and schedule moves before it was due. Open the task to revise the estimate, split the work, or schedule an earlier start.'
+  ]},
   {version:'7.1.31',date:'2026-12-15',title:'Remember when the fallback helped',changes:[
     'Day review shows whether you started your first task or used its shorter fallback, and whether you returned to the main task later. Mark when you ran out of room for both. An existing pin carries into Day review, and new pins are saved by date.'
   ]},
