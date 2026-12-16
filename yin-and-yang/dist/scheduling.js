@@ -619,6 +619,20 @@ function linkedTaskDay(task,link){
   return link?.taskDay||block?.taskDay||link?.occurrence;
 }
 
+export function focusSpentOnTask(task,history,now,occurrence,timer=null){
+  const related=history.filter(session=>session.finishedAt<=now&&
+    (session.taskId===task.id||session.replay?.some(event=>event.taskId===task.id||event.pairedTask?.id===task.id)||
+      session.focusCorrections?.some(change=>change.task?.id===task.id)));
+  return replaySessions(related,timer,now).reduce((total,session)=>total+session.segments.reduce((spent,segment)=>{
+    const primary=segment.taskId===task.id;
+    const pair=segment.pairedTask?.id===task.id&&segment.pairedTask;
+    if(!primary&&!pair)return spent;
+    const booking=pair||segment.booking||(session.taskId===task.id?session.calendarBlock:null);
+    const day=linkedTaskDay(task,booking)||dayKey(new Date(segment.at));
+    return !occurrence||day===occurrence?spent+segment.end-segment.at:spent;
+  },0),0);
+}
+
 export function taskTimeBudget(task,history,now=new Date(),occurrence=null,replacing=null){
   const related=history.filter(session=>session.finishedAt<=+now&&
     (session.taskId===task.id||session.replay?.some(event=>event.taskId===task.id)||

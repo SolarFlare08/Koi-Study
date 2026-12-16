@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.29',date:'2026-12-15',title:'See when the estimate is used up',changes:[
+    'Garden shows the time spent when the current open task reaches its estimate. Revise and save the total estimate from beside the timer.'
+  ]},
   {version:'7.1.28',date:'2026-12-15',title:'Preview timer overruns in Garden',changes:[
     'Garden warns when the running timer reaches past the next commitment or its preparation buffer. Stop at the buffer or keep the current timer end.'
   ]},

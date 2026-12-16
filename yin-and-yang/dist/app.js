@@ -70,7 +70,7 @@ import {installCommandPrompt} from './command-prompt.js';
 import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
+import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,focusSpentOnTask,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
@@ -1741,6 +1741,82 @@ function promptTaskTimeLeft(){
     ...(remainingMs===null?[]:[`Estimate remaining: ${time(remainingMs)}`])
   ].join('\n');
 }
+
+let estimateFocusCache,estimateDraft;
+function focusEstimateReview(task,occurrence,now){
+  if(!task?.estimate||task.done||task.skipped||task.batchClosedChecklist||
+    (occurrence?taskStatus(task,new Date(occurrence+'T12:00:00'))!=='todo':taskDroppedOn(task,dayKey(new Date(now)))))return null;
+  const {history,timer}=state;
+  if(estimateFocusCache?.history!==history||estimateFocusCache.length!==history.length||
+    estimateFocusCache.task!==task||estimateFocusCache.occurrence!==occurrence){
+    estimateFocusCache={history,length:history.length,task,occurrence,logged:focusSpentOnTask(task,history,now,occurrence)};
+  }
+  const live=timer.mode==='focus'&&timer.id&&history.at(-1)?.id!==timer.id?
+    focusSpentOnTask(task,[],now,occurrence,timer):0;
+  const spent=Math.floor((estimateFocusCache.logged+live)/60000);
+  if(spent<task.estimate)return null;
+  return {spent,minimum:Math.max(spent+1,task.minimumUsefulMinutes||0)};
+}
+
+function renderFocusEstimate(task,clock){
+  const box=$('#focus-estimate-used'),button=$('#revise-focus-estimate');
+  const occurrence=task&&repeats(task)?dayKey(finishTaskOccurrence(task,clock)):'';
+  const review=workspace==='focus'&&focusEstimateReview(task,occurrence,+clock);
+  box.hidden=!review;
+  if(!review)return;
+  button.hidden=review.minimum>1440;
+  const label=`${minutesLabel(review.spent)} focused · ${minutesLabel(task.estimate)} estimated`;
+  const detail=$('#focus-estimate-spent');
+  if(detail.textContent!==label)detail.textContent=label;
+  button.dataset.taskId=task.id;
+  button.dataset.occurrence=occurrence;
+}
+
+$('#revise-focus-estimate').onclick=event=>{
+  const button=event.currentTarget,{taskId,occurrence}=button.dataset;
+  const task=state.tasks.find(item=>item.id===taskId);
+  const review=focusEstimateReview(task,occurrence,Date.now());
+  if(!review||review.minimum>1440){render();return;}
+  estimateDraft={taskId,occurrence,estimate:task.estimate};
+  openPanel('focus-estimate',button);
+};
+
+function focusEstimateMarkup(){
+  const {taskId,occurrence}=estimateDraft,task=state.tasks.find(item=>item.id===taskId);
+  const review=focusEstimateReview(task,occurrence,Date.now());
+  const heading=header('GARDEN','Revise estimate');
+  if(!review||review.minimum>1440)return `${heading}<p>This estimate is unavailable to revise here.</p>`;
+  const suggested=Math.min(1440,Math.ceil(review.minimum/5)*5);
+  return `${heading}<p><strong>${escape(task.text)}</strong> · ${minutesLabel(review.spent)} focused · ${minutesLabel(task.estimate)} estimated</p>
+    <form id="focus-estimate-form">
+      <label class="event-field">New total estimate (min)<input type="number" name="estimate" min="${review.minimum}" max="1440" value="${suggested}" required></label>
+      ${occurrence?'<p class="panel-subtle">The new estimate applies to the repeating task.</p>':''}
+      <p class="event-error" role="alert" hidden></p>
+      <div class="panel-actions"><button type="button" class="text-button close-panel">Cancel</button><button type="submit" class="panel-primary">Save estimate</button></div>
+    </form>`;
+}
+
+function saveFocusEstimate(form){
+  const {taskId,occurrence,estimate}=estimateDraft,task=state.tasks.find(item=>item.id===taskId);
+  const review=focusEstimateReview(task,occurrence,Date.now());
+  const fail=message=>{const error=form.querySelector('[role="alert"]');error.textContent=message;error.hidden=false;};
+  if(!review||task.estimate!==estimate)return fail('The task or estimate changed. Reopen the estimate to review it.');
+  const revised=form.elements.estimate.valueAsNumber;
+  if(review.minimum>1440)return fail('Focus time has reached the maximum task estimate.');
+  if(revised<review.minimum)return fail(`Enter at least ${review.minimum} minutes to cover the time already spent.`);
+  if(!Number.isInteger(revised)||revised>1440)return fail('Enter a whole number of minutes up to 1,440.');
+  const capture=captureTaskChange(task,['estimate','cautiousEstimate','occurrenceMinutes']);
+  for(const day of new Set([occurrence||task.date,...(task.pinnedOccurrences||[])].filter(Boolean))){
+    const slot=calendarTaskBlock(task,null,day);
+    if(slot&&!task.occurrenceMinutes?.[day])task.occurrenceMinutes={...task.occurrenceMinutes,[day]:slot.minutes};
+  }
+  task.estimate=revised;
+  if(task.cautiousEstimate)task.cautiousEstimate=Math.max(task.cautiousEstimate,revised);
+  const undo=capture();
+  if(!persist()){undo(state);return fail('Could not save the estimate.');}
+  closePanel(false);refreshTasks();timerButton.focus({preventScroll:true});
+  confirmChange(`Estimate updated to ${minutesLabel(revised)}.`,undo);
+}
 function promptTaskContext(task){
   const project=state.projects.find(item=>item.id===task.projectId);
   const projectPin=project?.resources?.find(item=>item.id===project.pinnedResourceId);
@@ -2981,6 +3057,7 @@ function render(){
   checkGardenContextReminders(clock);
   renderGardenTaskReminder(clock);
   const task=focusedTask(clock);
+  renderFocusEstimate(task,clock);
   const bundle=activeBundleStatus(clock),bundleButton=$('#focus-bundle');
   bundleButton.hidden=!bundle;
   const bundleText=bundle?`${bundle.bundle.name} · ${bundle.done}/${bundle.steps.length}${bundle.run.paused?' · Paused':!bundle.next?' · Complete':!bundle.next.ready?' · Waiting':''}`:'';
@@ -7709,6 +7786,7 @@ function runAdminSandbox(action){
 }
 
 function panelContent(id){
+  if(id==='focus-estimate')return focusEstimateMarkup();
   if(id==='actual-overlaps')return actualOverlapMarkup();
   if(id==='early-break')return earlyBreakMarkup();
   if(id==='subscriptions')return subscriptionsMarkup();
@@ -8410,6 +8488,7 @@ function closePanel(restore=true,taskEditsResolved=false){
   wake();
 }
 function refreshPanel(){
+  if(activePanel==='focus-estimate')return;
   if(activePanel==='task-batch')return;
   if(activePanel==='garden-studio'||activePanel==='capture'||taskEditorConflict.open||hasUnsavedTaskEdits()||hasUnsavedEventEdits())return;
   if(!activePanel||activePanel==='music'||activePanel==='waiting-reply'||activePanel==='focus-replay'&&$('#focus-correction')?.open)return;
@@ -14311,6 +14390,7 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='checked-off-credit-form')return saveCheckedOffCredit(e.target);
   if(e.target.id==='actual-overlap-trim')return saveActualOverlapTrim(e.target,e.submitter?.value==='reset');
   if(e.target.id==='focus-correction-form')return applyFocusCorrectionForm(e.target,e.submitter);
+  if(e.target.id==='focus-estimate-form')return saveFocusEstimate(e.target);
   if(e.target.id==='reminder-slot-form')return saveReminderSlot(e.target,e.submitter);
   if(e.target.id==='task-types-form')return saveTaskTypeCatalog(e.target);
   if(e.target.id==='event-attendance-form')return saveEventAttendance(e.target);

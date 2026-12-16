@@ -8,7 +8,21 @@ import {examPlan} from '../dist/exam-plans.js';
 import {handoffLink,saveSessionHandoff,sessionTaskHandoffs} from '../dist/session-handoff.js';
 import {journalWorkReflection,journalWorkSessions} from '../dist/journal-work.js';
 import {carryoverTaskHandoff,focusFollowUpBudget,scheduleFocusFollowUp} from '../dist/focus-follow-up.js';
-import {carryoverTaskBudget} from '../dist/scheduling.js';
+import {carryoverTaskBudget,focusSpentOnTask} from '../dist/scheduling.js';
+
+test('estimate tracking counts live focus without counting pauses or other repeat occurrences',()=>{
+  const day='2026-12-15',at=time=>+new Date(day+'T'+time),state=freshState();
+  const task={id:'lab',text:'Lab report',date:day,time:'14:00',estimate:10,repeat:'daily'};
+  state.tasks=[task];
+  state.history=[
+    {id:'prior-day',taskId:task.id,mode:'focus',finishedAt:+new Date('2026-12-14T14:30'),focusMs:20*60000},
+    {id:'earlier',taskId:task.id,mode:'focus',finishedAt:at('13:00'),focusMs:6*60000}
+  ];
+  startBlockFocus(state,task.id,10*60000,'ratio',at('14:00'),day,null,day,'uninterrupted');
+  startPause(state,at('14:04'));
+  assert.equal(focusSpentOnTask(task,state.history,at('14:07'),day,state.timer),10*60000);
+  assert.equal(focusSpentOnTask(task,state.history,at('14:07'),'2026-12-14',state.timer),20*60000);
+});
 
 test('a commitment cutoff stops focus at the travel buffer, even with overtime and after a pause',()=>{
   const at=time=>+new Date('2026-12-15T'+time),state=freshState();

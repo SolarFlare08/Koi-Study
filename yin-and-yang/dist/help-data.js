@@ -33,6 +33,7 @@ export const helpTopics = [
     'Up next shows the next timed Calendar commitment. Choose Open to jump to its block. Within an hour, the brief counts down the minutes to its start.',
     'Fits before next suggests a ready task that fits both today’s capacity and the time before your next commitment, including preparation and any required timer break. With no later commitment, look for Fits today. Use Start to begin or Find by time to choose your own window.',
     'If a running timer will overlap the next commitment or its buffer, Garden shows both times beside Up next. Choose Stop at buffer to shorten the timer, or Keep end time to dismiss the warning for that timing. The Calendar booking stays in place.',
+    'When the current task reaches its estimate, Garden shows Estimate used up with the focus time spent so far. Choose Revise estimate and enter the new total in minutes, including time already spent. For a repeating task, Garden measures the current occurrence and saves the revised estimate for the series.',
     'Choose Deskscape below the current task to show its reference, checklist, and last handoff beside the timer. Collapse the drawer with Escape or its arrow.'
   ],related:['timer','resume','focus-reference','before-class','day-capacity','first-step']},
   {id:'first-step',group:'Focus & rest',title:'Define a first step and start a setup session',summary:'Break the ice on a big task with one short action.',steps:[
