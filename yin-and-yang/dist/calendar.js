@@ -800,6 +800,16 @@ export function nextCalendarEntry(tasks,events,now=new Date(),activeBlock=null){
   return null;
 }
 
+export function timerCommitmentOverrun(timer,next,buffer=5){
+  if(timer.status!=='running'||!next||!Number.isFinite(timer.endAt))return null;
+  const end=timer.endAt+(timer.block?.left||0);
+  const bufferMinutes=Math.max(buffer,next.event?.bufferBefore||0);
+  const cutoff=next.start-bufferMinutes*60000;
+  if(end<=cutoff)return null;
+  const key=JSON.stringify([next.event?.id||next.taskId,next.blockId,next.start,cutoff,end]);
+  return {title:next.title,start:next.start,end,cutoff,key,bufferMinutes};
+}
+
 export function focusWindowTasks(queue,minutes){
   return tasksWithinTime(queue,minutes,'',true);
 }

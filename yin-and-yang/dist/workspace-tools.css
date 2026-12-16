@@ -318,6 +318,19 @@
 .batch-checklist-actions button { min-height: 24px; min-width: 24px; padding: 1px 5px; border: 1px solid var(--surface-line); border-radius: 4px; background: var(--surface-field); color: var(--surface-ink); font-size: 11px; }
 .batch-checklist-actions button:hover:not(:disabled) { background: var(--surface-raised); }
 #extend-running-block { margin: 5px 0; }
+#timer-commitment-warning {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--surface-line);
+  border-inline-start: 3px solid var(--surface-accent);
+  border-radius: 7px;
+  background: var(--surface-field);
+  color: var(--surface-ink);
+  font-size: 11px;
+  text-align: left;
+}
+#timer-commitment-warning p { margin: 0 0 5px; overflow-wrap: anywhere; }
+#timer-commitment-warning > div { display: flex; flex-wrap: wrap; gap: 4px 7px; }
 .focus-timer-context { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: min(300px,85vw); margin: 5px 0; padding: 6px 9px; border: 1px solid var(--surface-line); border-radius: 8px; background: var(--surface-paper); color: var(--surface-ink); text-align: left; text-shadow: none; font-size: 11px; }
 #focus-wrap-preview { margin: 5px 0; font-size: 11px; line-height: 1.4; }
 #duration-finish-preview { font-size: 11px; line-height: 1.4; font-variant-numeric: tabular-nums; }

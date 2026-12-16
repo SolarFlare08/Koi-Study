@@ -1,14 +1,49 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createTaskBatch,freshState,loadState,moveTaskBatchItem,setTaskBatchItem,startPause,startBlockFocus,record,settle,pendingTaskCompletion,breakIdeasThatFit,startTaskTiming,taskFinishBreak,finishOvertime,overtimeElapsed,loadSoundtracks} from '../dist/state.js';
+import {createTaskBatch,freshState,loadState,moveTaskBatchItem,setTaskBatchItem,startPause,startBlockFocus,record,settle,pendingTaskCompletion,breakIdeasThatFit,startTaskTiming,taskFinishBreak,finishOvertime,overtimeElapsed,loadSoundtracks,stopTimerAtCommitment,recoverTimer} from '../dist/state.js';
 import {actualScheduleSessions,actualScheduleTotals,replaySessions,replayTaskSwitch,replayBlocks,projectSessionTimeline,setPairedFocusTask,finishPairedFocusTask} from '../dist/focus-replay.js';
-import {calendarBlockIsVisible,calendarBlockProgress,calendarFocusKey,calendarFocusTotals,focusTaskQueue} from '../dist/calendar.js';
+import {calendarBlockIsVisible,calendarBlockProgress,calendarFocusKey,calendarFocusTotals,focusTaskQueue,timerCommitmentOverrun} from '../dist/calendar.js';
 import {createBackup,readBackup} from '../dist/backup.js';
 import {examPlan} from '../dist/exam-plans.js';
 import {handoffLink,saveSessionHandoff,sessionTaskHandoffs} from '../dist/session-handoff.js';
 import {journalWorkReflection,journalWorkSessions} from '../dist/journal-work.js';
 import {carryoverTaskHandoff,focusFollowUpBudget,scheduleFocusFollowUp} from '../dist/focus-follow-up.js';
 import {carryoverTaskBudget} from '../dist/scheduling.js';
+
+test('a commitment cutoff stops focus at the travel buffer, even with overtime and after a pause',()=>{
+  const at=time=>+new Date('2026-12-15T'+time),state=freshState();
+  state.focusOvertime=true;
+  startPause(state,at('14:00'));
+  const next={start:at('14:30'),title:'Class',event:{id:'class',bufferBefore:10}};
+  const preview=timerCommitmentOverrun(state.timer,next,5);
+  assert.equal(preview.cutoff,at('14:20'));
+  assert.equal(preview.end,at('14:25'));
+  assert.ok(stopTimerAtCommitment(state,preview.cutoff,at('14:03')));
+  assert.equal(timerCommitmentOverrun(state.timer,next,5),null);
+  startPause(state,at('14:05'));
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  startPause(restored,at('14:12'));
+  const {sessions}=recoverTimer(restored,at('14:20'));
+  assert.equal(sessions[0].focusMs,13*60000);
+  assert.equal(sessions[0].finishedAt,at('14:20'));
+  assert.equal(restored.timer.status,'idle');
+});
+
+test('a commitment cutoff can stop an automatic Calendar break without changing the booking',()=>{
+  const day='2026-12-15',at=time=>+new Date(day+'T'+time),state=freshState();
+  state.tasks=[{id:'lab',text:'Lab',date:day,time:'14:00',estimate:60,repeat:'none',done:false}];
+  startBlockFocus(state,'lab',60*60000,'ratio',at('14:00'),day,null,day,'standard');
+  const preview=timerCommitmentOverrun(state.timer,{start:at('15:00'),title:'Class'},5);
+  assert.equal(preview.end,at('15:00'));
+  assert.ok(stopTimerAtCommitment(state,preview.cutoff,at('14:10')));
+  const {sessions}=recoverTimer(state,at('14:55'));
+  assert.deepEqual(sessions.map(session=>[session.mode,session.finishedAt]),[
+    ['focus',at('14:50')],['break',at('14:55')]
+  ]);
+  assert.equal(sessions[1].breakMs,5*60000);
+  assert.equal(state.tasks[0].estimate,60);
+  assert.equal(state.timer.status,'idle');
+});
 
 test('a booked batch completes linked tasks while retaining one running timer through reload',()=>{
   const day='2026-12-13',now=+new Date(day+'T14:00'),minute=60000,state=freshState();

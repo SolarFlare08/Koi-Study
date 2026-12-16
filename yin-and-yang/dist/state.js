@@ -631,6 +631,8 @@ function loadTimerSnapshot(t,state,parked=false){
     !Number.isFinite(t.remaining)||t.remaining<0||t.remaining>maxTimer||!Number.isFinite(t.total)||t.total<=0||t.total>maxTimer||
     ['running','overtime'].includes(t.status)&&(!Number.isFinite(t.endAt)||typeof t.id!=='string'||!Number.isFinite(t.startedAt)))return null;
   const timer={...t};
+  if(!Number.isFinite(t.commitmentStopAt)||t.commitmentStopAt<=0||!t.id)delete timer.commitmentStopAt;
+  if(typeof t.keptCommitment!=='string'||t.keptCommitment.length>500||!t.id)delete timer.keptCommitment;
   if(t.mode!=='focus'||!validWrapUpMinutes(t.wrapMinutes))delete timer.wrapMinutes;
   const pacing=t.pacing;
   if(!pacing||!Number.isFinite(pacing.left)||pacing.left<=0||pacing.left>t.total||
@@ -678,6 +680,7 @@ export function extendTimer(state,ms,now=Date.now()){
   if(!canExtendTimer(state,ms,now))return false;
   const t=state.timer,left=remaining(state,now)+ms,pacing={left,progress:timerProgress(state,now)};
   state.timer={...t,total:t.total+ms,remaining:left,pacing,endAt:t.status==='running'?t.endAt+ms:null};
+  delete state.timer.commitmentStopAt;
   if(t.taskBreak)state.timer.baseTotal=t.baseTotal||t.total;
   return true;
 }
@@ -697,6 +700,23 @@ export function extendCalendarTimer(state,ms,now=Date.now()){
     const left=remaining(state,now)+ms;
     state.timer={...t,total:t.total+ms,remaining:left,endAt:t.endAt+ms,pacing:{left,progress:timerProgress(state,now)}};
   }
+  delete state.timer.commitmentStopAt;
+  return true;
+}
+
+export function stopTimerAtCommitment(state,at,now=Date.now()){
+  const t=state.timer,endAt=t.endAt+(t.block?.left||0);
+  if(t.status!=='running'||!Number.isFinite(at)||at>=endAt)return false;
+  const cutoff=Math.max(now,at);
+  const phaseEnd=Math.min(t.endAt,cutoff);
+  const left=Math.max(0,phaseEnd-now);
+  const total=t.total-(remaining(state,now)-left);
+  state.timer={...t,endAt:phaseEnd,remaining:left,total:Math.max(1,total),commitmentStopAt:at};
+  if(phaseEnd<t.endAt){
+    if(left)state.timer.pacing={left,progress:timerProgress({timer:t},now)};
+    else delete state.timer.pacing;
+  }
+  if(t.block)state.timer.block={...t.block,left:Math.max(0,cutoff-phaseEnd)};
   return true;
 }
 
@@ -757,6 +777,7 @@ export function startPause(state, now=Date.now(), taskId=state.activeTask) {
     addReplayEvent(t,fresh?'start':'resume',now);
     t.endAt=now+t.remaining;
     t.status='running';
+    if(t.commitmentStopAt)stopTimerAtCommitment(state,t.commitmentStopAt,now);
   }
 }
 export function reset(state, mode=state.timer.mode) {
@@ -847,7 +868,7 @@ export function startBlockFocus(state, taskId, available, split, now=Date.now(),
 }
 
 function advanceTimer(state, now) {
-  const {mode,block,sequence,taskPlan,batchDeferredIds}=state.timer;
+  const {mode,block,sequence,taskPlan,batchDeferredIds,commitmentStopAt,keptCommitment}=state.timer;
   const next=mode==='focus'?'break':'focus';
   if(taskPlan){
     const task=state.tasks.find(item=>item.id===taskPlan.taskId);
@@ -864,6 +885,8 @@ function advanceTimer(state, now) {
     const nextMode=block.ratio&&next==='break'&&!restAfter?'focus':next;
     startBlockPhase(state,nextMode,block.taskId,block.left,block.ratio?'ratio':true,now,{occurrence,blockId,taskDay,...(rhythm?{rhythm}:{})},restAfter);
     if(batchDeferredIds?.length)state.timer.batchDeferredIds=batchDeferredIds;
+    if(commitmentStopAt)state.timer.commitmentStopAt=commitmentStopAt;
+    if(keptCommitment)state.timer.keptCommitment=keptCommitment;
   }
   else reset(state,block?'focus':next);
 }
@@ -953,7 +976,7 @@ export function pendingTaskCompletion(state){
 export function settle(state, now=Date.now()) {
   if(state.timer.status!=='running' || remaining(state,now)>0) return null;
   const timer=state.timer;
-  if(state.focusOvertime&&timer.mode==='focus'&&!timer.block&&!timer.sequence&&!timer.mistakeId&&!timer.taskPlan?.setupStepId){
+  if(state.focusOvertime&&timer.mode==='focus'&&!timer.block&&!timer.sequence&&!timer.mistakeId&&!timer.taskPlan?.setupStepId&&!timer.commitmentStopAt){
     addReplayEvent(timer,'overtime',timer.endAt);
     timer.status='overtime';timer.remaining=0;
     return null;

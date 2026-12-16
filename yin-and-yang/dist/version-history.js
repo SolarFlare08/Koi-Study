@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.28',date:'2026-12-15',title:'Preview timer overruns in Garden',changes:[
+    'Garden warns when the running timer reaches past the next commitment or its preparation buffer. Stop at the buffer or keep the current timer end.'
+  ]},
   {version:'7.1.27',date:'2026-12-14',title:'Move the Calendar block popup',changes:[
     'Drag the popup by its header or move it with the arrow keys. It stays inside the visible window, and long details scroll beneath the header.'
   ]},

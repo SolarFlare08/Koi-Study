@@ -43,8 +43,8 @@ import {installBackup,loadRestorePoints,restoreBackup} from './backup.js';
 import {adminSandboxStorage,adminSandboxUrl,isAdminSandbox,workspaceStorageEvent} from './admin-sandbox.js';
 import {installAutomaticBackup} from './automatic-backup.js';
 import {installFocusCompass,focusCompass,focusWeek} from './focus-compass.js';
-import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,wrapUpMinutes} from './state.js';
-import {calendarBlockDurationChange,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerExtensionConflicts} from './calendar.js';
+import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,stopTimerAtCommitment,wrapUpMinutes} from './state.js';
+import {calendarBlockDurationChange,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerCommitmentOverrun,timerExtensionConflicts} from './calendar.js';
 import {cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask,taskCompletionDate,taskTitleShorthand,taskTypeBadge} from './planner-data.js';
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
 import {installMiniTimer} from './mini-timer.js';
@@ -2610,7 +2610,7 @@ function saveOfficeQuestions(questions){
 }
 function renderNextCommitment(clock){
   const label=$('#next-calendar-commitment');
-  if(workspace!=='focus'){label.hidden=true;return;}
+  if(workspace!=='focus'){label.hidden=true;renderTimerCommitmentWarning(clock);return;}
   const minute=Math.floor(+clock/60000),block=state.timer.block;
   if(commitmentPreview?.state!==state||commitmentPreview.minute!==minute||
     commitmentPreview.block!==block||commitmentPreview.next?.start<=clock){
@@ -2619,6 +2619,7 @@ function renderNextCommitment(clock){
     commitmentPreview={state,minute,block,next,window,review,fit:briefBestFit(window,review,clock)};
   }
   const {next,window,review,fit}=commitmentPreview;
+  renderTimerCommitmentWarning(clock,next);
   renderBriefFit(window,review,fit,clock);
   label.hidden=!next;
   if(!next)return;
@@ -2631,6 +2632,39 @@ function renderNextCommitment(clock){
   time.title=when;
   $('#brief-open-calendar').setAttribute('aria-label',`Open ${next.title} on Calendar`);
 }
+function renderTimerCommitmentWarning(clock,next){
+  const box=$('#timer-commitment-warning');
+  const preview=timerCommitmentOverrun(state.timer,next,state.settings.classBuffer??5);
+  const visible=preview&&preview.key!==state.timer.keptCommitment;
+  box.hidden=!visible;
+  if(!visible)return;
+  box.dataset.previewKey=preview.key;
+  const cutoff=commitmentTime(new Date(preview.cutoff),clock),end=commitmentTime(new Date(preview.end),clock);
+  const nextTime=preview.bufferMinutes?`Buffer for ${preview.title} starts at ${cutoff}.`:`${preview.title} starts at ${cutoff}.`;
+  const text=`Timer ends at ${end}. ${nextTime}`;
+  const message=$('#timer-commitment-message'),stop=$('#stop-timer-at-commitment');
+  if(message.textContent!==text)message.textContent=text;
+  const label=preview.cutoff<=+clock?'Stop now':preview.bufferMinutes?'Stop at buffer':'Stop at start';
+  if(stop.textContent!==label)stop.textContent=label;
+}
+
+function respondToTimerCommitment(keep){
+  checkCompletion();
+  const clock=new Date(),timer=state.timer;
+  const next=nextGardenCommitment(clock,gardenTasks());
+  const preview=timerCommitmentOverrun(timer,next,state.settings.classBuffer??5);
+  if(!preview||preview.key!==$('#timer-commitment-warning').dataset.previewKey){render();return;}
+  if(keep)state.timer={...timer,keptCommitment:preview.key};
+  else if(!stopTimerAtCommitment(state,preview.cutoff,+clock))return;
+  if(!persist()){state.timer=timer;return;}
+  checkCompletion();render();wake();
+  timerButton.focus({preventScroll:true});
+  announce(keep?'Timer end time kept.':preview.cutoff<=+clock?'Timer stopped for the next commitment.':
+    `Timer will stop at ${commitmentTime(new Date(preview.cutoff),clock)}.`);
+}
+$('#stop-timer-at-commitment').onclick=()=>respondToTimerCommitment(false);
+$('#keep-timer-end').onclick=()=>respondToTimerCommitment(true);
+
 function briefFocusWindow(next,now){
   const events=visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars);
   const eventWindow=calendarFocusWindow(events,0,now);
