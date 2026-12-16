@@ -878,11 +878,12 @@ export const helpTopics = [
   },
   {
     id:'schedule-preview', group:'Calendar & planning', title:'Check free time and scheduling overlaps',
-    summary:'See what a timed task would overlap and how much open time would remain.',
+    summary:'See overlaps, remaining free time, and which due-soon tasks would lose their last opening.',
     steps:['Enter a time and estimate in the task editor or choose a task from Calendar’s `Task shelf` to set a block duration.',
       'When the editor finds completed focus history for similar tasks, it shows their typical duration. Choose `Use … min` to apply the suggested estimate or enter your own.',
       'Read the preview for free time until your scheduling cutoff and the commitments the proposed time overlaps.',
-      'Change the start or duration to avoid a conflict, or save to keep the overlap. Calendar also asks you to review drops scheduled for today or drops that would overlap another commitment.'],
+      'Look for the last-slot warning when creating or editing a booking. It names estimated tasks due today or in the following six days that would lose their last continuous opening, using their unbooked work, deadlines, availability, and buffers.',
+      'Change the start or duration to keep an opening for the other task, or save anyway. Calendar also asks you to review drops scheduled for today or drops that would overlap a commitment or take another task’s last slot.'],
     tip:'Today’s free time starts now. Future dates use a 9 AM start. The cutoff comes from Replan today.',
     action:'calendar', actionLabel:'Open Calendar', related:['calendar','deadline-plan','replan'], keywords:'conflict collision remaining capacity double book'
   },

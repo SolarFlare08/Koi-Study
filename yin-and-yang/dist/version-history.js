@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.34',date:'2026-12-16',title:'See when a booking takes the last slot',changes:[
+    'Calendar warns before saving a booking that would remove the only opening long enough for another task due in the next seven days. See the task, time still needed, deadline, and opening you would use.'
+  ]},
   {version:'7.1.33',date:'2026-12-16',title:'Set a deadline down to the minute',changes:[
     'Give a task an optional deadline time. Calendar flags bookings that end after it, and deadline plans, weekly drafts, and Missed deadlines use the same cutoff.'
   ]},

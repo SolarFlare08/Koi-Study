@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import {finishesAfterDeadline} from '../dist/task-deadline.js';
 import assert from 'node:assert/strict';
 import {addTaskBlock,applyCalendarReplan,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,applyDisplacedFocus,breakReturnWindow,catchUpWork,compareStudyWeeks,displacedFocusPlan,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,morningFallbackPlan,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {displacedDeadlineWork,afternoonReflow,agendaConflicts,agendaGaps,applyDisplacedFocus,breakReturnWindow,catchUpWork,compareStudyWeeks,displacedFocusPlan,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,morningFallbackPlan,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {loadRitualSchedules} from '../dist/daily-rituals.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
@@ -10,6 +10,34 @@ import {calendarTaskLinks} from '../dist/project-planning.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('a non-overlapping booking can take the last continuous opening before an exact deadline',()=>{
+  const state=freshState(),now=date(11,16),day='2026-11-11';
+  const task={id:'lab',text:'Lab report',deadline:day,deadlineTime:'17:00',estimate:45};
+  const tasks=[task,{...task,id:'later',deadline:'2026-11-12'},
+    {...task,id:'finished',done:true},{...task,id:'waiting',waitingFor:{subject:'Feedback'}},
+    {...task,id:'later-start',startAfter:'2026-11-12'}];
+  state.tasks=tasks;
+  const before={tasks,events:[]};
+  const proposal=event('Proposed',date(11,16,25),date(11,16,35));
+  const warnings=displacedDeadlineWork(state,before,{tasks,events:[proposal]},now);
+  assert.deepEqual(warnings.map(({task,minutes,lost})=>[task.id,minutes,lost]),[
+    ['lab',45,{date:day,start:960,end:1020}]
+  ]);
+  assert.deepEqual(displacedDeadlineWork(state,before,{tasks,events:[event('Later',date(11,17,15),date(11,18))]},now),[]);
+  assert.deepEqual(displacedDeadlineWork(state,before,{tasks,events:[proposal]},now,[task.id]),[]);
+});
+
+test('a move that frees a suitable opening produces no last-slot warning',()=>{
+  const state=freshState(),now=date(11,15),day='2026-11-11';
+  const task={id:'exam',text:'Exam prep',estimate:45,deadline:day,deadlineTime:'17:00'};
+  const tasks=[task];
+  state.tasks=tasks;
+  const prior=event('Old place',date(11,15),date(11,16));
+  const moved=event('New place',date(11,16),date(11,17));
+  assert.deepEqual(displacedDeadlineWork(state,{tasks,events:[prior]},{tasks,events:[moved]},now),[]);
+  assert.equal(displacedDeadlineWork(state,{tasks,events:[prior]},{tasks,events:[prior,moved]},now).length,1);
+});
 
 test('tomorrow’s fallback uses the first buffered opening and shows a later slot for the main task',()=>{
   const state=freshState(),now=date(12,18),tomorrow=date(13),day='2026-11-13';

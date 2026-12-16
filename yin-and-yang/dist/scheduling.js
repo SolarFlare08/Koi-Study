@@ -169,6 +169,60 @@ export function agendaGaps(tasks,events,availability,date,cutoff,cooldown,from=w
   return freeRanges(busy,from,cutoff);
 }
 
+// Compare the current calendar with the proposed one, so an edited block can free
+// up a different opening even while it takes the original candidate's slot.
+export function displacedDeadlineWork(state,before,after,now=new Date(),ignoreTaskIds=[]){
+  const today=dayKey(now),last=dayKey(shiftDay(now,6));
+  const cutoff=timeMinutes(state.replanCutoff)||dayMinutes;
+  const byId=new Map(state.tasks.map(task=>[task.id,task]));
+  const afterById=new Map(after.tasks.map(task=>[task.id,task]));
+  const days=new Map();
+  function gaps(day){
+    const key=dayKey(day);
+    if(!days.has(key)){
+      const from=key===today?Math.max(workdayStart,Math.ceil(minuteOfDay(now))):workdayStart;
+      const rituals=scheduledRituals(state.ritualSchedules,day,'timed').map(kind=>{
+        const {time,minutes}=state.ritualSchedules[kind],start=+new Date(key+'T'+time);
+        return {id:'ritual:'+kind,title:kind,start,end:start+minutes*minuteMs};
+      });
+      days.set(key,[before,after].map(({tasks,events,replacing})=>
+        agendaGaps(tasks,[...events,...rituals],state.availability,day,cutoff,state.planningCooldown,from,replacing)));
+    }
+    return days.get(key);
+  }
+  return before.tasks.flatMap(task=>{
+    if(ignoreTaskIds.includes(task.id)||!task.deadline||task.deadline<today||task.deadline>last||deadlinePassed(task,now)||
+      task.done||task.skipped||task.waitingFor||!(task.estimate>0)||unfinishedPrerequisites(task,byId).length)return [];
+    const updated=afterById.get(task.id);
+    if(!updated)return [];
+    const due=new Date(task.deadline+'T00:00'),through=taskDeadlineAt(task);
+    const recurring=task.repeat&&task.repeat!=='none';
+    let occurrence=null;
+    if(recurring){
+      for(let day=due;dayKey(day)>=today;day=shiftDay(day,-1)){
+        if(taskStatus(task,day)==='todo'){occurrence=dayKey(day);break;}
+      }
+      if(!occurrence)return [];
+    }
+    const work=task.estimate*minuteMs-focusSpentOnTask(task,state.history,+now,occurrence);
+    const minutesLeft=item=>Math.ceil(Math.max(0,work-bookedTaskTime(item,now,through,occurrence))/minuteMs);
+    const priorMinutes=minutesLeft(task),minutes=updated===task?priorMinutes:minutesLeft(updated);
+    if(!priorMinutes||!minutes)return [];
+    let lost=null;
+    for(let date=shiftDay(now,0);date<=due;date=shiftDay(date,1)){
+      const day=dayKey(date);
+      if(taskStartsLater(task,day)||task.snoozedUntil>day||taskStatus(task,date)==='skipped')continue;
+      const end=deadlineEndMinute(task,day,cutoff);
+      const [prior,next]=gaps(date);
+      const fits=(range,length)=>Math.min(range.end,end)-range.start>=length;
+      if(next.some(range=>fits(range,minutes)))return [];
+      const slot=!lost&&prior.find(range=>fits(range,priorMinutes));
+      if(slot)lost={date:day,start:slot.start,end:Math.min(slot.end,end)};
+    }
+    return lost?[{task,minutes,lost}]:[];
+  }).sort((a,b)=>taskDeadlineAt(a.task)-taskDeadlineAt(b.task)||a.task.text.localeCompare(b.task.text));
+}
+
 export function morningFallbackPlan(state,tasks,date,main,minutes,fallbackMinutes,now=new Date(),daysAhead=7){
   const day=dayKey(date),today=dayKey(now);
   const cutoff=timeMinutes(state.replanCutoff)||dayMinutes;

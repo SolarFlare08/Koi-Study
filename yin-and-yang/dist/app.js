@@ -72,7 +72,7 @@ import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
 import {deadlinePassed,finishesAfterDeadline,taskDeadlineTime} from './task-deadline.js';
-import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,focusSpentOnTask,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
+import {displacedDeadlineWork,afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,focusSpentOnTask,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
@@ -8794,7 +8794,7 @@ function renderCalendar(){
   planner.render();
 }
 installBatchMove({button:$('#calendar-batch'),getState:()=>state,visibleTasks:()=>planner.calendarTasks(),visibleEvents:shownCalendarEvents,startDay:leadingPlannerDay,notify:confirmChange,
-  reasonField:moveReasonField(),save:commitCalendarCopies});
+  reasonField:moveReasonField(),save:(changes,reason)=>confirmBookingDisplacement(changes)&&commitCalendarCopies(changes,reason)});
 function commitCalendarCopies(changes,moveReason){
     const previous={tasks:state.tasks,calendarEvents:state.calendarEvents};
     Object.assign(state,changes);
@@ -8803,7 +8803,7 @@ function commitCalendarCopies(changes,moveReason){
 }
 installCalendarResize(calendarGrid,{canResize:()=>workspace==='calendar'&&scheduleLayer!=='actual'&&!$('.brush-active'),getState:()=>state,
   minuteAt:rawCalendarPointerMinute,previewExtra:timedCalendarRituals,notify:toast,save:(result,message)=>{
-    if(commitCalendarCopies(result.changes))confirmChange(message,result.undo);
+    if(confirmBookingDisplacement(result.changes)&&commitCalendarCopies(result.changes))confirmChange(message,result.undo);
   }});
 installCheckedOffDrag(calendarGrid,{
   enabled:()=>workspace==='calendar'&&scheduleLayer==='actual'&&!activePanel,
@@ -8829,7 +8829,7 @@ function showBrushAction(stroke,redo,message){
   announce(message+(redo?' Redo available.':' Undo available.'));
 }
 function placeStroke(stroke){
-  if(!commitCalendarCopies(stroke.changes))return false;
+  if(!confirmBookingDisplacement(stroke.changes)||!commitCalendarCopies(stroke.changes))return false;
   rememberBrushUndo(stroke);
   showBrushAction(stroke,false,`${stroke.count} calendar ${stroke.count===1?'copy':'copies'} placed.`);
   return true;
@@ -10964,7 +10964,7 @@ function moveReasonField(value=''){
 function dropPlacement(task,drag,date,start){
   const slot=drag.move||drag.block?calendarTaskBlock(task,drag.block,drag.occurrence):null;
   if((drag.block||drag.move)&&(!slot||slot.pinned))return null;
-  const replacing=drag.move||drag.block?{taskId:task.id,blockId:drag.block||null}:null;
+  const replacing=drag.move||drag.block?{taskId:task.id,blockId:drag.block||null,occurrence:drag.occurrence}:null;
   return {date,start,minutes:slot?.minutes||task.estimate||60,replacing};
 }
 function scheduleDropMarkup(){
@@ -10975,6 +10975,7 @@ function scheduleDropMarkup(){
   const heading=header('CALENDAR',placement?.replacing?'Review this move':'Review this block');
   if(!preview)return `${heading}<p>This task or block is unavailable.</p>`;
   pendingDrop.overlaps=preview.overlaps;
+  pendingDrop.displacement=displacementKey(preview.displaced);
   pendingDrop.minutes=placement.minutes;
   return `${heading}<p><strong>${escape(task.text)}</strong><br>${shortScheduleDate(date)} · ${timeLabel(start)} · ${minutesLabel(placement.minutes)}</p>
     <div class="schedule-preview">${preview.markup}</div>
@@ -10983,13 +10984,14 @@ function scheduleDropMarkup(){
       <button type="submit" class="panel-primary">${preview.overlaps.length?'Save with overlap':placement.replacing?'Move block':'Schedule block'}</button></div></form>`;
 }
 function saveScheduleDrop(form){
-  const {drag,date,start,minutes,overlaps}=pendingDrop;
+  const {drag,date,start,minutes,overlaps,displacement}=pendingDrop;
   const reason=form.elements.moveReason?.value;
   pendingDrop.reason=reason;
   const task=state.tasks.find(item=>item.id===drag.task);
   const placement=task&&dropPlacement(task,drag,date,start);
   const preview=placement&&schedulePreview(placement,task);
-  if(!preview||placement.minutes!==minutes||JSON.stringify(preview.overlaps)!==JSON.stringify(overlaps)){
+  if(!preview||placement.minutes!==minutes||JSON.stringify(preview.overlaps)!==JSON.stringify(overlaps)||
+    displacementKey(preview.displaced)!==displacement){
     refreshPanel();announce('The schedule changed. Review the updated placement.');return;
   }
   commitCalendarDrop(task,drag,date,start,undefined,reason);
@@ -11016,7 +11018,7 @@ function onCalendarDrop(event){
   const placement=dropPlacement(task,drag,date,minute);
   const preview=placement&&schedulePreview(placement,task);
   if(!preview)return;
-  if(placement.replacing||date===dayKey()||preview.overlaps.length||deadlineBookingWarning(task,date,minute,placement.minutes)){
+  if(placement.replacing||date===dayKey()||preview.overlaps.length||preview.displaced.length||deadlineBookingWarning(task,date,minute,placement.minutes)){
     pendingDrop={drag,date,start:minute};
     openPanel('schedule-drop',column.closest('#mini-calendar')?$('#sidebar-calendar'):calendarScroll);
     return;
@@ -11231,7 +11233,7 @@ function updateTaskBatchForm(form,field){
   form.querySelector('[data-batch-total]').textContent=checked.length?
     `${checked.length} selected · ${minutesLabel(estimate)} estimated`:'Choose tasks to estimate the block.';
   const preview=checked.length>=(form.dataset.sourceBatch?1:2)&&date.value&&time.value&&minutes.value&&minutes.validity.valid?
-    schedulePreview({date:date.value,start:timeMinutes(time.value),minutes:minutes.valueAsNumber}):null;
+    schedulePreview({date:date.value,start:timeMinutes(time.value),minutes:minutes.valueAsNumber,taskIds:checked.map(box=>box.value)}):null;
   const region=form.querySelector('[data-schedule-preview]');
   region.hidden=!preview;region.innerHTML=preview?.markup||'';
   form.querySelector('[type="submit"]').disabled=!preview;
@@ -11339,6 +11341,35 @@ function deadlineBookingWarning(task,date,start,minutes){
 function schedulePreviewRegion(){
   return '<div class="schedule-preview" data-schedule-preview aria-live="polite" hidden></div>';
 }
+function bookingDisplacement(changes,{before,ignoreTaskIds,replacing}={}){
+  const archived=new Set(state.projects.filter(project=>project.archived).map(project=>project.id));
+  const eligible=tasks=>tasks.filter(task=>!task.skipped&&!archived.has(task.projectId));
+  const current={tasks:eligible(before?.tasks||state.tasks),events:before?.calendarEvents||state.calendarEvents};
+  const proposed={tasks:changes.tasks?eligible(changes.tasks):current.tasks,
+    events:changes.calendarEvents||current.events,replacing};
+  return displacedDeadlineWork(state,current,proposed,new Date(),ignoreTaskIds);
+}
+function displacementKey(warnings){
+  return JSON.stringify(warnings.map(({task,minutes,lost})=>[task.id,task.text,task.deadline,taskDeadlineTime(task),minutes,lost]));
+}
+function displacementMarkup(warnings){
+  if(!warnings.length)return '';
+  return `<div class="booking-displacement"><strong>This booking takes the last slot that fits</strong>
+    <ul>${warnings.map(({task,minutes,lost})=>`<li><strong>${escape(task.text)}</strong>
+      <span>${minutesLabel(minutes)} still to book · Due ${escape(taskDeadlineLabel(task))}</span>
+      <small>Last opening · ${shortScheduleDate(lost.date)} · ${timeLabel(lost.start)}–${timeLabel(lost.end)}</small></li>`).join('')}</ul>
+    <p>Choose another time or save anyway.</p></div>`;
+}
+function updateBookingDisplacement(region,warnings){
+  const markup=displacementMarkup(warnings);
+  if(region.innerHTML!==markup)region.innerHTML=markup;
+  region.dataset.warnings=displacementKey(warnings);
+}
+function confirmBookingDisplacement(changes){
+  const warnings=bookingDisplacement(changes);
+  return !warnings.length||window.confirm('This booking uses the last slot for:\n'+
+    warnings.map(({task,minutes})=>`${task.text} (${minutesLabel(minutes)}, due ${taskDeadlineLabel(task)})`).join('\n')+'\n\nSave anyway?');
+}
 function schedulePreview(placement,task){
   const cutoff=schedulingCutoff();
   const impact=scheduleImpact(gardenTasks(),state.calendarEvents,placement,new Date(),cutoff);
@@ -11350,10 +11381,14 @@ function schedulePreview(placement,task){
     return `<li><span>${escape(item.title)}</span><small>${date}${timeLabel(item.start)}–${timeLabel(item.end)}</small></li>`;
   }).join('');
   const warning=task&&deadlineBookingWarning(task,placement.date,placement.start,placement.minutes);
-  const markup=`${warning?`<p class="deadline-block-warning">${escape(warning)}</p>`:''}<p><strong>${minutesLabel(freeAfter)} free</strong> ${when} until ${timeLabel(cutoff)}.</p>
+  const start=+new Date(placement.date+'T'+timeValue(placement.start));
+  const event={id:'booking-preview',title:'Proposed block',start,end:start+placement.minutes*60000};
+  const displaced=bookingDisplacement({calendarEvents:[...state.calendarEvents,event]},
+    {replacing:placement.replacing,ignoreTaskIds:placement.taskIds||[task?.id||placement.replacing?.taskId]});
+  const markup=`${displacementMarkup(displaced)}${warning?`<p class="deadline-block-warning">${escape(warning)}</p>`:''}<p><strong>${minutesLabel(freeAfter)} free</strong> ${when} until ${timeLabel(cutoff)}.</p>
     <p>${usesFreeMinutes?`Uses ${minutesLabel(usesFreeMinutes)} of open time.`:'Uses none of the remaining open time.'}</p>
     ${list?`<p class="schedule-overlap-heading">Overlaps ${overlaps.length} ${overlaps.length===1?'commitment':'commitments'}</p><ul>${list}</ul><p>Saving keeps the overlap.</p>`:'<p>No timed overlaps.</p>'}`;
-  return {markup,overlaps};
+  return {markup,overlaps,displaced};
 }
 function previewTaskSchedule(task,replacing){
   if(!task.date||!task.time)return null;
@@ -11395,7 +11430,7 @@ function updateScheduleEditor(form){
     const replacing=task&&(isTask||editingBlockId||blockDraft?.originalOccurrence)?
       {taskId:task.id,blockId:isTask?null:editingBlockId||null,...(!isTask&&blockDraft?.originalOccurrence?{occurrence:blockDraft.originalOccurrence}:{})}:null;
     preview=isTask
-      ?previewTaskSchedule({date,time:fields.time.value,estimate:minutes,deadline:fields.deadline.value,deadlineTime:fields.deadlineTime.value,repeat:fields.repeat.value,repeatEvery:Number(fields.repeatEvery.value)},replacing)
+      ?previewTaskSchedule({id:task?.id,date,time:fields.time.value,estimate:minutes,deadline:fields.deadline.value,deadlineTime:fields.deadlineTime.value,repeat:fields.repeat.value,repeatEvery:Number(fields.repeatEvery.value)},replacing)
       :schedulePreview({date,start:timeMinutes(fields.time.value),minutes,replacing},task);
   }
   const region=form.querySelector('[data-schedule-preview]');
@@ -12918,6 +12953,7 @@ function calendarEventEditor(){
       ${event||source?.date?moveReasonField():''}
       <details class="event-advanced" data-event-planning ${type==='task'?'hidden':''}><summary>Planning options</summary>${eventBufferFields(event,allDay)}${flexibilityFields(event?.flexibility)}</details>
       <p class="event-error" role="alert" hidden></p>
+      <div data-booking-displacement role="status" tabindex="-1"></div>
       ${!event&&!source?taskCaptureMatchRegion():''}
       ${following?'<div class="series-preview" data-series-preview aria-live="polite"></div>':''}
       </div>
@@ -12958,6 +12994,39 @@ function syncCalendarEntry(form){
   form.querySelector('.event-error').hidden=true;
   updateCalendarColorPreview(form);
   refreshFollowingEvent(form);
+  previewCalendarDisplacement(form);
+}
+function previewCalendarDisplacement(form){
+  const region=form.querySelector('[data-booking-displacement]');
+  const fields=Object.fromEntries(new FormData(form));
+  const task=fields.entryType==='task',allDay=Object.hasOwn(fields,'allDay');
+  const source=state.tasks.find(item=>item.id===form.dataset.sourceTask);
+  const original=state.calendarEvents.find(item=>item.id===form.dataset.eventId);
+  const scope=eventDraft?.scope,day=eventDraft?.occurrenceDay;
+  let draft;
+  if(!task||!allDay)try{
+    draft=calendarEventFromFields({...fields,title:fields.title||'Proposed block',allDay,
+      ...(task?{bufferBefore:0,bufferAfter:0}:{})},'booking-preview');
+  }catch{/* A partially filled date or time has no preview yet. */}
+  if(!draft){updateBookingDisplacement(region,[]);return;}
+  const events=state.calendarEvents.filter(item=>item!==original);
+  if(original&&scope==='following'){
+    const split=splitFollowingEvent(original,draft,day);
+    if(split)events.push(split.earlier,split.following);
+  }else if(original&&scope==='occurrence'){
+    events.push({...original,excludedDays:[...(original.excludedDays||[]),day]});
+    delete draft.repeat;
+    events.push(draft);
+  }else{
+    if(original&&draft.repeat){
+      draft.excludedDays=original.excludedDays;
+      draft.repeatBefore=original.repeatBefore;
+    }
+    events.push(draft);
+  }
+  updateBookingDisplacement(region,bookingDisplacement({calendarEvents:events},{
+    replacing:source?{taskId:source.id,blockId:null}:null,ignoreTaskIds:[source?.id]
+  }));
 }
 function refreshFollowingEvent(form){
   const preview=form.querySelector('[data-series-preview]');
@@ -13073,6 +13142,15 @@ function saveCalendarEntry(form,submitter){
       state.calendarEvents=existingEvent?previousEvents.map(item=>item===existingEvent?event:item):[...previousEvents,event];
     }
     if(existingTask)state.tasks=previousTasks.filter(item=>item!==existingTask);
+  }
+  const region=form.querySelector('[data-booking-displacement]');
+  const warnings=bookingDisplacement({tasks:state.tasks,calendarEvents:state.calendarEvents},
+    {before:{tasks:previousTasks,calendarEvents:previousEvents},ignoreTaskIds:[task?.id||existingTask?.id]});
+  if(warnings.length&&region.dataset.warnings!==displacementKey(warnings)){
+    Object.assign(state,{tasks:previousTasks,calendarEvents:previousEvents});
+    updateBookingDisplacement(region,warnings);
+    region.focus();
+    return;
   }
   if(state.activeTask===existingTask?.id&&(!task||taskStatus(task)!=='todo'))state.activeTask=null;
   if(!persist(existingEvent&&!taskMode||existingTask&&taskMode?fields.moveReason:undefined)){
@@ -14209,7 +14287,7 @@ root.addEventListener('input',e=>{
   }
   if(e.target.form?.matches('#calendar-event-form,#calendar-list-form'))updateCalendarColorPreview(e.target.form);
   if(e.target.form?.id==='calendar-event-form'){
-    if(['deadline','deadlineTime','startTime','endTime','endDay'].includes(e.target.name))syncCalendarEntry(e.target.form);
+    if(['deadline','deadlineTime','startDay','startTime','endTime','endDay','bufferBefore','bufferAfter','repeatEvery'].includes(e.target.name))syncCalendarEntry(e.target.form);
     else refreshFollowingEvent(e.target.form);
   }
   if(e.target.form?.id==='following-task-form')refreshFollowingTask(e.target.form);

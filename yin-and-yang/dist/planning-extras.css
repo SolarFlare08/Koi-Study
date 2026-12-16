@@ -1926,6 +1926,25 @@ button.project-context-item:hover { color: var(--planner-accent); }
   color: #65290e;
   text-align: center;
 }
+.booking-displacement {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--surface-line);
+  border-inline-start: 3px solid #b95521;
+  border-radius: 7px;
+  background: var(--surface-field);
+  color: var(--surface-ink);
+  font-size: .84rem;
+}
+.booking-displacement ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-inline-start: 1.15em;
+}
+.booking-displacement li > :is(strong,span,small) { display: block; }
+.booking-displacement p { margin: 0; }
 .deadline-block-warning {
   border-inline-start: 3px solid #b95521;
   padding-inline-start: .55em;
