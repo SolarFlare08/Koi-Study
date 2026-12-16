@@ -3,7 +3,7 @@ import {dayKey} from './state.js';
 
 const snapshot=(task,fields)=>Object.fromEntries(fields.map(key=>[key,structuredClone(task[key])]));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const scheduleFields=new Set(['date','time','estimate','blocks','occurrenceTimes','occurrenceMinutes','pinnedOccurrences','seriesSchedules','projectId','sectionId']);
+const scheduleFields=new Set(['date','time','estimate','blocks','occurrenceTimes','occurrenceMinutes','pinnedOccurrences','tentativeOccurrences','seriesSchedules','projectId','sectionId']);
 const dateFormat=new Intl.DateTimeFormat(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
 export function undoDate(day){
   const date=new Date(day+'T12:00:00');
@@ -68,6 +68,7 @@ function taskUndoDetails(before,after,changed){
 }
 
 export function captureTaskChange(task,fields) {
+  if(fields.some(key=>key==='time'||key==='occurrenceTimes')&&!fields.includes('tentativeOccurrences'))fields=[...fields,'tentativeOccurrences'];
   const before=snapshot(task,fields);
   const previous=structuredClone(task);
   return ()=>{

@@ -6,9 +6,35 @@ import {calendarBlockIsVisible,calendarBlockProgress,calendarFocusKey,calendarFo
 import {createBackup,readBackup} from '../dist/backup.js';
 import {examPlan} from '../dist/exam-plans.js';
 import {handoffLink,saveSessionHandoff,sessionTaskHandoffs} from '../dist/session-handoff.js';
+import {sessionOutputFile,sessionOutputTargets} from '../dist/session-output.js';
 import {journalWorkReflection,journalWorkSessions} from '../dist/journal-work.js';
 import {carryoverTaskHandoff,focusFollowUpBudget,scheduleFocusFollowUp} from '../dist/focus-follow-up.js';
 import {carryoverTaskBudget,focusSpentOnTask} from '../dist/scheduling.js';
+
+test('focus outputs keep separate paired-task links through replay and backup restore',()=>{
+  const state=freshState(),at=+new Date('2026-12-16T14:00');
+  const path=String.raw`C:\Study\Lab report.docx`;
+  const session={id:'finished',mode:'focus',outcome:'completed',finishedAt:at+20*60000,focusMs:20*60000,
+    taskId:'lab',taskTitle:'Lab report',day:'2026-12-16',
+    replay:[{action:'start',at,taskId:'lab',title:'Lab report'},
+      {action:'pair',at:at+60000,taskId:'lab',title:'Lab report',pairedTask:{id:'reading',title:'Reading'}}],
+    outputs:[
+      {taskId:'lab',text:' Draft saved ',file:{value:path},noteId:'methods'},
+      {taskId:'reading',text:'Pages 14–20',file:{value:'https://example.com/notes.pdf'}},
+      {taskId:'other',text:'Unrelated work'}
+    ]};
+  state.history=[session];
+  assert.deepEqual(sessionOutputTargets(session).map(task=>task.id),['lab','reading']);
+  const restored=readBackup(JSON.stringify(createBackup(state,{getItem:()=>null},[]))).state;
+  const [saved]=restored.history;
+  assert.deepEqual(saved.outputs,[
+    {taskId:'lab',text:'Draft saved',file:{kind:'path',value:path},noteId:'methods'},
+    {taskId:'reading',text:'Pages 14–20',file:{kind:'link',value:'https://example.com/notes.pdf'},noteId:''}
+  ]);
+  assert.deepEqual(replaySessions(restored.history)[0].outputs,saved.outputs);
+  assert.equal(sessionOutputFile('javascript:alert(1)'),null);
+  assert.equal(sessionOutputFile('https://user:password@example.com/file'),null);
+});
 
 test('estimate tracking counts live focus without counting pauses or other repeat occurrences',()=>{
   const day='2026-12-15',at=time=>+new Date(day+'T'+time),state=freshState();

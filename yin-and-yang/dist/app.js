@@ -3,7 +3,7 @@ import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveni
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, taskCheckoffBooking, changesPinnedSchedule, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue} from './calendar.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, taskCheckoffBooking, changesPinnedSchedule, releaseTentativeTaskBooking, setTentativeTaskBooking, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
 import {actualScheduleSessions,checkedOffSessions,checkoffCreditLabels,editCheckedOffTime,setCheckedOffCredit,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
@@ -11,6 +11,7 @@ import {actualDayEntries,actualOverlapPairs,distinctActualTime} from './actual-o
 import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
 import {attendanceBlocks,attendanceId,attendanceRecord,attendanceStatuses} from './event-attendance.js';
 import {currentFocusPause,editFocusPause,loadReplay,previewFocusCorrection,setPairedFocusTask} from './focus-replay.js';
+import {loadSessionOutputs,sessionOutput,sessionOutputFile,sessionOutputTargets} from './session-output.js';
 import {handoffLink,journalPassage,sessionHandoff,nextFocusSubtask,saveSessionHandoff,sessionTaskHandoffs} from './session-handoff.js';
 import {carryoverTaskHandoff,focusFollowUpBudget,openFollowUpTask,scheduleFocusFollowUp} from './focus-follow-up.js';
 import {courseSessionTaskId,courseTaskContext,pauseCourseSession} from './course-sessions.js';
@@ -3221,6 +3222,10 @@ function render(){
   if(outcomeButton.textContent!==outcomeText)outcomeButton.textContent=outcomeText;
   outcomeButton.title=!t.id?'Review your handoff, note, and outcome':t.goal?`Edit outcome: ${t.goal}`:'Set an outcome for this focus session';
   $('#review-focus').hidden=!pendingFocusReview();
+  const recentOutputSession=state.history.findLast(item=>item.mode==='focus'&&item.focusMs>0);
+  const logOutput=$('#log-last-focus-output');
+  logOutput.hidden=!recentOutputSession;
+  if(recentOutputSession)logOutput.dataset.sessionOutput=recentOutputSession.id;
   renderFocusCompletionCheck();
   timerButton.innerHTML=icon(running?'pause':'play')+`<span>${overtime?'Finish overtime':running?'Pause':t.status==='paused'?'Continue':t.mode==='focus'?'Begin focus':'Begin rest'}</span>`;
   $('[data-mode="focus"]').setAttribute('aria-pressed',t.mode==='focus');
@@ -3350,9 +3355,15 @@ function renderTimerFinishNotice(){
   const rebook=$('#rebook-finished-batch');
   rebook.hidden=!batchCanRebook(state.tasks.find(task=>task.id===notice.batchId));
   $('#open-timer-finish-session').dataset.replaySession=notice.id;
+  const logOutput=$('#log-finished-focus-output');
+  logOutput.hidden=!state.history.some(item=>item.id===notice.id&&item.mode==='focus');
+  logOutput.dataset.sessionOutput=notice.id;
   const dismiss=$('#dismiss-timer-finish-notice');
   const label=state.sounds.finishAlert==='repeat'&&!notice.acknowledged?'Acknowledge':'Dismiss';
   if(dismiss.textContent!==label)dismiss.textContent=label;
+}
+for(const selector of ['#log-finished-focus-output','#log-last-focus-output']){
+  $(selector).onclick=event=>openSessionOutput(event.currentTarget);
 }
 $('#rebook-finished-batch').onclick=event=>{
   const notice=state.timerFinishNotice;
@@ -4049,7 +4060,7 @@ function runPromptTimer(command,ms=0,taskId,pauseReason='',reviewed=false){
 function toggleFocusTimer(task,now=Date.now()){
   const batchId=runningBatchId(),overtime=finishOvertime(state,now);
   if(overtime){
-    offerBatchRebooking(overtime,batchId);
+    if(!offerBatchRebooking(overtime,batchId))offerSessionOutput(overtime);
     nextPenguinThought();
     resumeTaskId=task?.id||null;
     planner.refreshReporting();
@@ -4429,13 +4440,13 @@ function stageTaskHandoff(task,handoff,sessionId){
 }
 function saveTaskHandoff(task,handoff,sessionId,end=false){
   const historyLength=state.history.length,restore=stageTaskHandoff(task,handoff,sessionId);
-  const previousOpenings=state.calendarOpenings;
+  const previousOpenings=state.calendarOpenings,previousNotice=state.timerFinishNotice;
   let release;
   if(end){
     const now=Date.now();
     release=shortenEarlyStudyBlock(task,state.timer,now);
     if(release)noteCalendarOpening(task.text,release.start,release.end,task.id);
-    record(state,'completed',now,{early:true});reset(state,'break');
+    offerSessionOutput(record(state,'completed',now,{early:true}));reset(state,'break');
   }
   if(persist()){
     if(end)resumeTaskId=task.id;
@@ -4443,6 +4454,7 @@ function saveTaskHandoff(task,handoff,sessionId,end=false){
   }
   Object.assign(task,release?.before);
   state.calendarOpenings=previousOpenings;
+  state.timerFinishNotice=previousNotice;
   state.history.length=historyLength;restore();
   return false;
 }
@@ -5222,6 +5234,7 @@ function blockEditor(){
         <p class="event-error" data-follow-up-error role="alert" hidden></p>`:''}
       <div class="estimate-suggestion" data-estimate-suggestion hidden></div>
       ${schedulePreviewRegion()}
+      ${!followUp?tentativeBookingField(block?.tentative||Boolean(blockDraft?.originalOccurrence&&calendarTaskBlock(task,null,blockDraft.originalOccurrence)?.tentative)):''}
       ${block||blockDraft?.originalOccurrence?moveReasonField():''}
       <label class="block-pin-override" hidden><input type="checkbox" name="overridePin" disabled> Move this pinned block and keep it pinned</label>
       <p class="event-error" id="block-pin-error" role="alert" hidden></p>
@@ -5923,18 +5936,160 @@ function actOnIncomplete(id,action,anchor){
     });
   }
 }
+function offerSessionOutput(session){
+  if(session?.mode==='focus'&&session.focusMs>0){
+    state.timerFinishNotice={id:session.id,title:'Focus session ended',message:'Record what you produced during this session.'};
+  }
+}
+
+function focusOutputFields(output){
+  const notes=state.stickyNotes;
+  const missing=output?.noteId&&!notes.some(note=>note.id===output.noteId);
+  return `<label class="event-field">What did you produce?
+    <textarea name="outputText" rows="3" maxlength="1000" placeholder="First draft saved, problems 1–4 solved…">${escape(output?.text)}</textarea>
+    </label>
+    <label class="event-field">File link or local path <span>(optional)</span>
+    <input name="outputFile" maxlength="2000" value="${escape(output?.file?.value)}" placeholder="Paste a file URL or full path">
+    </label>
+    <label class="event-field">Sticky note <span>(optional)</span>
+    <select name="outputNote"><option value="">No note linked</option>
+      ${missing?`<option value="${escape(output.noteId)}" selected>Note unavailable</option>`:''}
+      ${notes.map(note=>`<option value="${escape(note.id)}" ${note.id===output?.noteId?'selected':''}>${escape(note.title||note.body.trim().split(/\r?\n/)[0]?.slice(0,80)||'Untitled note')}</option>`).join('')}
+    </select></label>
+    <p class="event-error" data-output-error role="alert" hidden></p>`;
+}
+
+function readFocusOutput(form,allowEmpty){
+  const {outputText,outputFile,outputNote}=form.elements;
+  const error=form.querySelector('[data-output-error]');
+  const file=sessionOutputFile(outputFile.value);
+  const output=sessionOutput({text:outputText.value,file,noteId:outputNote.value});
+  const message=outputFile.value.trim()&&!file?'Enter an http or https file link, or a full local path.':
+    !output&&!allowEmpty?'Describe your output or link a file or note.':'';
+  error.hidden=!message;
+  error.textContent=message;
+  if(message){
+    const details=error.closest('details');
+    if(details)details.open=true;
+    (outputFile.value.trim()&&!file?outputFile:outputText).focus();
+    return undefined;
+  }
+  return output;
+}
+
+function sessionOutputsWith(session,taskId,output){
+  const outputs=loadSessionOutputs(session).filter(item=>item.taskId!==taskId);
+  if(output)outputs.push({taskId,...output});
+  return outputs;
+}
+
+const sessionOutputDate=stamp=>new Date(stamp).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+function sessionOutputContent(output){
+  const note=state.stickyNotes.find(item=>item.id===output.noteId);
+  const file=output.file?.kind==='path'?resourceContent(output.file)+
+    '<button type="button" class="text-button" data-copy-output-path>Copy path</button>':
+    output.file?`<a href="${escape(output.file.value)}" target="_blank" rel="noopener noreferrer">Open file link</a>`:'';
+  return `${output.text?`<p class="session-output-text">${escape(output.text)}</p>`:''}
+    ${file?`<div class="session-output-link">${file}</div>`:''}
+    ${note?`<button type="button" class="text-button" data-open-sticky="${escape(note.id)}">Open note · ${escape(note.title||'Untitled note')}</button>`:
+      output.noteId?'<p class="panel-subtle">Linked note unavailable.</p>':''}`;
+}
+
+function taskSessionOutputs(task){
+  const records=state.history.flatMap(session=>loadSessionOutputs(session)
+    .filter(output=>output.taskId===task.id).map(output=>({session,output}))).sort((a,b)=>b.session.finishedAt-a.session.finishedAt);
+  if(!records.length)return '';
+  return `<section class="task-detail-section" aria-labelledby="task-session-outputs"><h3 id="task-session-outputs">Session outputs</h3>
+    <ul class="session-output-list">${records.map(({session,output})=>`<li>
+      <time datetime="${new Date(session.finishedAt).toISOString()}">${escape(sessionOutputDate(session.finishedAt))}</time>
+      ${sessionOutputContent(output)}
+      <button type="button" class="text-button" data-session-output="${escape(session.id)}" data-output-task="${escape(task.id)}">Edit output</button>
+    </li>`).join('')}</ul></section>`;
+}
+
+let outputEditor;
+function openSessionOutput(anchor,sessionId=anchor.dataset.sessionOutput,taskId=anchor.dataset.outputTask){
+  const session=state.history.find(item=>item.id===sessionId&&item.mode==='focus');
+  if(!session)return;
+  if(confirmTaskEditorLeave(false,()=>openSessionOutput(anchor,sessionId,taskId)))return;
+  const returnTask=activePanel==='task-editor'?editingTaskId:null;
+  const origin=returnTask?lastAnchor:anchor;
+  outputEditor={sessionId,taskId,returnTask,origin};
+  openPanel('session-output',anchor);
+  if(activePanel!=='session-output')return;
+  const notice=state.timerFinishNotice;
+  if(notice?.id===sessionId&&!notice.acknowledged){
+    notice.acknowledged=true;
+    stopTimerFinish();
+    if(!persist())delete notice.acknowledged;
+    renderTimerFinishNotice();
+  }
+  visiblePanel()?.querySelector('details[open] textarea')?.focus({preventScroll:true});
+}
+
+function sessionOutputMarkup(){
+  const session=state.history.find(item=>item.id===outputEditor?.sessionId&&item.mode==='focus');
+  if(!session)return header('FOCUS SESSION','Session unavailable');
+  const targets=sessionOutputTargets(session),saved=loadSessionOutputs(session);
+  const preferred=[outputEditor.taskId,focusCompletionTaskId(session)].find(id=>targets.some(task=>task.id===id))??targets[0].id;
+  return `${header('FOCUS SESSION','Log session output')}
+    <p class="panel-subtle">${escape(sessionOutputDate(session.finishedAt))}</p>
+    ${targets.map(({id,title})=>{
+      const output=saved.find(item=>item.taskId===id);
+      return `<details class="session-output-entry" ${id===preferred?'open':''}>
+      <summary>${escape(state.tasks.find(task=>task.id===id)?.text||title||'Focus task')}<span data-output-saved>${output?' · Output saved':''}</span></summary>
+      <form data-session-output-form data-session-id="${escape(session.id)}" data-task-id="${escape(id)}">
+      ${focusOutputFields(output)}
+      <div class="panel-actions">
+        <button type="submit" value="remove" class="text-button" ${output?'':'hidden'}>Remove output</button>
+        <button type="submit" class="panel-primary">Save output</button>
+      </div></form></details>`;
+    }).join('')}`;
+}
+
+function saveFocusOutput(form,remove){
+  const {sessionId,taskId}=form.dataset;
+  const session=state.history.find(item=>item.id===sessionId&&item.mode==='focus');
+  if(!session||!sessionOutputTargets(session).some(task=>task.id===taskId)){
+    toast('This session changed. Open the session again.');return;
+  }
+  const output=remove?null:readFocusOutput(form,false);
+  if(output===undefined)return;
+  const history=state.history;
+  state.history=history.map(item=>item===session?{...item,outputs:sessionOutputsWith(item,taskId,output)}:item);
+  if(!persist()){state.history=history;return;}
+  const {returnTask,origin}=outputEditor;
+  if(!returnTask&&sessionOutputTargets(session).length>1){
+    form.closest('details').querySelector('[data-output-saved]').textContent=output?' · Output saved':'';
+    form.querySelector('[value="remove"]').hidden=!output;
+    if(remove){
+      for(const name of ['outputText','outputFile','outputNote'])form.elements[name].value='';
+      form.elements.outputText.focus();
+    }
+    confirmChange(remove?'Session output removed.':'Session output saved.');
+    return;
+  }
+  closePanel(false);render();
+  if(returnTask&&state.tasks.some(task=>task.id===returnTask))openTaskEditor(returnTask,origin);
+  else (origin?.isConnected?origin:workspaceButton(workspace))?.focus({preventScroll:true});
+  confirmChange(remove?'Session output removed.':'Session output saved.');
+}
+
 function focusReviewMarkup(){
   const session=pendingFocusReview();
   if(!session)return header('FOCUS','No outcomes to review');
+  const taskId=focusCompletionTaskId(session)||sessionOutputTargets(session)[0].id;
+  const output=loadSessionOutputs(session).find(item=>item.taskId===taskId);
   return `${header('FOCUS COMPLETE','Review your outcome')}
     <p>${escape(session.goal)}</p>
     ${session.taskTitle?`<p class="panel-subtle">${escape(session.taskTitle)}</p>`:''}
-    <form id="focus-review-form" data-session="${escape(session.id)}">
+    <form id="focus-review-form" data-session="${escape(session.id)}" data-task-id="${escape(taskId)}">
       <fieldset class="focus-review-choices"><legend>How far did you get?</legend>
         <label><input type="radio" name="result" value="reached" required> Reached</label>
         <label><input type="radio" name="result" value="partial" required> Partial</label>
       </fieldset>
       <label class="field-label" for="focus-review-next">Next step</label><textarea id="focus-review-next" name="next" rows="3" maxlength="500"></textarea>
+      <details class="session-output-entry"><summary>Log what you produced <span>(optional)</span></summary>${focusOutputFields(output)}</details>
       <div class="panel-actions"><button type="button" class="text-button close-panel">Later</button><button class="panel-primary" type="submit">Save review</button></div>
     </form>`;
 }
@@ -6558,6 +6713,7 @@ function taskEditor(){
           ${taskJournalSources(values.journalEntryIds,sessionHandoff(values)?.resumeJournal)}
           <label class="field-label" for="task-resume">Next step</label><textarea id="task-resume" name="resumeNote" rows="2" maxlength="500" placeholder="Pick up here next time…">${escape(values.resumeNote)}</textarea>
           ${handoffFields(values)}
+          ${task?taskSessionOutputs(task):''}
           ${task?`<button class="text-button task-mistake-link" type="button" data-task-mistakes aria-haspopup="dialog">${retryCount?`Mistake notebook · ${retryCount} to retry`:'Mistake notebook'}</button>`:''}
           <section class="task-detail-section" aria-labelledby="task-subtask-heading">
             <h3 id="task-subtask-heading">Subtasks ${subtasks.length?`<small>${subtasks.filter(sub=>sub.done).length}/${subtasks.length}</small>`:''}</h3>
@@ -6605,6 +6761,7 @@ function taskEditor(){
             <div class="estimate-suggestion" data-estimate-suggestion hidden></div>
             <p id="task-repeat-hint" ${values.repeat&&values.repeat!=='none'?'':'hidden'}>The date sets the first occurrence. Leave it blank to start today.</p>
             <div id="task-interval-field" ${values.repeat==='interval'?'':'hidden'}><label class="field-label" for="task-interval">Days between occurrences</label><input id="task-interval" name="repeatEvery" type="number" min="2" max="365" value="${values.repeatEvery||2}" ${values.repeat==='interval'?'':'disabled'}></div>
+            ${tentativeBookingField(values.tentativeOccurrences?.includes(values.date))}
             ${schedulePreviewRegion()}
             ${task?.date?moveReasonField():''}
             ${flexibilityFields(values.flexibility)}
@@ -6822,6 +6979,7 @@ function calendarBlockPreview(){
     <div class="calendar-block-popup-body" role="region" aria-label="Calendar block details" tabindex="0">
     ${slot?`<p class="block-scheduled-time">${calendarBlockTimeLabel({task,blockId,occurrence},slot)}</p>`:''}
     ${task?.deadline?`<p class="${slot&&finishesAfterDeadline(task,slot.end)?'deadline-block-warning':'panel-subtle'}">${slot&&finishesAfterDeadline(task,slot.end)?'Ends after deadline · ':''}Due ${escape(taskDeadlineLabel(task))}</p>`:''}
+    ${slot?.tentative?'<p class="calendar-tentative-status">Tentative booking</p>':''}
     ${slot?.pinned?`<p class="study-block-pin-status">${icon('pin')} <strong>Pinned</strong> · Kept in place by planning tools</p>`:''}
     <p id="block-focus-time"></p>
     <p id="block-actual-focus"></p>
@@ -6849,6 +7007,7 @@ function calendarBlockPreview(){
       ${task&&!task.batchClosedChecklist?taskCompletionButton(task,taskOccurrence(lastAnchor),'finish-calendar-task'):''}
       ${task&&!task.batchClosedChecklist?taskSkipButton(task,taskOccurrence(lastAnchor)):''}
       <button type="button" class="text-button" id="edit-calendar-block">${blockId||slot?.pinned?'Edit block':'Edit task'}</button>
+      ${slot?`<button type="button" class="text-button" id="toggle-task-tentative">${slot.tentative?'Confirm booking':'Mark tentative'}</button>`:''}
       ${slot?`<button type="button" class="text-button" id="toggle-study-block-pin">${slot.pinned?'Unpin block':'Pin block'}</button>`:''}
       ${lastAnchor.dataset.block?'<button type="button" class="text-button" id="edit-calendar-task">Edit task</button>':''}
     </div>
@@ -6867,6 +7026,17 @@ function saveBookingRhythm(select){
   if(!persist()){undo?.(state);select.value=previous;return;}
   refreshTasks();
   confirmChange('Block rhythm saved for your next start.',undo);
+}
+function toggleTaskTentative(){
+  const {task:id,block,occurrence}=lastAnchor.dataset;
+  const task=state.tasks.find(item=>item.id===id),slot=task&&calendarTaskBlock(task,block,occurrence);
+  if(!slot)return;
+  const capture=captureTaskChange(task,block?['blocks']:['tentativeOccurrences']);
+  setTentativeTaskBooking(task,block,occurrence,!slot.tentative);
+  const undo=capture();
+  if(!persist()){undo?.(state);return;}
+  finishCalendarEdit();
+  confirmChange(slot.tentative?'Booking confirmed.':'Booking marked tentative.',undo);
 }
 function toggleStudyBlockPin(){
   const {task:id,block,occurrence}=lastAnchor.dataset;
@@ -7848,6 +8018,7 @@ function panelContent(id){
   if(id==='availability')return availabilityMarkup();
   if(id==='routine-editor')return routineEditor();
   if(id==='focus-review')return focusReviewMarkup();
+  if(id==='session-output')return sessionOutputMarkup();
   if(id==='quick-task')return quickTaskCapture();
   if(id==='focus-setups')return focusSetupsMarkup();
   if(id==='incomplete-focus')return incompleteFocusMarkup();
@@ -8429,6 +8600,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='following-task')panel.classList.add('task-editor','event-editor');
   if(id==='calendar-block')panel.classList.add('calendar-block-popup');
   if(id==='schedule-opening'||id==='day-canvas-gap')panel.classList.add('task-editor','event-editor');
+  if(id==='session-output')panel.classList.add('task-editor','event-editor','session-output-editor');
   if(id==='progress')panel.classList.add('focus-today-panel');
   if(id==='day-recap')panel.classList.add('day-recap-panel');
   if(id==='garden-tools'){panel.classList.add('garden-tools-panel');filterGardenTools(panel);}
@@ -8727,6 +8899,7 @@ function timelineBlockAttributes(length,title,time,overlapping=false){
   const density=length<10?'marker':length<24?'compact':'full';
   return ` data-timeline-density="${density}"${density==='full'?'':` data-timeline-label="${escape(title+' · '+time+(overlapping?' · Overlap':''))}"`}${overlapping?' data-overlap':''}`;
 }
+function tentativeBadge(){return '<span class="calendar-tentative-badge" aria-hidden="true">Tentative</span>';}
 function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=block.end,mini=false,clipOffset=0,taskLinks,timingRecords){
   const {task,blockId,lane,lanes,continues,occurrence}=block;
   if(block.nextDay)date=shiftDay(date,1);
@@ -8756,8 +8929,10 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const timingBadge=timingText?`<span class="calendar-block-timing">${deltas.map(({direction,label})=>`<span data-direction="${direction}">${label}</span>`).join('')}</span>`:'';
   const rhythm=task&&slot?`Planned ${calendarBlockRhythm(slot.minutes*60000,slot.rhythm)}`:'';
   const late=Boolean(task&&slot&&finishesAfterDeadline(task,slot.end));
+  const tentative=slot?.tentative===true;
+  const tentativeLabel=tentative?'Tentative':'';
   const deadlineStatus=late?`Ends after deadline · Due ${taskDeadlineLabel(task)}`:'';
-  const displayTime=[time,deadlineStatus,rhythm,timingText,focusText,progress?.finishedEarly||progress?.overrunMs?progressLabel:'',...(links||[])].filter(Boolean).join(' · ');
+  const displayTime=[time,tentativeLabel,deadlineStatus,rhythm,timingText,focusText,progress?.finishedEarly||progress?.overrunMs?progressLabel:'',...(links||[])].filter(Boolean).join(' · ');
   const density=mini?` data-agenda-density="${length<14?'marker':length<28?'compact':'full'}"`:
     timeline?timelineBlockAttributes(length,slot?.pinned&&!block.event?`${name} · Pinned`:name,displayTime,block.overlapping):'';
   let handles='';
@@ -8770,11 +8945,11 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   if(block.event){
     const day=eventOccurrenceDay(block.event);
     const status=state.eventAttendance.find(item=>item.id===attendanceId(block.event.id,day))?.status;
-    const detail=[time,status&&attendanceStatuses[status]].filter(Boolean).join(' · ');
+    const detail=[time,tentativeLabel,status&&attendanceStatuses[status]].filter(Boolean).join(' · ');
     const eventDensity=timeline?timelineBlockAttributes(length,name,detail,block.overlapping):density;
-    return `<button type="button" class="calendar-block ${block.event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(block.event,placement)} data-calendar-event="${escape(block.event.id)}" data-event-day="${day}"${nextDayAttrs}${eventDensity}${group}${status?` data-attendance-status="${status}"`:''} aria-haspopup="dialog" title="${escape(name)} · ${escape(detail)}${overlap}" aria-label="${escape(name)}, ${escape(detail)}, ${block.event.manual?'event':'imported event'}${overlap}"><strong>${escape(name)}</strong><span class="calendar-block-time">${escape(detail)}</span>${handles}</button>`;
+    return `<button type="button" class="calendar-block ${block.event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(block.event,placement)} data-calendar-event="${escape(block.event.id)}" data-event-day="${day}"${nextDayAttrs}${eventDensity}${group}${tentative?' data-tentative':''}${status?` data-attendance-status="${status}"`:''} aria-haspopup="dialog" title="${escape(name)} · ${escape(detail)}${overlap}" aria-label="${escape(name)}, ${escape(detail)}, ${block.event.manual?'event':'imported event'}${overlap}"><strong>${tentative?tentativeBadge():''}${escape(name)}</strong><span class="calendar-block-time">${escape(detail)}</span>${handles}</button>`;
   }
-  const title=[task.text,task.optional?'Optional':'',date.toLocaleDateString([],{weekday:'long'}),time,midnightHint].filter(Boolean).join(', ');
+  const title=[task.text,tentativeLabel,task.optional?'Optional':'',date.toLocaleDateString([],{weekday:'long'}),time,midnightHint].filter(Boolean).join(', ');
   const done=!openFocusBlock(block);
   const important=taskPriority(task)===1;
   const pinned=slot?.pinned?', pinned':'';
@@ -8784,10 +8959,10 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
     `<i class="calendar-rest-band" aria-hidden="true" style="--rest-start:${start};--rest-length:${restLength}"></i>`).join('');
   const fill=calendarFocusFillMinutes(progress.focusMs,offset,length);
   const shade=`--focus-fill-minutes:${fill};--focus-fill:${100*fill/length}%;`;
-  const hover=[name,task.optional?'Optional':'',time,deadlineStatus,rhythm,midnightHint,slot?.pinned?'Pinned':'',overlap?'Overlap':'',...(links||[])].filter(Boolean).join(' · ');
+  const hover=[name,tentativeLabel,task.optional?'Optional':'',time,deadlineStatus,rhythm,midnightHint,slot?.pinned?'Pinned':'',overlap?'Overlap':'',...(links||[])].filter(Boolean).join(' · ');
   const hoverText=[hover,focusText,progress.finishedEarly||progress.overrunMs?progressLabel:'',timingText].filter(Boolean).join(' · ');
-  return `<button type="button" draggable="${!pinned&&!block.nextDay}"${overnightAttrs}${nextDayAttrs} class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(taskDisplayColor(task),placement+shade)}${density}${group} ${late?'data-deadline-late':''} ${pinned?'data-study-pinned':''} ${task.optional?'data-optional':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-block-hover="${escape(hover)}" ${timingText?`data-block-timing="${timingText}"`:''} data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText),timingText].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
-    <i class="calendar-focus-fill" aria-hidden="true"></i>${restBands}${late?'<i class="calendar-deadline-edge" aria-hidden="true"></i>':''}<strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${late?'<span class="calendar-deadline-flag" aria-hidden="true">!</span>':''}${continuation}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span>${timingBadge}<span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
+  return `<button type="button" draggable="${!pinned&&!block.nextDay}"${overnightAttrs}${nextDayAttrs} class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(taskDisplayColor(task),placement+shade)}${density}${group} ${tentative?'data-tentative':''} ${late?'data-deadline-late':''} ${pinned?'data-study-pinned':''} ${task.optional?'data-optional':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-block-hover="${escape(hover)}" ${timingText?`data-block-timing="${timingText}"`:''} data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText),timingText].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
+    <i class="calendar-focus-fill" aria-hidden="true"></i>${restBands}${late?'<i class="calendar-deadline-edge" aria-hidden="true"></i>':''}<strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${late?'<span class="calendar-deadline-flag" aria-hidden="true">!</span>':''}${tentative?tentativeBadge():''}${continuation}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span>${timingBadge}<span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
 }
 
 function renderCalendar(){
@@ -9183,7 +9358,13 @@ function focusReplayMarkup(){
         <span>${replayLabels[item.action]}${item.action==='pair-finish'?` · ${escape(item.title)} (finished ${escape(item.finishedTask||'one task')})`:item.action==='pair'&&item.pairedTask?` · ${escape(item.pairedTask.title)}`:!rest&&(item.action==='switch'||item.action==='start'&&item.title)?` · ${escape(item.title||'Unassigned focus')}`:''}${item.note?`<small class="replay-pause-note">${escape(item.note)}</small>`:''}</span></li>`).join('')}</ol>`}
     ${session.taskHandoffs?.length?`<section class="replay-handoffs"><h3>Task handoffs</h3>${sessionTaskHandoffs(session).map(({title,handoff})=>
       `<div><h4>${escape(title||'Focus task')}</h4>${handoffDetails(handoff,true)}</div>`).join('')}</section>`:''}
-    ${session.goal?`<p>Outcome · ${escape(session.goal)}</p>`:''}`;
+    ${session.goal?`<p>Outcome · ${escape(session.goal)}</p>`:''}
+    ${!rest&&!session.live?`<section class="task-detail-section"><h3>Session outputs</h3>
+      ${loadSessionOutputs(session).map(output=>`<div class="session-output-entry">
+        <strong>${escape(sessionOutputTargets(session).find(task=>task.id===output.taskId)?.title||'Focus session')}</strong>
+        ${sessionOutputContent(output)}</div>`).join('')}
+      <button type="button" class="text-button" data-session-output="${escape(session.id)}">Log or edit output</button>
+    </section>`:''}`;
 }
 function actualBlockMarkup(block,columnDay){
   if(block.crochetSession){
@@ -10764,7 +10945,7 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   const task=focusedTask();
   if(!task||task.id!==taskId)return 'The current task changed.';
   const now=Date.now();
-  const priorTimer=state.timer, priorSelection=state.activeTask, priorHistoryLength=state.history.length;
+  const priorTimer=state.timer, priorSelection=state.activeTask, priorHistoryLength=state.history.length,priorNotice=state.timerFinishNotice;
   const today=new Date(now);
   const wasBundle=activeBundleStatus(today);
   const minutes=priorTimer.taskPlan?.taskId===task.id?priorTimer.taskPlan.totalMs/60000:taskFocusMinutes(task,now);
@@ -10780,6 +10961,7 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   if(priorTimer.mode==='focus'){
     const session=record(state,'completed',now,{early:true});
     if(session&&released)session.finishedTaskEarly=true;
+    offerSessionOutput(session);
   }
   state.activeTask=null;
   if(mode==='break')taskFinishBreak(state,minutes);else reset(state,'focus');
@@ -10790,7 +10972,7 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   if(next||state.timer.mode==='break'||startWithoutTask&&!finishedBundle&&(!active?.next||active.run.paused))toggleFocusTimer(next,now);
   if(!persist()){
     undo?.(state);
-    state.timer=priorTimer;state.activeTask=priorSelection;state.history.length=priorHistoryLength;
+    state.timer=priorTimer;state.activeTask=priorSelection;state.history.length=priorHistoryLength;state.timerFinishNotice=priorNotice;
     state.calendarOpenings=previousOpenings;
     restoreHandoff?.();
     return 'Could not save the task completion on this device.';
@@ -11052,6 +11234,7 @@ function commitCalendarDrop(task,drag,date,minute,scope,reason){
   const finishUndo=captureTaskChange(task,scope==='occurrence'?['blocks','occurrenceTimes','occurrenceMinutes']:
     drag.block||!drag.move?['blocks']:['date','time','occurrenceTimes','occurrenceMinutes','seriesSchedules']);
   const before=state.activeTask;
+  const wasTentative=drag.move&&!drag.block&&task.tentativeOccurrences?.includes(drag.occurrence);
   let blockId=drag.block;
   if(scope==='occurrence'){
     blockId=rescheduleTaskOccurrence(task,drag.occurrence,date,minute,recurringSlot.minutes);
@@ -11064,7 +11247,9 @@ function commitCalendarDrop(task,drag,date,minute,scope,reason){
     if(scope!=='series'&&drag.occurrence===date&&task.occurrenceTimes?.[date]){
       task.occurrenceTimes={...task.occurrenceTimes,[date]:timeValue(minute)};
     }else{
+      if(wasTentative)setTentativeTaskBooking(task,null,drag.occurrence,false);
       scheduleTask(task,date,minute);
+      if(wasTentative)setTentativeTaskBooking(task,null,date,true);
       if(!repeats(task)&&date!==drag.occurrence&&task.occurrenceMinutes?.[drag.occurrence]){
         task.occurrenceMinutes={...task.occurrenceMinutes,[date]:task.occurrenceMinutes[drag.occurrence]};
         delete task.occurrenceMinutes[drag.occurrence];
@@ -11438,6 +11623,7 @@ function updateScheduleEditor(form){
   const markup=preview?.markup||'';
   if(region.innerHTML!==markup)region.innerHTML=markup;
   if(isTask){
+    fields.tentative.disabled=!fields.time.value;
     fields.deadlineTime.disabled=!fields.deadline.value;
     if(fields.deadlineTime.disabled)fields.deadlineTime.value='';
     const warning=form.querySelector('#minimum-useful-warning');
@@ -11926,7 +12112,7 @@ function saveCatchUp(){
   confirmChange(label,undo,label,destination);
 }
 
-let replanPreview,replanLostMinutes=0;
+let replanPreview,replanHeld,replanReleased,replanReleaseTentative=false,replanLostMinutes=0;
 let reflowFields,reflowPreview;
 function openCalendarReflow(button){
   const now=new Date(), today=dayKey(now);
@@ -12047,13 +12233,18 @@ function saveAvailability(form,remove){
   editingAvailabilityId='';refreshPanel();$('#availability-name').focus();
   confirmChange(remove?'Unavailable time removed.':'Unavailable time saved.');
 }
-function currentReplan(){
-  const locked=state.timer.block?.taskId||
-    (state.timer.mode==='focus'&&state.timer.status!=='idle'?state.timer.taskSnapshot?.id:null);
+function currentReplan(releaseTentative=replanReleaseTentative,now=new Date()){
+  const locked=tradeoffLockedTask();
   const cutoff=timeMinutes(state.replanCutoff)||24*60;
-  return replanToday(gardenTasks(),state.calendarEvents,new Date(),locked,{
-    cutoff,focus:focusTotals(),availability:state.availability,cooldown:state.planningCooldown,lostMinutes:replanLostMinutes
+  return replanToday(gardenTasks(),state.calendarEvents,now,locked,{
+    releaseTentative,cutoff,focus:focusTotals(),availability:state.availability,cooldown:state.planningCooldown,lostMinutes:replanLostMinutes
   });
+}
+function rebuildReplan(){
+  const now=new Date();
+  replanHeld=currentReplan(false,now);
+  replanReleased=replanHeld.tentative?.length?currentReplan(true,now):replanHeld;
+  replanPreview=replanReleaseTentative?replanReleased:replanHeld;
 }
 let tradeoffTaskId='', tradeoffPreview=[];
 function tradeoffLockedTask(){
@@ -12139,6 +12330,15 @@ function applyTradeoff(index){
 }
 function replanMarkup(){
   const {day,moves,unplaced,pinned=[],lostFrom,lostUntil}=replanPreview;
+  const tentativeControls=replanHeld.tentative?.length?`<section class="replan-tentative">
+    <h3>Tentative bookings</h3>
+    <div class="replan-tentative-options" role="group" aria-label="Tentative time">
+      ${[[false,'Hold time',replanHeld],[true,'Release time',replanReleased]].map(([release,label,plan])=>
+        `<button type="button" data-replan-tentative="${release?'release':'hold'}" aria-pressed="${release===replanReleaseTentative}"><strong>${label}</strong><small>${plan.moves.filter(move=>move.day===day).length} today · ${plan.moves.filter(move=>move.day!==day).length} tomorrow${plan.unplaced.length?` · ${plan.unplaced.length} don’t fit`:''}</small></button>`).join('')}
+    </div>
+    <p>${replanReleaseTentative?'Applying a move clears only the tentative bookings that move needs. Released tasks stay open.':'Tentative bookings keep their time in these suggestions.'}</p>
+  </section>`:'';
+  const releaseLabel=release=>`${escape(release.title)} · ${escape(undoEventTime(release))}`;
   const date=new Date(day+'T12:00:00').toLocaleDateString([],{dateStyle:'long'});
   const optionalByKey=new Map(moves.filter(move=>move.releasedMinutes).map(move=>[calendarFocusKey(move.taskId,day,move.blockId),move.title]));
   const selectedStatus=replanSelectionSummary(moves,moves);
@@ -12151,6 +12351,7 @@ function replanMarkup(){
     <span><strong>${escape(move.title)}${move.optional?' <span class="task-optional-badge">Optional</span>':''}</strong><small>Originally ${timeLabel(move.from)} · ${move.minutes} min</small>
       <small>${move.day===day?'Today':'Tomorrow'} · ${move.parts.map(part=>`${timeLabel(part.to)}–${timeLabel(part.to+part.minutes)}`).join(' + ')}</small>
       ${move.startAfter?`<small>${escape(timingNote(move))}</small>`:''}
+      ${move.releases?.length?`<small class="replan-release-list">Releases ${move.releases.map(releaseLabel).join(' · ')}</small>`:''}
       ${move.releasedMinutes?`<small>${minutesLabel(move.releasedMinutes)} of today’s schedule moves out of the way.</small>`:''}
       ${move.requires?`<small>Requires moving ${escape(move.requires.map(key=>optionalByKey.get(key)).join(', '))}.</small>`:''}</span>
   </label></li>`).join('');
@@ -12166,6 +12367,7 @@ function replanMarkup(){
       <div><label for="replan-cutoff">Stop scheduling at</label><input type="time" id="replan-cutoff" name="cutoff" value="${state.replanCutoff}" required></div>
       <button type="submit" class="text-button">Update suggestions</button>
     </form>
+    ${tentativeControls}
     ${rest}
     ${moves.length?'<p>Choose which blocks to move. Each keeps its original duration.</p>':''}
     ${moves.length?`<form id="replan-form"><ul class="replan-moves">${proposed}</ul>${selectedStatus?`<p data-replan-selection role="status">${escape(selectedStatus)}</p>`:''}<div class="panel-actions"><button type="submit" class="panel-primary">Apply selected moves</button></div></form>`:''}
@@ -12174,9 +12376,12 @@ function replanMarkup(){
     ${!moves.length&&!unplaced.length?`<p>${pinned.length?'No other missed blocks to move.':lostFrom===undefined?'No missed blocks for unfinished tasks today.':'No unfinished blocks to move in this window.'}</p>`:''}`;
 }
 function replanSelectionSummary(moves,selected){
-  if(!moves.some(move=>move.releasedMinutes))return '';
+  const count=replanReleases(selected).length;
+  const tentative=count?`${count} tentative ${count===1?'booking will':'bookings will'} be released.`:'';
+  if(!moves.some(move=>move.releasedMinutes))return tentative;
   const released=selected.reduce((sum,move)=>sum+(move.releasedMinutes||0),0);
-  return released?`${minutesLabel(released)} of optional bookings shift out of today’s planning window with these selections.`:'No optional bookings will shift out of today’s planning window.';
+  const optional=released?`${minutesLabel(released)} of optional bookings shift out of today’s planning window with these selections.`:'No optional bookings will shift out of today’s planning window.';
+  return [tentative,optional].filter(Boolean).join(' ');
 }
 function updateReplanApply(){
   const form=$('#replan-form'),settings=$('#replan-cutoff-form');
@@ -12191,6 +12396,10 @@ function updateReplanApply(){
   form.querySelector('[type="submit"]').disabled=!selected.length||Boolean(blocked)||
     !fields.lostMinutes.validity.valid||Number(fields.lostMinutes.value)!==replanLostMinutes||fields.cutoff.value!==state.replanCutoff;
 }
+function replanReleases(moves){
+  const identity=release=>JSON.stringify([release.eventId,release.taskId,release.blockId,release.occurrence]);
+  return [...new Map(moves.flatMap(move=>(move.releases||[]).map(release=>[identity(release),release]))).values()];
+}
 function applyReplan(form){
   updateReplanApply();
   if(form.querySelector('[type="submit"]').disabled)return;
@@ -12199,7 +12408,7 @@ function applyReplan(form){
   const current=currentReplan();
   const currentMoves=new Set(current.moves.map(move=>JSON.stringify(move)));
   if(current.day!==replanPreview.day||selected.some(move=>!currentMoves.has(JSON.stringify(move)))){
-    replanPreview=current;
+    rebuildReplan();
     refreshPanel();
     const title=$('#panel-title');
     title.tabIndex=-1;
@@ -12207,17 +12416,31 @@ function applyReplan(form){
     confirmChange('Today’s schedule changed. Review the updated suggestions.');
     return;
   }
-  const snapshots=new Map();
+  const releases=replanReleases(selected);
+  const taskIds=new Set([...selected.map(move=>move.taskId),...releases.map(release=>release.taskId)]);
+  const eventIds=new Set(releases.map(release=>release.eventId));
+  const changes={tasks:state.tasks.map(task=>taskIds.has(task.id)?structuredClone(task):task),
+    calendarEvents:state.calendarEvents.map(event=>eventIds.has(event.id)?structuredClone(event):event)};
+  for(const release of releases){
+    if(release.eventId){
+      const event=changes.calendarEvents.find(item=>item.id===release.eventId);
+      if(repeats(event))event.excludedDays=[...(event.excludedDays||[]),release.occurrence];
+      else event.skippedOccurrence=true;
+    }else{
+      const task=changes.tasks.find(item=>item.id===release.taskId);
+      if(!releaseTentativeTaskBooking(task,release.blockId,release.occurrence))return;
+    }
+  }
   for(const move of selected){
-    const task=state.tasks.find(item=>item.id===move.taskId);
-    if(!snapshots.has(task.id))snapshots.set(task.id,captureTaskChange(task,['date','time','blocks','occurrenceTimes','occurrenceMinutes']));
+    const task=changes.tasks.find(item=>item.id===move.taskId);
     moveTimedTaskBlock(task,current.day,move.blockId,move.day,move.parts);
   }
-  const changes=[...snapshots.values()].map(snapshot=>snapshot()).filter(Boolean);
-  const undo=groupScheduleUndos(changes,selected.map(move=>({title:move.title,before:undoSlot(current.day,move.from,move.minutes),
-    after:move.parts.map(part=>undoSlot(move.day,part.to,part.minutes)).join('\n')})));
-  if(!persist()){undo(state);return;}
-  closePanel(false);refreshTasks();
+  const details=[...selected.map(move=>({title:move.title,before:undoSlot(current.day,move.from,move.minutes),
+    after:move.parts.map(part=>undoSlot(move.day,part.to,part.minutes)).join('\n')})),
+    ...releases.map(item=>({title:item.title,before:undoEventTime(item),after:'Tentative time released'}))];
+  const undo=withUndoDetails(captureCalendarChange(state,changes),details);
+  if(!undo||!commitCalendarCopies(changes))return;
+  closePanel(false);
   if(workspace==='calendar'){
     const first=selected.slice().sort((a,b)=>a.day.localeCompare(b.day)||a.to-b.to)[0];
     const date=new Date(first.day+'T12:00:00');
@@ -12225,7 +12448,7 @@ function applyReplan(form){
     else planner.jumpMonth(date);
   }
   ($('[data-replan-today]')||$('#planner-heading')).focus({preventScroll:true});
-  confirmChange(selected.length===1?'Moved 1 block.':`Moved ${selected.length} blocks.`,undo);
+  confirmChange(`Moved ${selected.length} ${selected.length===1?'block':'blocks'}.${releases.length?` Released ${releases.length} tentative ${releases.length===1?'booking':'bookings'}.`:''}`,undo);
 }
 function tomorrowPinFor(day){
   return [state.tomorrowPin,state.tomorrowPlan].find(item=>item?.day===day);
@@ -12889,6 +13112,9 @@ function removeCalendar(button){
 const eventColorForTask=color=>calendarColor(color)||({lake:'blue',clay:'#d1927b'})[color]||'';
 const taskColorForEvent=color=>taskCalendarColor(color)||({blue:'lake',slate:'#91acbd'})[color]||'';
 
+function tentativeBookingField(checked){
+  return `<label class="event-all-day" data-tentative-field><input type="checkbox" name="tentative" ${checked?'checked':''}> Tentative booking</label>`;
+}
 function calendarEventEditor(){
   const series=state.calendarEvents.find(item=>item.manual&&item.id===lastAnchor?.dataset.calendarEvent);
   const occurrenceOnly=eventDraft?.scope==='occurrence';
@@ -12922,6 +13148,7 @@ function calendarEventEditor(){
       <label class="event-field">Title<input name="title" value="${escape(title)}" maxlength="${Math.max(160,title.length)}" placeholder="Class, study session, or appointment" required></label>
       ${taskShorthandHint(`data-task-shorthand ${type==='task'?'':'hidden'}`)}
       <label class="event-all-day"><input type="checkbox" name="allDay" ${allDay?'checked':''}> All day</label>
+      ${tentativeBookingField(event?.tentative||source?.tentativeOccurrences?.includes(source.date))}
       <div class="event-date-grid">
         <label class="event-field"><span data-event-start-label>${allDay?(type==='task'?'Date':'First day'):'Start date'}</span><input name="startDay" type="date" value="${event?.day||dayKey(start)}" ${following?`min="${eventDraft.occurrenceDay}"`:''} required></label>
         ${timeField('startTime',time(start),'Start time')}
@@ -12966,6 +13193,8 @@ function calendarEventEditor(){
 function syncCalendarEntry(form){
   const {elements}=form,task=elements.entryType.value==='task',allDay=elements.allDay.checked;
   const type=task?'task':'event';
+  elements.tentative.disabled=allDay;
+  elements.tentative.closest('label').hidden=allDay;
   $('#panel-title').textContent=`${form.dataset.eventId||form.dataset.sourceTask?'Edit':'New'} ${type}`;
   form.querySelector('[data-save-calendar-entry]').textContent=eventDraft?.scope==='following'?'Save this and following':`Save ${type}`;
   for(const selector of ['[data-event-calendar]','[data-event-planning]'])form.querySelector(selector).hidden=task;
@@ -13110,6 +13339,8 @@ function saveCalendarEntry(form,submitter){
       done:recurrence.repeat==='none'&&existingTask?.done===true,
       completedOn:keepCompletion?existingTask.completedOn||'':'',completions:keepCompletion?existingTask.completions||[]:[]};
     if(existingTask&&['date','time','repeat','repeatEvery'].some(key=>task[key]!==existingTask[key]))task.occurrenceTimes={};
+    if(existingTask?.date&&existingTask.date!==task.date)task.tentativeOccurrences=(task.tentativeOccurrences||[]).filter(day=>day!==existingTask.date);
+    if(task.time)setTentativeTaskBooking(task,null,task.date,Object.hasOwn(fields,'tentative'));
     if(existingTask&&changesPinnedSchedule(existingTask,task)){
       reject('Use Edit block in Calendar to move a pinned block.');return;
     }
@@ -13377,7 +13608,8 @@ calendarPanel.addEventListener('click',event=>{
   const replan=event.target.closest('[data-replan-today]');
   if(replan){
     replanLostMinutes=0;
-    replanPreview=currentReplan();
+    replanReleaseTentative=false;
+    rebuildReplan();
     openPanel('replan-today',replan);
     return;
   }
@@ -13592,6 +13824,28 @@ function changeSound(key,value){
 }
 
 root.addEventListener('click',e=>{
+  const logOutput=e.target.closest('[data-session-output]');
+  if(logOutput){openSessionOutput(logOutput);return;}
+  const copyPath=e.target.closest('[data-copy-output-path]');
+  if(copyPath){
+    const path=copyPath.parentElement.querySelector('code').textContent;
+    if(navigator.clipboard)navigator.clipboard.writeText(path).then(()=>toast('File path copied.'),()=>toast('Select the displayed path to copy it.'));
+    else toast('Select the displayed path to copy it.');
+    return;
+  }
+  const tentativeOption=e.target.closest('[data-replan-tentative]');
+  if(tentativeOption&&activePanel==='replan-today'){
+    const {lostMinutes,cutoff}=$('#replan-cutoff-form').elements;
+    const pending={lostMinutes:lostMinutes.value,cutoff:cutoff.value};
+    replanReleaseTentative=tentativeOption.dataset.replanTentative==='release';
+    rebuildReplan();
+    refreshPanel();
+    const settings=$('#replan-cutoff-form').elements;
+    for(const [name,value] of Object.entries(pending))settings[name].value=value;
+    updateReplanApply();
+    ($('[data-replan-tentative][aria-pressed="true"]')||$('#replan-cutoff')).focus({preventScroll:true});
+    return;
+  }
   const booking=e.target.closest('[data-linked-booking]');
   if(booking){
     showScheduledBlock({taskId:booking.dataset.linkedBooking,blockId:booking.dataset.bookingId,date:booking.dataset.bookingDate});
@@ -14063,6 +14317,7 @@ root.addEventListener('click',e=>{
     return;
   }
   if(btn.id==='edit-calendar-task'){openTaskEditor(lastAnchor.dataset.task,lastAnchor);return;}
+  if(btn.id==='toggle-task-tentative'&&activePanel==='calendar-block'){toggleTaskTentative();return;}
   if(btn.id==='toggle-study-block-pin'&&activePanel==='calendar-block'){toggleStudyBlockPin();return;}
   if(btn.id==='confirm-block-extension'&&activePanel==='calendar-extension'){
     checkCompletion();
@@ -14292,6 +14547,7 @@ root.addEventListener('input',e=>{
   }
   if(e.target.form?.id==='following-task-form')refreshFollowingTask(e.target.form);
   if(e.target.name==='resumeResource')e.target.setCustomValidity('');
+  if(['outputText','outputFile','outputNote'].includes(e.target.name))e.target.form.querySelector('[data-output-error]').hidden=true;
   if(e.target.form?.id==='build-week-form'){
     const results=$('#week-draft-results');
     if(results)results.hidden=true;
@@ -14689,14 +14945,20 @@ root.addEventListener('submit',e=>{
     if(e.submitter?.value==='begin'&&state.timer.status==='idle')timerButton.click();
     timerButton.focus({preventScroll:true});return;
   }
+  if(e.target.hasAttribute('data-session-output-form')){saveFocusOutput(e.target,e.submitter?.value==='remove');return;}
   if(e.target.id==='focus-review-form'){
     const fields=new FormData(e.target),result=fields.get('result'),next=String(fields.get('next')).trim();
     const session=state.history.find(item=>item.id===e.target.dataset.session&&item.goal&&!item.review);
     if(!session||!['reached','partial'].includes(result))return;
+    const output=readFocusOutput(e.target,true);
+    if(output===undefined)return;
+    const {taskId}=e.target.dataset;
     const task=state.tasks.find(item=>item.id===session.taskId),previous=task?.resumeNote;
-    session.review={result,next};
+    const history=state.history;
+    const outputs=output?sessionOutputsWith(session,taskId,output):session.outputs;
+    state.history=history.map(item=>item===session?{...item,review:{result,next},...(outputs?{outputs}:{})}:item);
     if(task&&next)task.resumeNote=next;
-    if(!persist()){delete session.review;if(task&&next)task.resumeNote=previous;return;}
+    if(!persist()){state.history=history;if(task&&next)task.resumeNote=previous;return;}
     closePanel(false);render();timerButton.focus({preventScroll:true});confirmChange('Focus review saved.');return;
   }
   if(e.target.id==='routine-editor-form'){
@@ -14744,7 +15006,7 @@ root.addEventListener('submit',e=>{
       if(!persist()){state.replanCutoff=previous;return;}
     }
     replanLostMinutes=Number(lostMinutes.value);
-    replanPreview=currentReplan();
+    rebuildReplan();
     refreshPanel();
     $('#replan-cutoff').focus({preventScroll:true});
     announce('Suggestions updated.');
@@ -14974,6 +15236,12 @@ root.addEventListener('submit',e=>{
     if(existing&&changesPinnedSchedule(existing,{...existing,...task})){
       toast('Use Edit block in Calendar to move a pinned block.');announce('Use Edit block in Calendar to move a pinned block.');return;
     }
+    if(task.time||existing?.tentativeOccurrences?.length){
+      const tentative=new Set(existing?.tentativeOccurrences||[]);
+      if(existing?.date)tentative.delete(existing.date);
+      if(task.time&&fields.has('tentative'))tentative.add(task.date);
+      task.tentativeOccurrences=[...tentative];
+    }
     const captureKey=!existing&&taskDraft?.captureKey;
     const noteId=!existing&&taskDraft?.noteId;
     const noteSelection=taskDraft?.noteSelection;
@@ -15057,10 +15325,12 @@ root.addEventListener('submit',e=>{
       if(!slot){
         toast('This occurrence changed. Reopen the block to edit it.');return;
       }
-      const capture=captureTaskChange(task,['date','time','occurrenceTimes','occurrenceMinutes','blocks','pinnedOccurrences']);
+      const capture=captureTaskChange(task,['date','time','occurrenceTimes','occurrenceMinutes','blocks','pinnedOccurrences','tentativeOccurrences']);
       if(slot.pinned&&date!==original)setStudyBlockPin(task,null,original,false);
       const blockId=rescheduleTaskOccurrence(task,original,date,timeMinutes(time),minutes);
       if(slot.pinned&&date!==original)setStudyBlockPin(task,blockId,date,true);
+      if(blockId)task.tentativeOccurrences=task.tentativeOccurrences?.filter(day=>day!==original);
+      setTentativeTaskBooking(task,blockId,date,fields.has('tentative'));
       const undo=capture();
       if(!persist(fields.get('moveReason'))){undo?.(state);return;}
       finishCalendarEdit();
@@ -15073,7 +15343,7 @@ root.addEventListener('submit',e=>{
     if(editingBlockId&&!existing){toast('This block was removed in another tab.');return;}
     const finishUndo=captureTaskChange(task,['blocks']);
     const block=existing||addTaskBlock(task,date,time,minutes);
-    Object.assign(block,{date,time,minutes});
+    Object.assign(block,{date,time,minutes,tentative:fields.has('tentative')});
     if(flexibility)block.flexibility=flexibility;else delete block.flexibility;
     const undo=finishUndo();
     if(!persist(fields.get('moveReason'))){undo?.(state);return;}

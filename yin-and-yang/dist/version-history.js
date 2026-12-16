@@ -1,4 +1,10 @@
 export const releases = [
+  {version:'7.1.36',date:'2026-12-16',title:'Record what a focus session produced',changes:[
+    'Log session output at the timer finish or from Session details. Link a sticky note, web file, or local path and find it later under Session outputs in the task editor. Paired and switched sessions support separate outputs for each task.'
+  ]},
+  {version:'7.1.35',date:'2026-12-16',title:'Hold or release tentative Calendar time',changes:[
+    'Mark a timed task block or event tentative. Replan compares suggestions with the time held or released, lists the bookings each move needs, and only clears them when you apply those moves. Undo restores both the moves and the released bookings.'
+  ]},
   {version:'7.1.34',date:'2026-12-16',title:'See when a booking takes the last slot',changes:[
     'Calendar warns before saving a booking that would remove the only opening long enough for another task due in the next seven days. See the task, time still needed, deadline, and opening you would use.'
   ]},

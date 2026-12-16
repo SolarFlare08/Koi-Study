@@ -27,6 +27,7 @@ import {loadPlanHistory} from './plan-history.js';
 import {loadExamPlans} from './exam-plans.js';
 import {loadDayTemplates} from './calendar-day-templates.js';
 import {calendarColor,customCalendarColor,customColorStyle,loadCalendarImports,loadCalendars,loadHiddenCalendars,calendarTheme} from './calendar-layers.js';
+import {loadSessionOutputs} from './session-output.js';
 import {handoffLink,journalPassage,loadTaskHandoffs,sessionHandoff} from './session-handoff.js';
 import {loadMistakes} from './mistake-notebook.js';
 import {loadTaskBundles,taskBatchIds} from './task-bundles.js';
@@ -300,6 +301,7 @@ function loadTask(task) {
     ...(Array.isArray(task.seriesSchedules)?{seriesSchedules:[...new Map(task.seriesSchedules.map(normalizeSeriesSchedule)
       .filter(Boolean).map(rule=>[rule.from,rule])).values()].sort((a,b)=>a.from.localeCompare(b.from))}:{}),
     ...(Array.isArray(task.pinnedOccurrences)?{pinnedOccurrences:[...new Set(task.pinnedOccurrences.filter(isDay))]}:{}),
+    ...(Array.isArray(task.tentativeOccurrences)?{tentativeOccurrences:[...new Set(task.tentativeOccurrences.filter(isDay))]}:{}),
     ...(Array.isArray(task.excludedDays)?{excludedDays:task.excludedDays.filter(isDay)}:{}),
     estimate:Number.isInteger(task.estimate) && task.estimate > 0 && task.estimate <= 1440 ? task.estimate : null,
     cautiousEstimate:validCautiousEstimate(task.estimate,task.cautiousEstimate),
@@ -609,7 +611,8 @@ export function loadState(storage) {
         ...(Array.isArray(h.replay)?{replay:loadReplay(h.replay)}:{}),
         ...(Object.hasOwn(h,'focusCorrections')?{focusCorrections:h.mode==='focus'?loadFocusCorrections(h.focusCorrections):[]} :{}),
         ...(Object.hasOwn(h,'recordedFocusMs')?{recordedFocusMs:Number.isFinite(h.recordedFocusMs)&&h.recordedFocusMs>=0?h.recordedFocusMs:h.focusMs}:{}),
-        ...(h.taskHandoffs?{taskHandoffs:loadTaskHandoffs(h.taskHandoffs)}:{})}));
+        ...(h.taskHandoffs?{taskHandoffs:loadTaskHandoffs(h.taskHandoffs)}:{}),
+        ...(Object.hasOwn(h,'outputs')?{outputs:loadSessionOutputs(h)}:{})}));
     base.focusMode=raw.focusMode===true;
     const timer=loadTimerSnapshot(raw.timer,base);
     if(timer){

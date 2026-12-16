@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {finishesAfterDeadline} from '../dist/task-deadline.js';
 import assert from 'node:assert/strict';
-import {addTaskBlock,applyCalendarReplan,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
+import {addTaskBlock,applyCalendarReplan,calendarTaskBlock,releaseTentativeTaskBooking,replanToday,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
 import {displacedDeadlineWork,afternoonReflow,agendaConflicts,agendaGaps,applyDisplacedFocus,breakReturnWindow,catchUpWork,compareStudyWeeks,displacedFocusPlan,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,morningFallbackPlan,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {createsDependencyCycle,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {loadRitualSchedules} from '../dist/daily-rituals.js';
@@ -10,6 +10,45 @@ import {calendarTaskLinks} from '../dist/project-planning.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('Replan compares held and released time and only names bookings selected moves need',()=>{
+  const day='2026-11-11',now=date(11,16);
+  const missed={id:'missed',text:'Missed work',date:day,time:'14:00',estimate:45,repeat:'none'};
+  const heldTask={id:'hold',text:'Tentative work',date:day,time:'16:30',estimate:30,repeat:'none',tentativeOccurrences:[day]};
+  const tentative={...event('Tentative class',date(11,16),date(11,16,30)),id:'class',manual:true,tentative:true};
+  const tomorrow={...event('Tentative tomorrow',date(12,15),date(12,16)),id:'next',manual:true,tentative:true};
+  const tasks=[missed,heldTask],events=[tentative,tomorrow],options={cutoff:17*60};
+  const kept=replanToday(tasks,events,now,null,options);
+  assert.equal(kept.moves[0].day,'2026-11-12');
+  assert.equal(kept.moves[0].releases,undefined);
+  const released=replanToday(tasks,events,now,null,{...options,releaseTentative:true});
+  assert.equal(released.moves[0].day,day);
+  assert.deepEqual(released.moves[0].releases.map(item=>item.eventId||item.taskId),['class','hold']);
+  assert.equal(heldTask.time,'16:30');
+  assert.equal(tentative.skippedOccurrence,undefined);
+  const saved=loadState({getItem:()=>JSON.stringify({...freshState(),tasks:tasks.map(task=>({...task,done:false})),calendarEvents:events})});
+  const task=saved.tasks.find(task=>task.id==='hold');
+  assert.equal(calendarTaskBlock(task,null,day).tentative,true);
+  assert.equal(saved.calendarEvents[0].tentative,true);
+  assert.equal(releaseTentativeTaskBooking(task,null,day),true);
+  assert.equal(task.time,'');
+  assert.equal(task.done,false);
+  assert.equal(calendarTaskBlock(task,null,day),null);
+});
+
+test('Replan keeps started, pinned, and fixed tentative bookings occupied',()=>{
+  const day='2026-11-11',now=date(11,16);
+  const missed={id:'missed',text:'Missed work',date:day,time:'14:00',estimate:30,repeat:'none'};
+  const pinned={id:'hold',text:'Protected work',date:day,time:'16:30',estimate:30,repeat:'none',
+    tentativeOccurrences:[day],pinnedOccurrences:[day]};
+  const started={...event('Started class',date(11,15,55),date(11,16,30)),id:'started',manual:true,tentative:true};
+  const fixed={...pinned,pinnedOccurrences:[],flexibility:{mode:'fixed'}};
+  for(const protectedTask of [pinned,fixed]){
+    const plan=replanToday([missed,protectedTask],[started],now,null,{cutoff:17*60,releaseTentative:true});
+    assert.equal(plan.moves[0].day,'2026-11-12');
+    assert.equal(plan.tentative,undefined);
+  }
+});
 
 test('a non-overlapping booking can take the last continuous opening before an exact deadline',()=>{
   const state=freshState(),now=date(11,16),day='2026-11-11';

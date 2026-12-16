@@ -21,7 +21,7 @@ export function resizeSource(state,target){
   }
   const task=state.tasks.find(item=>item.id===target.taskId);
   const slot=task&&calendarTaskBlock(task,target.blockId,date);
-  return slot&&!slot.pinned?{...target,task,rhythm:slot.rhythm,start:minute(slot.start),end:minute(slot.start)+slot.minutes}:null;
+  return slot&&!slot.pinned?{...target,task,rhythm:slot.rhythm,tentative:slot.tentative,start:minute(slot.start),end:minute(slot.start)+slot.minutes}:null;
 }
 
 export function resizePlacement(source,edge,columnDay,minuteInColumn,columnEnd=1440){
@@ -102,11 +102,15 @@ export function resizedCalendarItem(state,source,{start,end}){
     const replacement=addTaskBlock(task,source.date,timeValue(start),minutes);
     replacement.taskDay=source.date;
     if(source.rhythm)replacement.rhythm=source.rhythm;
+    if(source.tentative){
+      replacement.tentative=true;
+      task.tentativeOccurrences=task.tentativeOccurrences.filter(day=>day!==source.date);
+    }
   }else{
     task.time=timeValue(start);task.estimate=minutes;
     if(task.occurrenceMinutes?.[source.date])task.occurrenceMinutes[source.date]=minutes;
   }
-  const keys=['time','estimate','occurrenceTimes','occurrenceMinutes','blocks'].filter(key=>JSON.stringify(before[key])!==JSON.stringify(task[key]));
+  const keys=['time','estimate','occurrenceTimes','occurrenceMinutes','tentativeOccurrences','blocks'].filter(key=>JSON.stringify(before[key])!==JSON.stringify(task[key]));
   return resizeChange({tasks:state.tasks.map(item=>item===before?task:item)},latest=>{
     const current=latest.tasks.find(item=>item.id===before.id);
     if(!current||keys.some(key=>JSON.stringify(current[key])!==JSON.stringify(task[key])))return false;
