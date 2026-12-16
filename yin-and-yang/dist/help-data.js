@@ -1056,9 +1056,10 @@ export const helpTopics = [
   {id:'weekly-rhythms',group:'Calendar & planning',title:'Compare finish rates by focus rhythm',
     summary:'See how often you finish Calendar blocks with each focus and break rhythm.',
     steps:['In Planner → Weekly Review, choose a week and find `Finish rate by focus rhythm`. Compare uninterrupted focus, the standard 5:1 split, and short, frequent breaks. Longer breaks appear when there are samples.',
+      'Use `Task type` and `Booking length` together or separately to compare similar blocks. Booking lengths are under 30 minutes, 30–59 minutes, or 60 minutes and up. The sample count beside each rhythm reflects both filters.',
       'The sample includes timed task blocks that started in that week and have already ended, including missed blocks. An overnight booking counts once on its start date. The listed rhythm comes from the Calendar booking.',
       'A block counts as finished when recorded focus reaches its planned focus time or the task was checked off for that booking. Each row shows how many blocks were finished and how many were sampled.'],
-    related:['block-focus','weekly-visual-timeline'],keywords:'finish rate sample size 5:1 short frequent breaks uninterrupted focus'
+    related:['block-focus','weekly-visual-timeline'],keywords:'finish rate sample size task type booking length filter 5:1 short frequent breaks uninterrupted focus'
   },
   {id:'task-start-after',group:'Tasks & projects',title:'Set the first day you can start a task',
     summary:'Set task availability while keeping the due date visible.',

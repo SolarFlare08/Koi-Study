@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.30',date:'2026-12-15',title:'Compare focus rhythms for similar work',changes:[
+    'Filter Weekly Review’s rhythm finish rates by task type, booking length, or both. Each rhythm shows the finish rate and sample count for the matching blocks.'
+  ]},
   {version:'7.1.29',date:'2026-12-15',title:'See when the estimate is used up',changes:[
     'Garden shows the time spent when the current open task reaches its estimate. Revise and save the total estimate from beside the timer.'
   ]},

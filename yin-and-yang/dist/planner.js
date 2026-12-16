@@ -1,7 +1,7 @@
 import {calendarProgressLabel,calendarAllDayTasks,calendarBlockIsVisible,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
 import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
-import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyProjectProgress,weeklyRhythmFinishRates,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
+import {summarizeWeek,weeklyActualTime,weeklyPlannedTime,weeklyProjectProgress,weeklyRhythmFinishRates,weeklyRhythmLengths,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
 import {crochetSessionBlocks,loadCrochet} from './crochet.js';
 import {installWeeklyReviewPrint} from './weekly-review-print.js';
 import {dayCapacityModes,dayKey,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStartsLater,taskStatus,unfinishedPrerequisites} from './state.js';
@@ -69,6 +69,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   let weeklyEditSelection='',weeklyEditChoices=new Map(),weeklyEditBaseline;
   let deferredEdit=null,deferredSlotSignature;
   let reviewTimeKind='';
+  const rhythmFilters={type:null,length:'all'};
   let reviewVisualPoints=new Map(),reviewVisualSelection='';
   let calendarImportDraft;
   let calendarImportRequest=0;
@@ -822,13 +823,11 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     </section>`;
   }
 
-  function weeklyRhythmMarkup(rows){
+  function weeklyRhythmResults(tasks){
+    const rows=weeklyRhythmFinishRates(state(),tasks,reviewWeek,Date.now(),rhythmFilters);
     const labels={uninterrupted:['Uninterrupted focus','No scheduled breaks'],standard:['5:1 split','50 min focus · 10 min break'],
       frequent:['Short, frequent breaks','25 min focus · 5 min break'],longer:['Longer breaks','45 min focus · 15 min break']};
-    return `<section class="weekly-time weekly-rhythms" aria-labelledby="weekly-rhythms-title">
-      <h3 id="weekly-rhythms-title">Finish rate by focus rhythm</h3>
-      <p>Timed task blocks that started this week and have ended. A block counts as finished when you log its full focus time or check it off.</p>
-      <ul>${rows.map(({rhythm,samples,finished})=>{
+    return `<ul>${rows.map(({rhythm,samples,finished})=>{
         const [label,detail]=labels[rhythm],rate=samples?Math.round(100*finished/samples):null;
         return `<li data-week-rhythm="${rhythm}">
           <div><strong>${label}</strong><small>${detail}</small></div>
@@ -837,7 +836,23 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
           </div>
           ${rate===null?'':`<span class="weekly-rhythm-bar" aria-hidden="true"><i style="--finish-rate:${rate}%"></i></span>`}
         </li>`;
-      }).join('')}</ul>
+      }).join('')}</ul>`;
+  }
+
+  function weeklyRhythmMarkup(tasks){
+    const types=taskTypeOptions(state().taskTypeCatalog);
+    if(rhythmFilters.type&&!types.some(type=>type.id===rhythmFilters.type))rhythmFilters.type=null;
+    const typeOptions=[{id:null,label:'All task types'},...types,{id:'',label:'No type'}];
+    return `<section class="weekly-time weekly-rhythms" aria-labelledby="weekly-rhythms-title">
+      <h3 id="weekly-rhythms-title">Finish rate by focus rhythm</h3>
+      <p>Timed task blocks that started this week and have ended. A block counts as finished when you log its full focus time or check it off.</p>
+      <div class="weekly-rhythm-filters">
+        <label>Task type<select data-rhythm-filter="type">${typeOptions.map(({id,label})=>
+          `<option value="${escape(id??'all')}" ${rhythmFilters.type===id?'selected':''}>${escape(label)}</option>`).join('')}</select></label>
+        <label>Booking length<select data-rhythm-filter="length">${Object.entries(weeklyRhythmLengths).map(([id,{label}])=>
+          `<option value="${id}" ${rhythmFilters.length===id?'selected':''}>${label}</option>`).join('')}</select></label>
+      </div>
+      <div data-rhythm-results aria-live="polite">${weeklyRhythmResults(tasks)}</div>
     </section>`;
   }
 
@@ -869,7 +884,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
       ${weeklyTaskTypeMarkup(weeklyTaskTypeTime(state(),tasks,reviewWeek))}
-      ${weeklyRhythmMarkup(weeklyRhythmFinishRates(state(),tasks,reviewWeek))}
+      ${weeklyRhythmMarkup(tasks)}
       ${weeklyMoveHistoryMarkup(moves)}
       ${weeklyDeferredMarkup(tasks,moves)}
       ${weeklyNextEditsMarkup(weeklyEditSuggestions(state(),reviewWeek,new Date(),overruns))}
@@ -2011,6 +2026,12 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   });
   root.addEventListener('change',event=>{
     const target=event.target;
+    if(target.dataset.rhythmFilter){
+      const key=target.dataset.rhythmFilter;
+      rhythmFilters[key]=key==='type'&&target.value==='all'?null:target.value;
+      content.querySelector('[data-rhythm-results]').innerHTML=weeklyRhythmResults(activeTasks());
+      return;
+    }
     if(target.form?.dataset.manageForm==='calendar-import'){
       if(target.name==='keepMissing'&&calendarImportDraft?.form===target.form){
         calendarImportDraft.keepMissing=target.checked;renderImportPreview();$('[name="keepMissing"]')?.focus();

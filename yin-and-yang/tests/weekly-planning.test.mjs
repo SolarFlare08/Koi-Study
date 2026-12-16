@@ -45,6 +45,21 @@ test('rhythm finish rates count elapsed bookings once and attribute checkoffs to
   assert.deepEqual(weeklyRhythmFinishRates(state,state.tasks,new Date('2026-11-29T14:00'),now).map(row=>row.samples),[0,0,0]);
 });
 
+test('rhythm comparisons combine task type and booked length without changing checkoff attribution',()=>{
+  const state=freshState(),day='2026-12-11',now=new Date(day+'T16:00');
+  const task=(id,type,time,estimate)=>({id,text:id,type,date:day,time,estimate,repeat:'none',done:false});
+  const reading=task('reading','reading','09:00',20);
+  reading.blocks=[{id:'shorter',date:day,time:'10:00',minutes:29},{id:'medium',date:day,time:'11:00',minutes:30}];
+  state.tasks=[reading,task('assignment','assignment','11:00',59),task('untyped',undefined,'12:00',60)];
+  state.taskActivity=[{id:'reading:once',taskId:'reading',at:+new Date(day+'T11:25'),bookedTime:{occurrence:day,blockId:'medium'}}];
+  const standard=filters=>weeklyRhythmFinishRates(state,state.tasks,now,now,filters).find(row=>row.rhythm==='standard');
+  assert.deepEqual(standard({type:'reading',length:'short'}),{rhythm:'standard',samples:2,finished:0});
+  assert.deepEqual(standard({type:'reading',length:'medium'}),{rhythm:'standard',samples:1,finished:1});
+  assert.deepEqual(standard({length:'medium'}),{rhythm:'standard',samples:2,finished:1});
+  assert.deepEqual(standard({type:'',length:'long'}),{rhythm:'standard',samples:1,finished:0});
+  assert.equal(standard({type:'reading',length:'long'}).samples,0);
+});
+
 test('Weekly Review counts repeated edits to one booking and includes landings outside the selected week',()=>{
   const state=freshState(),at=(day,time)=>+new Date(day+'T'+time);
   const now=new Date(at('2026-12-13','14:00'));

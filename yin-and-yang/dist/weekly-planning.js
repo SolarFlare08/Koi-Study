@@ -33,13 +33,24 @@ export function weeklyActualTime(state,date,now=Date.now(),crochetForDay=()=>[],
     actualMs:rows.reduce((total,day)=>total+day.actualMs,0)};
 }
 
-export function weeklyRhythmFinishRates(state,tasks,date,now=Date.now()){
+export const weeklyRhythmLengths={
+  all:{label:'Any length',min:0,max:Infinity},
+  short:{label:'Under 30 min',min:0,max:30},
+  medium:{label:'30–59 min',min:30,max:60},
+  long:{label:'60 min or more',min:60,max:Infinity}
+};
+
+export function weeklyRhythmFinishRates(state,tasks,date,now=Date.now(),{type=null,length='all'}={}){
   const rows=['uninterrupted','standard','frequent','longer'].map(rhythm=>({rhythm,samples:0,finished:0}));
   const byRhythm=new Map(rows.map(row=>[row.rhythm,row]));
+  const {min,max}=weeklyRhythmLengths[length]||weeklyRhythmLengths.all;
+  const knownTypes=new Set(taskTypeOptions(state.taskTypeCatalog).map(item=>item.id));
   const elapsed=weekDays(date).flatMap(day=>calendarBlocks(tasks,day).flatMap(({task,blockId,occurrence,continues})=>{
     if(continues)return [];
+    const taskType=knownTypes.has(task.type)?task.type:'';
+    if(type!==null&&taskType!==type)return [];
     const slot=calendarTaskBlock(task,blockId,occurrence);
-    return slot&&+slot.end<=+now?[{task,blockId,occurrence,slot}]:[];
+    return slot&&+slot.end<=+now&&slot.minutes>=min&&slot.minutes<max?[{task,blockId,occurrence,slot}]:[];
   }));
   if(!elapsed.length)return rows.filter(row=>row.rhythm!=='longer');
 

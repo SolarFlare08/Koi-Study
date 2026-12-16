@@ -163,6 +163,9 @@
 .weekly-deferred form { display: grid; gap: 7px; margin-top: 8px; }
 .weekly-deferred form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .weekly-rhythms ul { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
+.weekly-rhythm-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; }
+.weekly-rhythm-filters label { display: grid; flex: 1 1 145px; min-width: 0; gap: 4px; font-size: 12px; }
+.weekly-rhythm-filters select { width: 100%; min-width: 0; }
 .weekly-rhythms li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 10px; padding: 7px 9px; border: 1px solid var(--planner-line); border-radius: 7px; }
 .weekly-rhythms small { display: block; color: var(--planner-muted); }
 .weekly-rhythm-result { align-self: center; text-align: end; font-variant-numeric: tabular-nums; }
