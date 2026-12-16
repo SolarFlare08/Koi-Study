@@ -83,6 +83,22 @@ test('missed deadline review restores the as-of schedule and clips focus at the 
   assert.ok(row.moves[0].legs[0].after.start>=row.cutoff);
 });
 
+test('missed deadlines distinguish same-day checkoffs and totals on either side of the cutoff',()=>{
+  const state=freshState(),day='2026-12-16',at=time=>+new Date(day+'T'+time),m=60000;
+  const task={id:'lab',text:'Lab report',deadline:day,deadlineTime:'17:00',date:day,time:'16:40',estimate:45,repeat:'none',done:true,
+    completedOn:day};
+  state.tasks=[task,{...task,id:'exact',text:'Submitted exactly on time'}];
+  state.taskActivity=[{taskId:'lab',at:at('17:08')},{taskId:'exact',at:at('17:00')}];
+  state.history=[{id:'session',taskId:'lab',mode:'focus',outcome:'completed',finishedAt:at('17:05'),focusMs:15*m}];
+  const rows=now=>weeklyMissedDeadlines(state,state.tasks,new Date(at(now)),at(now));
+  assert.equal(rows('16:59').length,0);
+  const [row]=rows('17:10');
+  assert.deepEqual(rows('17:10').map(item=>item.task.id),['lab']);
+  assert.equal(row.booked,20*m);
+  assert.equal(row.focus,10*m);
+  assert.equal(row.completedAt,at('17:08'));
+});
+
 test('Weekly Review counts repeated edits to one booking and includes landings outside the selected week',()=>{
   const state=freshState(),at=(day,time)=>+new Date(day+'T'+time);
   const now=new Date(at('2026-12-13','14:00'));

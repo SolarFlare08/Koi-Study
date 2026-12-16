@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.33',date:'2026-12-16',title:'Set a deadline down to the minute',changes:[
+    'Give a task an optional deadline time. Calendar flags bookings that end after it, and deadline plans, weekly drafts, and Missed deadlines use the same cutoff.'
+  ]},
   {version:'7.1.32',date:'2026-12-15',title:'Review why a deadline was missed',changes:[
     'Open a missed deadline in Weekly Review to see the estimate, Calendar bookings, recorded focus, and schedule moves before it was due. Open the task to revise the estimate, split the work, or schedule an earlier start.'
   ]},

@@ -4,6 +4,7 @@ import {scheduledRituals} from './daily-rituals.js';
 import {unavailableRanges} from './availability.js';
 import {correctedFocusBy,replaySessions} from './focus-replay.js';
 import {taskPlanningDeadlines,validCautiousEstimate} from './project-planning.js';
+import {deadlineEndMinute,deadlinePassed,taskDeadlineAt,taskDeadlineTime} from './task-deadline.js';
 import {reviewDayCapacity} from './day-capacity.js';
 
 const dayMinutes = 24 * 60;
@@ -187,9 +188,10 @@ export function morningFallbackPlan(state,tasks,date,main,minutes,fallbackMinute
     if(offset===0&&openings.length)first={day,...openings[0]};
     if(!main||focusTaskHolds(main,key,tasksById,+new Date(key+'T'+timeValue(from))).length||
       main.repeat&&main.repeat!=='none'&&taskStatus(main,current)!=='todo')continue;
-    const open=openings.find(slot=>slot.end-slot.start>=minutes);
+    const end=taskDeadlineTime(main)?deadlineEndMinute(main,key,cutoff):cutoff;
+    const open=openings.find(slot=>Math.min(slot.end,end)-slot.start>=minutes);
     const booked=calendarBlocks([main],current).find(block=>{
-      if(block.continues||block.start<from||block.start+minutes>cutoff||block.end-block.start<minutes||!openFocusBlock(block))return false;
+      if(block.continues||block.start<from||block.start+minutes>end||block.end-block.start<minutes||!openFocusBlock(block))return false;
       const replacing={taskId:main.id,blockId:block.blockId||null,occurrence:block.occurrence};
       return gaps(replacing).some(slot=>slot.start<=block.start&&slot.end>=block.start+minutes);
     });
@@ -240,7 +242,7 @@ export function reminderBookingWindows(state,tasks,task,date,now=new Date()){
   const readyAt=new Date(+now+(live?remaining(state,+now):0)),day=dayKey(date);
   if(day<dayKey(readyAt)||task.repeat&&task.repeat!=='none'&&(!taskOccursOn(task,date)||taskStatus(task,date)==='done'))return [];
   const from=day===dayKey(readyAt)?Math.max(workdayStart,Math.ceil(minuteOfDay(readyAt))):workdayStart;
-  const cutoff=timeMinutes(state.replanCutoff)||dayMinutes;
+  const cutoff=deadlineEndMinute(task,day,timeMinutes(state.replanCutoff)||dayMinutes);
   if(from>=cutoff)return [];
   const rituals=scheduledRituals(state.ritualSchedules,date,'timed').map(kind=>{
     const {time,minutes}=state.ritualSchedules[kind],start=+new Date(day+'T'+time);
@@ -249,12 +251,13 @@ export function reminderBookingWindows(state,tasks,task,date,now=new Date()){
   return agendaGaps(tasks,[...state.calendarEvents,...rituals],state.availability,date,cutoff,state.planningCooldown,from);
 }
 
-export function nextGapForBlock(tasks,events,availability,source,minutes,now,cutoff,cooldown,{earliest=0,latest=cutoff,through}={}){
+export function nextGapForBlock(tasks,events,availability,source,minutes,now,cutoff,cooldown,{earliest=0,latest=cutoff,through,task}={}){
   const fromToday=Math.max(workdayStart,Math.ceil(minuteOfDay(now)));
   for(let offset=0;offset<=7;offset++){
     const date=shiftDay(now,offset),day=dayKey(date);
     if(through&&day>through)break;
-    const ranges=agendaGaps(tasks,events,availability,date,Math.min(cutoff,latest),cooldown,Math.max(earliest,offset?workdayStart:fromToday),source);
+    const end=task?deadlineEndMinute(task,day,Math.min(cutoff,latest)):Math.min(cutoff,latest);
+    const ranges=agendaGaps(tasks,events,availability,date,end,cooldown,Math.max(earliest,offset?workdayStart:fromToday),source);
     for(const range of ranges){
       for(let start=range.start;start+minutes<=range.end;start++){
         const time=new Date(day+'T'+timeValue(start));
@@ -298,7 +301,7 @@ export function displacedFocusPlan(state,tasks,target,now=new Date()){
   const earliest=policy?.earliest?timeMinutes(policy.earliest):0;
   const latest=policy?.latest?timeMinutes(policy.latest):dayMinutes;
   const through=policy?.mode==='flexible'&&!policy.tomorrow?day:undefined;
-  const accepts=(date,minute)=>minute>=earliest&&minute+minutes<=latest&&(!through||date<=through);
+  const accepts=(date,minute)=>minute>=earliest&&minute+minutes<=deadlineEndMinute(source.task,date,latest)&&(!through||date<=through);
   const ritualEvents=Array.from({length:9},(_,offset)=>shiftDay(now,offset)).flatMap(date=>
     scheduledRituals(state.ritualSchedules,date,'timed').map(kind=>{
       const {time,minutes}=state.ritualSchedules[kind],start=+new Date(dayKey(date)+'T'+time);
@@ -318,7 +321,7 @@ export function displacedFocusPlan(state,tasks,target,now=new Date()){
     }
   }
   plan.opening=nextGapForBlock(tasks,events,state.availability,null,minutes,new Date(end),
-    timeMinutes(state.replanCutoff)||dayMinutes,state.planningCooldown,{earliest,latest,through});
+    timeMinutes(state.replanCutoff)||dayMinutes,state.planningCooldown,{earliest,latest,through,task:source.task});
   return plan;
 }
 
@@ -381,7 +384,7 @@ export function openingChoices(state,tasks,opening,now=new Date()){
       const time=taskTimeBudget(task,state.history,now,recurring?key:null);
       if(time.bookedMs||!time.remainingMs)continue;
       for(const gap of gaps){
-        const fit=taskTimeFit({...task,estimate:Math.ceil(time.remainingMs/minuteMs)},Math.min(remaining,gap.end-gap.start));
+        const fit=taskTimeFit({...task,estimate:Math.ceil(time.remainingMs/minuteMs)},Math.min(remaining,deadlineEndMinute(task,key,gap.end)-gap.start));
         if(fit){ready={taskId:task.id,title:task.text,date:key,start:gap.start,minutes:fit.minutes,
           partial:fit.partial,taskDay:recurring?key:null};break;}
       }
@@ -395,7 +398,7 @@ export function openingChoices(state,tasks,opening,now=new Date()){
         state.timer.id&&activeTask===task.id&&active?.occurrence===occurrence&&(active.blockId||null)===id)continue;
       for(const gap of gaps){
         const start=Math.max(gap.start,slot.flexibility?.earliest?timeMinutes(slot.flexibility.earliest):0);
-        const end=Math.min(gap.end,slot.flexibility?.latest?timeMinutes(slot.flexibility.latest):1440);
+        const end=deadlineEndMinute(task,key,Math.min(gap.end,slot.flexibility?.latest?timeMinutes(slot.flexibility.latest):1440));
         const room=Math.min(remaining,end-start);
         const minutes=room>=slot.minutes?slot.minutes:Math.min(room,slot.minutes-5);
         if(minutes<=0||minutes<slot.minutes&&minutes<(task.minimumUsefulMinutes||15))continue;
@@ -450,7 +453,8 @@ export function todayTradeoffs({task,tasks,events,availability,focus,locked,cuto
     task.repeat&&task.repeat!=='none'&&taskStatus(task,now)!=='todo'||
     unfinishedPrerequisites(task,new Map(tasks.map(item=>[item.id,item]))).length)return [];
   const from=Math.max(workdayStart,Math.ceil(minuteOfDay(now)));
-  if(allDayEvents(events,now).length||from>=cutoff||minutes>capacity)return [];
+  const endToday=deadlineEndMinute(task,today,cutoff);
+  if(allDayEvents(events,now).length||from>=endToday||minutes>capacity)return [];
   const scheduled=commitments(tasks,[],now);
   if(scheduled.some(block=>block.task.id===task.id&&block.end>minuteOfDay(now)))return [];
   const fixed=new Map([now,tomorrowDate].map(date=>[date,[...planningEventRanges(events,date,cooldown),...unavailableRanges(availability,date)]]));
@@ -462,7 +466,8 @@ export function todayTradeoffs({task,tasks,events,availability,focus,locked,cuto
   const find=(ranges,length)=>ranges.find(range=>range.end-range.start>=length)?.start;
   const enough=(blocks,additional)=>blocks.reduce((sum,block)=>sum+block.end-block.start,additional)<=capacity;
   const options=[];
-  const open=free(scheduled,now,from);
+  const fitTarget=ranges=>ranges.map(range=>({...range,end:Math.min(range.end,endToday)}));
+  const open=fitTarget(free(scheduled,now,from));
   if(enough(scheduled,minutes)){
     const start=find(open,minutes);
     if(start!==undefined)return [{parts:[{start,minutes}]}];
@@ -488,19 +493,19 @@ export function todayTradeoffs({task,tasks,events,availability,focus,locked,cuto
     const length=end-start;
     if(!booking||booking.pinned||booking.minutes!==length||booking.flexibility?.mode==='fixed'||other.deadline&&other.deadline<today)continue;
     const policy=booking.flexibility;
-    const fitMoved=ranges=>find(ranges.map(range=>({start:Math.max(range.start,policy?.earliest?timeMinutes(policy.earliest):0),
-      end:Math.min(range.end,policy?.latest?timeMinutes(policy.latest):dayMinutes)})),length);
+    const fitMoved=(ranges,day)=>find(ranges.map(range=>({start:Math.max(range.start,policy?.earliest?timeMinutes(policy.earliest):0),
+      end:deadlineEndMinute(other,day,Math.min(range.end,policy?.latest?timeMinutes(policy.latest):dayMinutes))})),length);
     const remaining=scheduled.filter(item=>item!==block);
     if(!enough(remaining,minutes))continue;
-    const openWithoutBlock=free(remaining,now,from).filter(range=>range.end-range.start>=minutes);
+    const openWithoutBlock=fitTarget(free(remaining,now,from)).filter(range=>range.end-range.start>=minutes);
     if(!openWithoutBlock.length)continue;
     const nextStart=policy&&!policy.tomorrow||other.deadline&&other.deadline<tomorrow||taskStartsLater(other,tomorrow)||
-      other.snoozedUntil>tomorrow||!enough(nextBlocks,length)?undefined:fitMoved(nextOpen);
+      other.snoozedUntil>tomorrow||!enough(nextBlocks,length)?undefined:fitMoved(nextOpen,tomorrow);
     let startNew=openWithoutBlock[0].start, sameStart;
     if(enough(scheduled,minutes)){
       for(const range of openWithoutBlock){
         for(const start of [range.start,range.end-minutes]){
-          sameStart=fitMoved(free(remaining,now,from,[{start,end:start+minutes}]));
+          sameStart=fitMoved(free(remaining,now,from,[{start,end:start+minutes}]),today);
           if(sameStart!==undefined){startNew=start;break;}
         }
         if(sameStart!==undefined)break;
@@ -554,8 +559,8 @@ export function projectHealth(state,now=new Date()){
     !unfinishedPrerequisites(task,byId).length).map(task=>task.id));
   const deadlineByTask=taskPlanningDeadlines(activeTasks,activeProjects);
   const timed=activeTasks.filter(task=>!task.done&&deadlineByTask.has(task.id))
-    .map(task=>({...task,deadline:deadlineByTask.get(task.id)}))
-    .sort((a,b)=>a.deadline.localeCompare(b.deadline)||taskPriority(a)-taskPriority(b));
+    .map(task=>withPlanningDeadline(task,deadlineByTask.get(task.id)))
+    .sort(comparePlanningDeadlines);
   const days=new Map(), shortfalls=new Map(), capacityByTask=new Map();
   for(const task of timed){
     if(!canPlanDeadline(task)||task.deadline>lastDay)continue;
@@ -573,9 +578,10 @@ export function projectHealth(state,now=new Date()){
         days.set(key,studyDay(activeTasks,calendarEvents,availability,date,from,cutoff,studyCapacity,planningCooldown));
       }
       const day=days.get(key);
-      while(left>0&&day.remaining>0&&day.ranges.length){
+      const end=deadlineEndMinute(task,key);
+      while(left>0&&day.remaining>0&&day.ranges[0]?.start<end){
         const range=day.ranges[0];
-        const minutes=Math.min(left,day.remaining,range.end-range.start,focusBlockMinutes);
+        const minutes=Math.min(left,day.remaining,Math.min(range.end,end)-range.start,focusBlockMinutes);
         left-=minutes;day.remaining-=minutes;range.start+=minutes+planningCooldown;
         if(range.start>=range.end)day.ranges.shift();
       }
@@ -730,7 +736,7 @@ export function draftCatchUp({tasks,events,availability,ritualsForDate,todayCapa
 }
 
 function deadlineWork(task, history, now, firstDay, deadline) {
-  const lastDay = shiftDay(deadline, 1);
+  const cutoff=taskDeadlineAt(task),timed=Boolean(taskDeadlineTime(task));
   const recurring = task.repeat && task.repeat !== 'none';
   let occurrence = null;
   if (recurring) {
@@ -743,13 +749,18 @@ function deadlineWork(task, history, now, firstDay, deadline) {
   }
   const recorded = Math.floor(history.filter(session => {
     if (session.mode !== 'focus' || session.outcome !== 'completed' ||
-      session.finishedAt > +now || session.finishedAt >= +lastDay) return false;
+      session.finishedAt > +now || !timed&&session.finishedAt>=cutoff) return false;
     if (!recurring) return true;
     const booking=session.taskId===task.id?session.calendarBlock:null;
     return (linkedTaskDay(task,booking)||session.day) === occurrence;
-  }).reduce((total, session) => total + (correctedFocusBy(session,'taskId').get(task.id)||0), 0) / minuteMs);
+  }).reduce((total,session)=>{
+    if(session.finishedAt<=cutoff)return total+(correctedFocusBy(session,'taskId').get(task.id)||0);
+    const [replay]=replaySessions([session]);
+    return total+(replay?.segments||[]).reduce((sum,span)=>span.taskId===task.id?
+      sum+Math.max(0,Math.min(span.end,cutoff)-span.at):sum,0);
+  },0)/minuteMs);
 
-  const booked = Math.floor(bookedTaskTime(task,now,+lastDay,occurrence)/minuteMs);
+  const booked = Math.floor(bookedTaskTime(task,now,cutoff,occurrence)/minuteMs);
   return {unplaced: Math.max(0, task.estimate - recorded - booked), booked, recorded, occurrence};
 }
 
@@ -780,7 +791,7 @@ export function planDeadline(task, tasks, events, history, now, cutoff, dailyCap
   for (let date = deadline; unplaced > 0 && date >= firstDay; date = shiftDay(date, -1)) {
     if(taskStartsLater(task,dayKey(date)))break;
     const from = dayKey(date) === dayKey(now) ? Math.max(workdayStart, Math.ceil(minuteOfDay(now))) : workdayStart;
-    const day = studyDay(tasks,events,availability,date,from,cutoff,dailyCapacity,cooldown);
+    const day = studyDay(tasks,events,availability,date,from,deadlineEndMinute(task,dayKey(date),cutoff),dailyCapacity,cooldown);
     if(!day.ranges.length||!day.remaining)continue;
     day.capacity=day.remaining;
     days.push(day);
@@ -820,7 +831,7 @@ export function forecastDeadline(task,tasks,events,history,now,cutoff,dailyCapac
         const length=range.booked?Math.min(target,range.end-start):Math.min(target,range.end-start,capacity);
         if(!length||!range.booked&&length<Math.min(target,minimum))break;
         plan.left-=length;
-        if(day<=task.deadline)plan.beforeDeadline+=length;
+        plan.beforeDeadline+=Math.max(0,Math.min(start+length,deadlineEndMinute(task,day))-start);
         if(!plan.left)plan.finish={day,minute:start+length};
         if(range.booked)break;
         capacity-=length;
@@ -848,22 +859,24 @@ export function forecastDeadline(task,tasks,events,history,now,cutoff,dailyCapac
     allocate(booked,day,bookings,0,0);
     allocate(standard,day,ranges,focusBlockMinutes,study.remaining);
     allocate(split,day,ranges,15,study.remaining);
-    if(day<=task.deadline&&study.remaining){
+    const dueMinute=deadlineEndMinute(task,day);
+    if(dueMinute&&study.remaining){
       for(const gap of study.ranges){
-        openBefore.push({day,...gap,capacity:study.remaining});
+        const end=Math.min(gap.end,dueMinute);
+        if(end>gap.start)openBefore.push({day,start:gap.start,end,capacity:study.remaining});
       }
-    }else if(day>task.deadline&&!move&&booked.beforeDeadline<remaining){
+    }
+    if(day>=task.deadline&&!move&&booked.beforeDeadline<remaining){
       for(const block of own){
         const slot=calendarTaskBlock(task,block.blockId,block.occurrence);
-        if(!slot||slot.pinned||block.continues||slot.minutes!==block.end-block.start||slot.flexibility?.mode==='fixed'||
-          slot.flexibility?.mode==='flexible'&&!slot.flexibility.tomorrow)continue;
+        if(!slot||block.end<=dueMinute||slot.pinned||block.continues||slot.minutes!==block.end-block.start||slot.flexibility?.mode==='fixed')continue;
         const earliest=slot.flexibility?.earliest?timeMinutes(slot.flexibility.earliest):0;
         const latest=slot.flexibility?.latest?timeMinutes(slot.flexibility.latest):dayMinutes;
-        const candidate=openBefore.find(gap=>gap.capacity>=slot.minutes&&
+        const candidate=openBefore.find(gap=>(gap.day===day||slot.flexibility?.mode!=='flexible'||slot.flexibility.tomorrow)&&gap.capacity>=slot.minutes&&
           Math.min(gap.end,latest)-Math.max(gap.start,earliest)>=slot.minutes);
         if(candidate){
           move={from:{day,minute:block.start},to:{day:candidate.day,minute:Math.max(candidate.start,earliest)},
-            gained:Math.min(slot.minutes,remaining-booked.beforeDeadline)};
+            gained:Math.min(block.end-Math.max(block.start,dueMinute),remaining-booked.beforeDeadline)};
           break;
         }
       }
@@ -873,8 +886,16 @@ export function forecastDeadline(task,tasks,events,history,now,cutoff,dailyCapac
   return {adjusted,logged,remaining,booked,standard,split,move};
 }
 
-function weekTaskHold(task,work,today,tasksById){
-  if(task.deadline<today)return 'overdue';
+function withPlanningDeadline(task,date){
+  return task.deadline===date?task:{...task,deadline:date,deadlineTime:''};
+}
+
+function comparePlanningDeadlines(a,b){
+  return a.deadline.localeCompare(b.deadline)||deadlineEndMinute(a,a.deadline)-deadlineEndMinute(b,b.deadline)||taskPriority(a)-taskPriority(b);
+}
+
+function weekTaskHold(task,work,now,tasksById){
+  if(deadlinePassed(task,now))return 'overdue';
   if(task.waitingFor)return 'waiting';
   if(work.noOccurrence)return 'occurrence';
   if(unfinishedPrerequisites(task,tasksById).length)return 'prerequisite';
@@ -885,9 +906,10 @@ function allocateWeeklyWork(days,task,work,minutes,cooldown){
   for(const day of days){
     if(day.date>task.deadline||!minutes)break;
     if(taskStartsLater(task,day.date)||task.snoozedUntil>day.date)continue;
-    while(minutes&&day.remaining&&day.ranges.length){
+    const end=deadlineEndMinute(task,day.date);
+    while(minutes&&day.remaining&&day.ranges[0]?.start<end){
       const range=day.ranges[0];
-      const length=Math.min(focusBlockMinutes,day.remaining,minutes,range.end-range.start);
+      const length=Math.min(focusBlockMinutes,day.remaining,minutes,Math.min(range.end,end)-range.start);
       day.slots.push({taskId:task.id,date:day.date,start:range.start,minutes:length,occurrence:work.occurrence});
       range.start+=length+cooldown;
       day.remaining-=length;
@@ -902,7 +924,7 @@ function spareStudyTime(day){
   return Math.min(day.remaining,day.ranges.reduce((total,range)=>total+range.end-range.start,0));
 }
 
-function weeklyEstimateImpact(days,deadlines,workByTask,planned,today,tasksById,cooldown){
+function weeklyEstimateImpact(days,deadlines,workByTask,planned,now,tasksById,cooldown){
   const preview=days.map(day=>({...day,ranges:day.ranges.map(range=>({...range})),slots:[]}));
   const risks=[];
   let minutes=0;
@@ -913,7 +935,7 @@ function weeklyEstimateImpact(days,deadlines,workByTask,planned,today,tasksById,
     const extra=Math.max(0,cautious-credited)-Math.max(0,task.estimate-credited);
     if(!extra)continue;
     minutes+=extra;
-    const hold=weekTaskHold(task,work,today,tasksById);
+    const hold=weekTaskHold(task,work,now,tasksById);
     const unplaced=hold?extra:allocateWeeklyWork(preview,task,work,extra,cooldown);
     if(unplaced)risks.push({task,reason:hold||'capacity',unplaced});
   }
@@ -942,8 +964,8 @@ export function draftStudyWeek({tasks, projects=[], events, history, availabilit
   const risks = [];
   const targets=taskPlanningDeadlines(tasks,projects);
   const deadlines = tasks.filter(task => !task.done && targets.has(task.id) && targets.get(task.id) <= last)
-    .map(task=>task.deadline===targets.get(task.id)?task:{...task,deadline:targets.get(task.id)})
-    .sort((a, b) => a.deadline.localeCompare(b.deadline) || taskPriority(a) - taskPriority(b));
+    .map(task=>withPlanningDeadline(task,targets.get(task.id)))
+    .sort(comparePlanningDeadlines);
   const workByTask=new Map(deadlines.filter(canPlanDeadline).flatMap(task=>{
     const deadline=new Date(`${task.deadline}T00:00:00`);
     return dayKey(deadline)===task.deadline?[[task.id,deadlineWork(task,history,now,shiftDay(now,0),deadline)]]:[];
@@ -962,7 +984,7 @@ export function draftStudyWeek({tasks, projects=[], events, history, availabilit
       const reserved=reservations.get(day.date);
       const prior=reserved.at(-1);
       const overlaps=prior&&prior.end+cooldown>start;
-      if(!task||task.waitingFor||!work||work.noOccurrence||slot.occurrence!==work.occurrence||task.deadline<slot.date||
+      if(!task||task.waitingFor||!work||work.noOccurrence||slot.occurrence!==work.occurrence||start+minutes>deadlineEndMinute(task,slot.date)||
         taskStartsLater(task,slot.date)||task.snoozedUntil>slot.date||
         unfinishedPrerequisites(task,tasksById).length||!Number.isInteger(start)||!Number.isInteger(minutes)||minutes<1||
         minutes>focusBlockMinutes||minutes>day.remaining||!fits||overlaps){invalid.push(slot);continue;}
@@ -987,7 +1009,7 @@ export function draftStudyWeek({tasks, projects=[], events, history, availabilit
     const work = workByTask.get(task.id);
     let unplaced = Math.max(0,work.unplaced-(planned.get(task.id)||0));
     if (!unplaced) continue;
-    const hold=weekTaskHold(task,work,today,tasksById);
+    const hold=weekTaskHold(task,work,now,tasksById);
     const reason=hold||(proposed?'unplanned':'capacity');
     if(!hold&&!proposed){
       const needed=unplaced;
@@ -998,7 +1020,7 @@ export function draftStudyWeek({tasks, projects=[], events, history, availabilit
   }
 
   return {days: days.map(day=>({date:day.date,slots:day.slots,context:day.context,flexibility:spareStudyTime(day)})),
-    risks,invalid,deadlines:deadlines.length,cautious:weeklyEstimateImpact(days,deadlines,workByTask,planned,today,tasksById,cooldown)};
+    risks,invalid,deadlines:deadlines.length,cautious:weeklyEstimateImpact(days,deadlines,workByTask,planned,now,tasksById,cooldown)};
 }
 
 export function compareStudyWeeks(data,settings,now=new Date()){

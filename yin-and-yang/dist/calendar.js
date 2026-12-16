@@ -12,6 +12,7 @@ export function calendarRestBands(minutes, offset=0, length=minutes, rhythm){
   }
   return bands;
 }
+import {deadlineEndMinute,taskDeadlineTime} from './task-deadline.js';
 import {unavailableRanges} from './availability.js';
 import {replaySessions} from './focus-replay.js';
 import {ritualComplete,rituals,scheduledRituals} from './daily-rituals.js';
@@ -927,11 +928,12 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     if(booking.pinned){pinned.push(details);continue;}
     if(flexibility?.mode==='fixed')continue;
     const [earliest,latest]=limits(flexibility);
+    const dueToday=taskDeadlineTime(task)?deadlineEndMinute(task,day,latest):latest;
     // Keep other original bookings occupied so applying a subset of the draft stays safe.
     const occupied=lostFrom!==null&&block.end>elapsed?
       busy.filter(item=>!item.task||key(item)!==key(block)):busy;
     const from=Math.max(elapsed,earliest);
-    let parts=held?null:findParts(occupied,from,latest,minutes,Boolean(options));
+    let parts=held?null:findParts(occupied,from,dueToday,minutes,Boolean(options));
     let requires=[];
     if(!parts&&!held&&!task.optional&&optionalBookings.length){
       let available=occupied;
@@ -939,15 +941,15 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
       for(const {block:optional,booking} of optionalBookings){
         const id=key(optional);
         const busySlot=available.find(item=>item.task&&key(item)===id);
-        if(deferred.has(id)||!busySlot||busySlot.start>=latest||busySlot.end<=from)continue;
+        if(deferred.has(id)||!busySlot||busySlot.start>=dueToday||busySlot.end<=from)continue;
         const [first,last]=limits(booking.flexibility);
-        const destination=findParts(draftTomorrow,Math.max(9*60,first),last,booking.minutes);
+        const destination=findParts(draftTomorrow,Math.max(9*60,first),deadlineEndMinute(optional.task,tomorrow,last),booking.minutes);
         if(!destination)continue;
         available=available.filter(item=>item!==busySlot);
         candidates.push({id,busySlot,move:{...detailsFor(optional,booking.minutes),day:tomorrow,
           to:destination[0].to,parts:destination,releasedMinutes:Math.min(optional.end,cutoff)-optional.start}});
         reserve(draftTomorrow,destination);
-        parts=findParts(available,from,latest,minutes,true);
+        parts=findParts(available,from,dueToday,minutes,true);
         if(!parts)continue;
         // Only include optional moves whose old blocks actually prevent this placement.
         for(const {id,busySlot,move} of candidates){
@@ -963,7 +965,7 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     let targetDay=day, reserved=busy;
     if(!parts&&options&&!taskStartsLater(task,tomorrow)&&(flexibility?.mode!=='flexible'||flexibility.tomorrow)&&
       (!task.optional||!task.deadline||task.deadline>=tomorrow)){
-      parts=findParts(busyTomorrow,Math.max(9*60,earliest),latest,minutes);
+      parts=findParts(busyTomorrow,Math.max(9*60,earliest),taskDeadlineTime(task)?deadlineEndMinute(task,tomorrow,latest):latest,minutes);
       if(parts){targetDay=tomorrow;reserved=busyTomorrow;}
     }
     if(!parts){unplaced.push(details);continue;}

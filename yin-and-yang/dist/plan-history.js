@@ -119,7 +119,7 @@ export function taskPlanBeforeDeadline(history,task,cutoff){
   return {snapshot,entries:before,recorded:entries.length>0};
 }
 
-export function taskMovesBeforeDeadline(entries,deadline,occurrence,legacy=[],taskId){
+export function taskMovesBeforeDeadline(entries,deadline,occurrence,legacy=[],taskId,timed=false){
   const moves=entries.flatMap(entry=>{
     const records=entry.changes.flatMap(({before,after})=>[before,after].filter(Boolean));
     const linked=new Set(records.flatMap(record=>(record.blocks||[])
@@ -133,7 +133,7 @@ export function taskMovesBeforeDeadline(entries,deadline,occurrence,legacy=[],ta
   });
   const auditedDays=new Set(entries.map(entry=>dayKey(new Date(entry.at))));
   for(const move of legacy){
-    if(!dayString(move.day)||move.day>deadline||auditedDays.has(move.day))continue;
+    if(!dayString(move.day)||move.day>deadline||timed&&move.day===deadline||auditedDays.has(move.day))continue;
     let id,type;
     try{[id,type]=JSON.parse(JSON.parse(move.id)[1]);}catch{continue;}
     if(id!==taskId||type==='event'||occurrence&&occurrence!==move.from?.date&&occurrence!==move.to?.date)continue;

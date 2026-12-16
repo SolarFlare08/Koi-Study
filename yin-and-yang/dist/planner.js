@@ -1,4 +1,5 @@
 import {calendarProgressLabel,calendarAllDayTasks,calendarBlockIsVisible,calendarBlockTimeLabel,calendarBlocks,calendarTaskBlock,allDayEvents,calendarDragType,changesPinnedSchedule,openFocusBlock,scheduledTaskTime,shiftDay,timeLabel,timeMinutes,weekDays} from './calendar.js';
+import {finishesAfterDeadline,taskDeadlineTime} from './task-deadline.js';
 import {parseCalendarImport,previewCalendarImport} from './calendar-import.js';
 import {calendarCatalog,importFreshness} from './calendar-layers.js';
 import {summarizeWeek,weeklyActualTime,weeklyMissedDeadlines,weeklyPlannedTime,weeklyProjectProgress,weeklyRhythmFinishRates,weeklyRhythmLengths,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
@@ -219,7 +220,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
           ${dateLabel?`<span class="planner-task-date${dateLabel<dayKey()&&!complete?' is-overdue':''}">${icon('today')} ${dateLabel===dayKey()?'Today':dateLabel===dayKey(shiftDay(new Date(),1))?'Tomorrow':plainDate(dateLabel)}${time&&dateLabel>=dayKey()&&(recurring||task.date===dateLabel)?` ${scheduledTime(time)}`:''}${recurring?' ↻':''}</span>`:''}
           ${view==='inbox'?'':`<span class="planner-task-project">${project?icon('project'):icon('inbox')} ${escape(project?.name||'Inbox')}</span>`}
           ${priority===1?'<span class="task-importance-badge">★ Important</span>':priority<4?`<span class="planner-priority">P${priority}</span>`:''}
-          ${task.deadline?`<span class="planner-deadline">Due ${plainDate(task.deadline)}</span>`:''}
+          ${task.deadline?`<span class="planner-deadline">Due ${plainDate(task.deadline)}${taskDeadlineTime(task)?` at ${timeLabel(timeMinutes(task.deadlineTime))}`:''}</span>`:''}
           ${!complete&&taskStartsLater(task,dayKey())?`<span>Available from ${plainDate(task.startAfter)}</span>`:''}
           ${!complete&&task.snoozedUntil>dayKey()?`<span>Snoozed until ${plainDate(task.snoozedUntil)}</span>`:''}
           ${task.reminderAt?'<span title="Reminder scheduled">◷</span>':''}
@@ -261,12 +262,14 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const row=block=>{
       const actual=blockProgress(block);
       const {status,finishedEarly,overrunMs}=actual;
-      const time=calendarBlockTimeLabel(block);
+      const slot=calendarTaskBlock(block.task,block.blockId,block.occurrence);
+      const time=calendarBlockTimeLabel(block,slot);
+      const late=slot&&finishesAfterDeadline(block.task,slot.end);
       const done=!openFocusBlock(block);
       const progress=calendarProgressLabel(actual);
       const links=taskLinks?.get(block.task.id);
-      const label=`${escape(block.task.text)}${taskPriority(block.task)===1?', important':''}, ${time}${links?.size?', linked work':''}`;
-      return `<button type="button" class="planner-event${done?' calendar-done':''}" data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-block-label="${label}" ${finishedEarly?'data-finished-early':''} ${overrunMs?'data-focus-overrun':''} data-priority="${taskPriority(block.task)}" ${taskColorAttributes(taskDisplayColor(block.task,state().taskTypeCatalog))} data-important="${taskPriority(block.task)===1}" aria-label="${[label,progress].filter(Boolean).join(', ')}" ${links?.size?`title="${escape([...links].join(' · '))}"`:''}><time>${time}</time><span>${links?.size?'<i class="calendar-linked-indicator" aria-hidden="true">↳</i>':''}${escape(block.task.text)}</span><small class="calendar-block-state" ${progress?'':'hidden'}>${progress}</small></button>`;
+      const label=`${escape(block.task.text)}${taskPriority(block.task)===1?', important':''}, ${time}${links?.size?', linked work':''}${late?', ends after deadline':''}`;
+      return `<button type="button" class="planner-event${done?' calendar-done':''}" data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" data-block-label="${label}" ${finishedEarly?'data-finished-early':''} ${overrunMs?'data-focus-overrun':''} data-priority="${taskPriority(block.task)}" ${taskColorAttributes(taskDisplayColor(block.task,state().taskTypeCatalog))} data-important="${taskPriority(block.task)===1}" aria-label="${[label,progress].filter(Boolean).join(', ')}" ${links?.size?`title="${escape([...links].join(' · '))}"`:''}><time>${time}</time><span>${late?'<i class="calendar-deadline-flag" aria-hidden="true">!</i>':''}${links?.size?'<i class="calendar-linked-indicator" aria-hidden="true">↳</i>':''}${escape(block.task.text)}</span><small class="calendar-block-state" ${progress?'':'hidden'}>${progress}</small></button>`;
     };
     const now=new Date(), minute=now.getHours()*60+now.getMinutes();
     const past=splitPast?blocks.filter(block=>block.end<=minute):[];
@@ -744,15 +747,15 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const expanded=new Set([...content.querySelectorAll('[data-missed-deadline][open]')].map(item=>item.dataset.missedDeadline));
     return `<section class="weekly-time weekly-missed-deadlines" aria-labelledby="weekly-missed-deadlines-title">
       <h3 id="weekly-missed-deadlines-title">Missed deadlines</h3>
-      ${rows.length?rows.map(({task,estimate,booked,focus,moves,bookings,cutoff,recorded,completedDay})=>{
-        const id=escape(task.id),pushed=moves.filter(move=>move.legs.some(({before,after})=>before.start<cutoff&&after.start>=cutoff)).length;
+      ${rows.length?rows.map(({task,estimate,booked,focus,moves,bookings,cutoff,recorded,completedDay,completedAt})=>{
+        const id=escape(task.id),pushed=moves.filter(move=>move.legs.some(({before,after})=>(before.end??before.start)<=cutoff&&(after.end??after.start)>cutoff)).length;
         const evidence=[
           pushed?`${pushed} ${pushed===1?'move pushed work':'moves pushed work'} past the deadline.`:'',
           !booked?'No timed work was booked before the deadline.':estimate&&booked<estimate?'Booked time fell short of the estimate.':'',
           estimate&&focus>=estimate?'Logged focus reached the estimate.':''
         ].filter(Boolean).join(' ');
         return `<details data-missed-deadline="${id}" ${expanded.has(task.id)?'open':''}>
-          <summary><strong>${escape(task.text)}</strong><small>Due ${plainDate(task.deadline)} · ${completedDay?`Completed ${plainDate(completedDay)}`:'Still open'}</small></summary>
+          <summary><strong>${escape(task.text)}</strong><small>Due ${plainDate(task.deadline)}${taskDeadlineTime(task)?` at ${timeLabel(timeMinutes(task.deadlineTime))}`:''} · ${completedDay?`Completed ${plainDate(completedDay)}${taskDeadlineTime(task)&&completedAt?` at ${new Date(completedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`:''}`:'Still open'}</small></summary>
           <dl class="weekly-deadline-totals">
             <div><dt>Estimate</dt><dd>${estimate===null?'None saved':reviewDuration(estimate)}</dd></div>
             <div><dt>Booked before deadline</dt><dd>${reviewDuration(booked)}</dd></div>
@@ -761,7 +764,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
           ${evidence?`<p>${evidence}</p>`:''}
           ${recorded?'':'<p>Booked time uses the current Calendar.</p>'}
           ${bookings.length?`<h4>Bookings at the deadline</h4><ul>${bookings.map(slot=>
-            `<li>${escape(deferredPosition(slot))} · ${reviewDuration(Math.min(+slot.end,cutoff)-slot.start)}</li>`).join('')}</ul>`:''}
+            `<li>${escape(deferredPosition(slot))} · ${reviewDuration(Math.max(0,Math.min(+slot.end,cutoff)-slot.start))} before deadline${+slot.end>cutoff?' · Ends after deadline':''}</li>`).join('')}</ul>`:''}
           <h4>Moves before the deadline</h4>
           ${moves.length?`<ol>${moves.map(move=>`<li>${moveHistoryDetail(move)}</li>`).join('')}</ol>`:'<p>No moves recorded before the deadline.</p>'}
           <button type="button" class="planner-primary" data-week-task="${id}" aria-haspopup="dialog">Open task</button>

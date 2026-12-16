@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {finishesAfterDeadline} from '../dist/task-deadline.js';
 import assert from 'node:assert/strict';
 import {addTaskBlock,applyCalendarReplan,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
 import {afternoonReflow,agendaConflicts,agendaGaps,applyDisplacedFocus,breakReturnWindow,catchUpWork,compareStudyWeeks,displacedFocusPlan,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,morningFallbackPlan,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
@@ -530,6 +531,29 @@ test('deadline plans work backward, credit existing effort, and show a shortfall
   assert.equal(plan.booked,30);
   assert.equal(plan.unplaced,5);
   assert.equal(task.blocks.length,1);
+});
+
+test('an exact deadline clips booked time and proposals while a date alone permits the rest of the day',()=>{
+  const day='2026-11-11',now=date(11,16,15),task={id:'paper',text:'Paper',deadline:day,deadlineTime:'17:00',
+    date:day,time:'16:30',estimate:60,repeat:'none'};
+  const history=[{taskId:task.id,mode:'focus',outcome:'completed',finishedAt:+date(11,17,10),focusMs:20*60000}];
+  assert.equal(finishesAfterDeadline(task,date(11,17)),false);
+  assert.equal(finishesAfterDeadline(task,date(11,17,1)),true);
+  assert.equal(finishesAfterDeadline({...task,deadlineTime:''},date(12,0)),false);
+  const plan=planDeadline(task,[task],[],[],now,21*60,240);
+  assert.equal(plan.booked,30);
+  assert.equal(plan.unplaced,15);
+  assert.deepEqual(plan.slots,[{date:day,start:975,minutes:15}]);
+  assert.equal(planDeadline(task,[task],[],history,date(11,17,20),21*60,240).recorded,10);
+  const forecast=forecastDeadline(task,[task],[],[],now,21*60,240);
+  assert.equal(forecast.booked.beforeDeadline,30);
+  const data={tasks:[task],events:[],history:[],availability:[],tasksById:new Map([[task.id,task]])};
+  const settings={date:day,start:540,end:21*60,capacity:240};
+  const draft=draftStudyWeek(data,settings,now);
+  const late={taskId:task.id,date:day,start:18*60,minutes:15,occurrence:null};
+  assert.equal(draft.days[0].slots[0].start,975);
+  assert.deepEqual(draftStudyWeek(data,{...settings,proposed:[late]},now).invalid,[late]);
+  assert.equal(draftStudyWeek(data,settings,date(11,17,1)).risks[0].reason,'overdue');
 });
 
 test('deadline planning can use multiple gaps on a day and skips elapsed time',()=>{

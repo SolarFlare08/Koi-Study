@@ -9,16 +9,17 @@ import {actualActivityBlocks} from './actual-activities.js';
 import {attendanceBlocks} from './event-attendance.js';
 import {unavailableRanges} from './availability.js';
 import {milestoneProgress} from './project-planning.js';
+import {deadlinePassed,taskDeadlineAt,taskDeadlineTime} from './task-deadline.js';
 import {taskMovesBeforeDeadline,taskPlanBeforeDeadline} from './plan-history.js';
 
 export function weeklyMissedDeadlines(state,tasks,date,now=Date.now()){
   const week=new Set(weekDays(date).map(dayKey));
-  const due=tasks.filter(task=>week.has(task.deadline)&&task.deadline<dayKey(new Date(now))&&!task.skipped&&!task.batchClosedChecklist);
+  const due=tasks.filter(task=>week.has(task.deadline)&&deadlinePassed(task,now)&&!task.skipped&&!task.batchClosedChecklist);
   if(!due.length)return [];
   const sessions=replaySessions(state.history.filter(session=>session.finishedAt<=+now),state.timer,+now);
   const sumBefore=(spans,cutoff)=>distinctActualTime(spans.map(({from,to})=>({from,to:Math.min(to,cutoff)})));
   return due.flatMap(task=>{
-    const deadline=new Date(task.deadline+'T12:00:00'),cutoff=+shiftDay(deadline,1);
+    const deadline=new Date(task.deadline+'T12:00:00'),cutoff=taskDeadlineAt(task),timed=Boolean(taskDeadlineTime(task));
     const plan=taskPlanBeforeDeadline(state.planHistory,task,cutoff);
     const source=plan.snapshot||task;
     let occurrence='';
@@ -34,12 +35,13 @@ export function weeklyMissedDeadlines(state,tasks,date,now=Date.now()){
     const occurrenceCompleted=occurrence&&(task.completedOn===occurrence||task.completions?.includes(occurrence));
     const completedDay=checked?dayKey(new Date(checked.at)):occurrence?occurrenceCompleted?occurrence:'':task.completedOn;
     const completed=Boolean(checked||(occurrence?occurrenceCompleted:task.done));
-    if(completed&&(!completedDay||completedDay<=task.deadline))return [];
+    const onTime=timed&&checked?checked.at<=cutoff:!completedDay||completedDay<=task.deadline;
+    if(completed&&onTime)return [];
     const bookings=plan.snapshot?[
       calendarTaskBlock(source,null,occurrence||source.date),
       ...(source.blocks||[]).filter(block=>!occurrence||(block.taskDay||block.date)===occurrence)
         .map(block=>calendarTaskBlock(source,block.id,block.date))
-    ].filter(slot=>slot&&+slot.start<cutoff).sort((a,b)=>a.start-b.start):[];
+    ].filter(Boolean).sort((a,b)=>a.start-b.start):[];
     const logged=sessions.flatMap(session=>session.segments.flatMap(segment=>{
       const pair=segment.pairedTask?.id===task.id?segment.pairedTask:null;
       if(!pair&&segment.taskId!==task.id)return [];
@@ -50,8 +52,8 @@ export function weeklyMissedDeadlines(state,tasks,date,now=Date.now()){
     const booked=sumBefore(bookings.map(slot=>({from:+slot.start,to:+slot.end})),cutoff);
     const focus=sumBefore(logged,cutoff);
     const estimate=plan.snapshot?.estimate>0?plan.snapshot.estimate*60000:null;
-    const moves=taskMovesBeforeDeadline(plan.entries,task.deadline,occurrence,state.scheduleMoves,task.id);
-    return [{task,cutoff,booked,focus,estimate,moves,bookings,recorded:plan.recorded,completedDay:completed?completedDay:''}];
+    const moves=taskMovesBeforeDeadline(plan.entries,task.deadline,occurrence,state.scheduleMoves,task.id,timed);
+    return [{task,cutoff,booked,focus,estimate,moves,bookings,recorded:plan.recorded,completedDay:completed?completedDay:'',completedAt:checked?.at}];
   }).sort((a,b)=>a.cutoff-b.cutoff||a.task.text.localeCompare(b.task.text));
 }
 

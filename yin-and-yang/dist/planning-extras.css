@@ -1906,6 +1906,31 @@ button.project-context-item:hover { color: var(--planner-accent); }
 }
 [data-schedule-overlay] :is(.calendar-focus-fill,.calendar-block-state) { display: none; }
 [data-schedule-overlay] .calendar-block[data-block-timing] > .calendar-block-time { display: none; }
+.calendar-block > .calendar-deadline-edge {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  width: 3px;
+  border-radius: 2px;
+  background: #b95521;
+  box-shadow: 0 0 0 1px #fff1d8;
+  z-index: 1;
+  pointer-events: none;
+}
+.calendar-deadline-flag {
+  display: inline-block;
+  min-width: 1.15em;
+  margin-inline-end: .35em;
+  border-radius: 3px;
+  background: #ffdeb3;
+  color: #65290e;
+  text-align: center;
+}
+.deadline-block-warning {
+  border-inline-start: 3px solid #b95521;
+  padding-inline-start: .55em;
+  font-weight: 700;
+}
 .calendar-block-timing {
   display: flex;
   flex: none;

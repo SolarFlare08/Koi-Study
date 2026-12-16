@@ -317,6 +317,7 @@ function loadTask(task) {
     sectionId:typeof task.sectionId==='string'?task.sectionId:'',
     labels:Array.isArray(task.labels)?task.labels.filter(label=>typeof label==='string'&&label.length<=40):[],
     deadline:isDay(task.deadline)?task.deadline:'',
+    deadlineTime:isDay(task.deadline)&&isTime(task.deadlineTime)?task.deadlineTime:'',
     startAfter:isDay(task.startAfter)&&dayKey(new Date(task.startAfter+'T12:00:00'))===task.startAfter?task.startAfter:'',
     snoozedUntil:isDay(task.snoozedUntil)?task.snoozedUntil:'',
     ...(task.waitingFor?{waitingFor:waitingForRecord(task.waitingFor)}:{}),

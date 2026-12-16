@@ -71,6 +71,7 @@ import {installCommandPrompt} from './command-prompt.js';
 import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
+import {deadlinePassed,finishesAfterDeadline,taskDeadlineTime} from './task-deadline.js';
 import {afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,focusSpentOnTask,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
@@ -2095,7 +2096,7 @@ function promptDue(next){
   return [`Hard deadlines · ${shortScheduleDate(first)}–${shortScheduleDate(last)}`,...tasks.map(task=>{
     const remaining=remainingDeadlineEstimate(task,state.history,now);
     const estimate=remaining===null?'No estimate set':`${minutesLabel(remaining)} estimated work left`;
-    return `  - ${shortScheduleDate(task.deadline)} · ${task.text} · ${estimate}`;
+    return `  - ${taskDeadlineLabel(task)} · ${task.text} · ${estimate}`;
   })].join('\n');
 }
 function pinPromptTask(id){
@@ -2158,7 +2159,7 @@ function previewPromptTask(line){
       `Date: ${task.date?shortScheduleDate(task.date):'No date set'}${task.time?` at ${timeLabel(timeMinutes(task.time))}`:''}`,
       `Estimate: ${task.estimate?minutesLabel(task.estimate):'No estimate set'}`,
       `Project: ${project?.name||'Inbox'}`,
-      ...(task.deadline?[`Deadline: ${shortScheduleDate(task.deadline)}`]:[]),
+      ...(task.deadline?[`Deadline: ${taskDeadlineLabel(task)}`]:[]),
       ...(task.repeat!=='none'?[`Repeats: ${task.repeat==='interval'?`Every ${task.repeatEvery} days`:taskFrequencies[task.repeat]}`]:[]),
       ...(task.priority?[`Priority: P${task.priorityLevel}`]:[]),
       ...(task.description?[`Notes: ${task.description}`]:[]),
@@ -2185,7 +2186,7 @@ function promptTaskDetails(id){
   if(!task)return 'That task is no longer available.';
   const next=task.resumeNote||nextFocusSubtask(task)?.text;
   return [task.text,
-    `Deadline: ${task.deadline?shortScheduleDate(task.deadline):'No hard deadline'}`,
+    `Deadline: ${task.deadline?taskDeadlineLabel(task):'No hard deadline'}`,
     `Estimate: ${task.estimate?minutesLabel(task.estimate):'No estimate set'}`,
     `Next step: ${next||'No next step saved'}`,
     '', 'Checklist:',...promptChecklistLines(task.subtasks||[])
@@ -2259,12 +2260,12 @@ function previewPromptUnblock(id,reviewed){
 function previewPromptSetDeadline(id,date,reviewed){
   const task=promptPlanningTasks().find(item=>item.id===id);
   if(!task)return {text:'That task is no longer open.'};
-  const when=shortScheduleDate(date);
+  const when=taskDeadlineLabel({...task,deadline:date});
   if(task.deadline===date)return {text:`${task.text} is already due ${when}.`};
-  const signature=JSON.stringify([task.text,task.deadline]);
+  const signature=JSON.stringify([task.text,task.deadline,taskDeadlineTime(task)]);
   if(reviewed!==signature)return {
     text:[...(reviewed?['The task or deadline changed. Review the updated deadline.','']:[]),
-      `Change deadline · ${task.text}`,`Current deadline: ${task.deadline?shortScheduleDate(task.deadline):'None'}`,
+      `Change deadline · ${task.text}`,`Current deadline: ${task.deadline?taskDeadlineLabel(task):'None'}`,
       `New deadline: ${when}`,'Scheduled calendar blocks stay in place.'].join('\n'),
     label:'Set deadline',confirm:()=>previewPromptSetDeadline(id,date,signature)
   };
@@ -2299,15 +2300,15 @@ function previewPromptDeadline(id,requested,reviewed){
   const task=promptPlanningTasks().find(item=>item.id===id);
   if(!task)return {text:'That task is no longer open.'};
   const deadline=task.deadline&&task.deadline<requested?task.deadline:requested;
-  const planned={...task,deadline};
+  const planned={...task,deadline,deadlineTime:deadline===task.deadline?taskDeadlineTime(task):''};
   if(!canPlanDeadline(planned))return {text:'Set a time estimate on this task before drafting study blocks.'};
   if(task.waitingFor)return {text:'This task is marked waiting. Mark it ready in Planner to draft a plan.'};
-  if(deadline<dayKey())return {text:`${shortScheduleDate(deadline)} has passed. No future blocks can fit before that date.`};
+  if(deadlinePassed(planned,new Date()))return {text:`The deadline (${taskDeadlineLabel(planned)}) has passed. No future blocks can fit.`};
   const plan=deadlineSuggestion(planned);
   if(!plan)return {text:'That planning date is unavailable.'};
   const {slots,unplaced,booked,recorded,occurrence,noOccurrence}=plan;
   const summary=[
-    `Study plan · ${task.text} · by ${shortScheduleDate(deadline)}`,
+    `Study plan · ${task.text} · by ${taskDeadlineLabel(planned)}`,
     ...(deadline!==requested?['Using the task’s earlier hard deadline.']:[]),
     ...(occurrence?[`For the ${shortScheduleDate(occurrence)} occurrence.`]:[]),
     `${minutesLabel(task.estimate)} estimated · ${minutesLabel(recorded)} completed focus · ${minutesLabel(booked)} already booked`,
@@ -2317,7 +2318,7 @@ function previewPromptDeadline(id,requested,reviewed){
     ...(noOccurrence?['No unfinished occurrence falls before the deadline.']:[])
   ].join('\n');
   if(!slots.length)return {text:summary};
-  const signature=JSON.stringify([task.text,deadline,task.estimate,slots,unplaced,booked,recorded,occurrence]);
+  const signature=JSON.stringify([task.text,deadline,planned.deadlineTime,task.estimate,slots,unplaced,booked,recorded,occurrence]);
   if(reviewed!==signature)return {
     text:(reviewed?'The schedule changed. Review the updated draft.\n\n':'')+summary,
     label:'Add study blocks',
@@ -2623,7 +2624,7 @@ function previewPromptMove(source,destination,reviewed){
     (active.taskId||state.timer.taskSnapshot?.id)===taskId)return {text:'Finish the active session before moving its block.'};
   const now=new Date(),cutoff=schedulingCutoff(),minutes=slot.minutes;
   const nextGap=destination==='next gap';
-  const placementTime=nextGap?nextGapForBlock(tasks,state.calendarEvents,state.availability,source,minutes,now,cutoff,state.planningCooldown):destination;
+  const placementTime=nextGap?nextGapForBlock(tasks,state.calendarEvents,state.availability,source,minutes,now,cutoff,state.planningCooldown,{task}):destination;
   if(!placementTime)return {text:`No opening fits the full ${minutesLabel(minutes)} block in the next seven days.`};
   const {date,start}=placementTime;
   const fromStart=slot.start.getHours()*60+slot.start.getMinutes();
@@ -2634,11 +2635,12 @@ function previewPromptMove(source,destination,reviewed){
   const impact=scheduleImpact(tasks,state.calendarEvents,{...placement,replacing:source},now,cutoff);
   if(!impact)return {text:'That date or time is unavailable.'};
   const {overlaps}=impact,time=promptBlockTime(placement);
-  const signature=JSON.stringify([task.text,+slot.start,minutes,date,start,overlaps]);
+  const warning=deadlineBookingWarning(task,date,start,minutes);
+  const signature=JSON.stringify([task.text,+slot.start,minutes,date,start,overlaps,warning]);
   if(reviewed!==signature)return {
     text:[...(reviewed?['The schedule changed. Review the updated move.','']:[]),`Move ${task.text} · ${minutesLabel(minutes)}`,
       `From: ${promptBlockTime({date:occurrence,start:fromStart,minutes})}`,`To:   ${time}`,
-      ...(nextGap?['Earliest opening within planning hours, with availability and buffers applied.']:[]),...promptOverlapLines(overlaps,date)].join('\n'),
+      ...(nextGap?['Earliest opening within planning hours, with availability and buffers applied.']:[]),...promptOverlapLines(overlaps,date),...(warning?[warning]:[])].join('\n'),
     label:overlaps.length?'Move with overlap':'Move block',
     confirm:()=>previewPromptMove(source,destination,signature)
   };
@@ -4828,7 +4830,7 @@ function recapUnfinishedMarkup(today,tomorrow,firstTask,entry,taskTarget){
         ${preview.parts&&preview.budget.estimateMs===null?'<p>No estimate set. Using the original block duration.</p>':''}
         ${preview.parts&&preview.handoff?`<div class="recap-carryover-handoff"><strong>Handoff for the new block</strong>${handoffDetails({...task,...preview.handoff},true)}</div>`:''}
         ${split?`<ol>${preview.parts.map(({to,minutes})=>`<li>${escape(promptBlockTime({date:preview.day,start:to,minutes}))} · ${minutesLabel(minutes)}</li>`).join('')}</ol>`:''}
-        ${!preview.error&&task.deadline&&task.deadline<tomorrow?`<p>Deadline stays ${escape(shortScheduleDate(task.deadline))}.</p>`:''}
+        ${!preview.error&&task.deadline&&task.deadline<tomorrow?`<p>Deadline stays ${escape(taskDeadlineLabel(task))}.</p>`:''}
         <div class="recap-actions">${action(item,'cancel','Cancel')}${preview.error?'':action(item,'move',split?'Confirm split':'Confirm move')}</div>
       </div>`:''}</li>`);
   }
@@ -5073,7 +5075,7 @@ function taskCard(task,status,date,currentId,prerequisites){
     details.push(new Date(2000,0,1,hours,minutes).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}));
   }
   if(task.estimate)details.push(`${task.estimate} min`);
-  if(task.deadline)details.push(`Due ${shortScheduleDate(task.deadline)}`);
+  if(task.deadline)details.push(`Due ${taskDeadlineLabel(task)}`);
   if(task.repeat!=='none'){
     const start=new Date(`${task.date}T00:00:00`);
     details.push(task.repeat==='weekly'&&!Number.isNaN(start.valueOf())?start.toLocaleDateString([],{weekday:'long'})+'s':taskFrequencies[task.repeat]);
@@ -5429,7 +5431,7 @@ function updateQuickTask(form){
   preview.innerHTML=task?`<h3>${escape(task.text)}</h3><p>${[
     task.date&&shortScheduleDate(task.date),task.time&&timeLabel(timeMinutes(task.time)),
     task.estimate&&minutesLabel(task.estimate),task.repeat!=='none'&&taskFrequencies[task.repeat],
-    task.deadline&&'Due '+shortScheduleDate(task.deadline),
+    task.deadline&&'Due '+taskDeadlineLabel(task),
     state.projects.find(item=>item.id===task.projectId)?.name,taskPriority(task)===1?'Important':task.priority&&'P'+task.priorityLevel,...task.labels
   ].filter(Boolean).map(escape).join(' · ')||'Inbox · No date or duration'}</p>${task.description?`<p class="task-shorthand-note">${escape(task.description)}</p>`:''}`:'';
 }
@@ -6608,7 +6610,11 @@ function taskEditor(){
             ${flexibilityFields(values.flexibility)}
           </fieldset>
           <div class="task-detail-property">
-            <label class="field-label" for="task-deadline">Deadline</label><input id="task-deadline" name="deadline" type="date" value="${escape(values.deadline)}">
+            <div class="task-editor-grid">
+              <div><label class="field-label" for="task-deadline">Deadline</label><input id="task-deadline" name="deadline" type="date" value="${escape(values.deadline)}"></div>
+              <div><label class="field-label" for="task-deadline-time">Deadline time (optional)</label><input id="task-deadline-time" name="deadlineTime" type="time" value="${escape(values.deadlineTime)}" aria-describedby="task-deadline-hint"></div>
+            </div>
+            <p id="task-deadline-hint">A date on its own is due at the end of that day.</p>
             <label class="field-label" for="task-start-after">Start after</label>
             <input id="task-start-after" name="startAfter" type="date" value="${escape(values.startAfter)}" aria-describedby="task-start-after-hint task-start-after-warning">
             <p id="task-start-after-hint">Available starting on this date.</p>
@@ -6815,7 +6821,7 @@ function calendarBlockPreview(){
   return `${header('CALENDAR BLOCK',escape(task?.text||'Task unavailable'),grip)}
     <div class="calendar-block-popup-body" role="region" aria-label="Calendar block details" tabindex="0">
     ${slot?`<p class="block-scheduled-time">${calendarBlockTimeLabel({task,blockId,occurrence},slot)}</p>`:''}
-    ${task?.deadline?`<p class="panel-subtle">Due ${escape(shortScheduleDate(task.deadline))}</p>`:''}
+    ${task?.deadline?`<p class="${slot&&finishesAfterDeadline(task,slot.end)?'deadline-block-warning':'panel-subtle'}">${slot&&finishesAfterDeadline(task,slot.end)?'Ends after deadline · ':''}Due ${escape(taskDeadlineLabel(task))}</p>`:''}
     ${slot?.pinned?`<p class="study-block-pin-status">${icon('pin')} <strong>Pinned</strong> · Kept in place by planning tools</p>`:''}
     <p id="block-focus-time"></p>
     <p id="block-actual-focus"></p>
@@ -7307,7 +7313,7 @@ function focusTaskPicker(){
       !ready&&state.courseSessions.some(item=>item.timer.courseContext.taskId===task.id)?'Paused session':'';
     const dateLabel=todayStart!==undefined?timeLabel(todayStart):booked?`Booked ${shortScheduleDate(booked)}`:
       next===today?'Due today':next>today?shortScheduleDate(next):'No time set';
-    const details=[dateLabel,holdLabel,task.deadline?`Due ${shortScheduleDate(task.deadline)}`:'',task.estimate?minutesLabel(task.estimate):''].filter(Boolean).join(' · ');
+    const details=[dateLabel,holdLabel,task.deadline?`Due ${taskDeadlineLabel(task)}`:'',task.estimate?minutesLabel(task.estimate):''].filter(Boolean).join(' · ');
     const canSelect=ready&&(!state.timer.block||task.id!==current?.id);
     const completionDay=repeats(task)&&next&&todayStart===undefined?new Date(next+'T12:00:00'):date;
     return `<li class="focus-queue-row" data-queue-id="${id}" data-important="${taskPriority(task)===1}">
@@ -8291,7 +8297,7 @@ function taskEditValues(task,tasks){
     Section:project?.sections?.find(item=>item.id===task.sectionId)?.name||task.sectionId||'',
     Date:task.date||'', Time:task.time||'', Repeat:task.repeat==='interval'?`Every ${task.repeatEvery} days`:taskFrequencies[task.repeat||'none'],
     'Likely estimate':task.estimate??'', 'Cautious estimate':task.cautiousEstimate??'', 'Minimum useful time':task.minimumUsefulMinutes??'', Energy:task.energy||'',
-    Deadline:task.deadline||'', 'Start after':task.startAfter||'', Snooze:task.snoozedUntil||'', Priority:`P${taskPriority(task)}`,
+    Deadline:task.deadline||'', 'Deadline time':taskDeadlineTime(task), 'Start after':task.startAfter||'', Snooze:task.snoozedUntil||'', Priority:`P${taskPriority(task)}`,
     'Task type':taskTypeDefinition(task.type,state.taskTypeCatalog)?.label||'', Color:task.calendarColor||'',
     Labels:(task.labels||[]).join(', '), Reminder:task.reminderAt?new Date(task.reminderAt).toLocaleString():'',
     Prerequisites:(task.prerequisiteIds||[]).map(id=>tasks.find(item=>item.id===id)?.text||id).join(', '),
@@ -8445,7 +8451,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   const followingForm=panel.querySelector('#following-task-form');
   if(followingForm)refreshFollowingTask(followingForm);
   const eventForm=panel.querySelector('#calendar-event-form');
-  if(eventForm){updateCalendarColorPreview(eventForm);refreshFollowingEvent(eventForm);eventEditorBaseline=taskEditorFields(eventForm);}
+  if(eventForm){syncCalendarEntry(eventForm);eventEditorBaseline=taskEditorFields(eventForm);}
   if(id==='task-editor')rememberTaskEditor(scheduleForm);
   for(const form of [id==='task-editor'?scheduleForm:null,eventForm].filter(Boolean))installEditorSaveStatus(form);
   if(id==='music')syncSound();
@@ -8535,6 +8541,7 @@ function refreshPanel(){
   if(activePanel==='task-editor'){rememberTaskEditor(scheduleForm);installEditorSaveStatus(scheduleForm);}
   if(activePanel==='event-editor'){
     const form=p.querySelector('#calendar-event-form');
+    syncCalendarEntry(form);
     eventEditorBaseline=taskEditorFields(form);installEditorSaveStatus(form);
   }
   if(activePanel==='calendar-block')updateBlockPreview(Date.now());
@@ -8748,7 +8755,9 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const timingText=deltas.map(item=>item.label).join(' · ');
   const timingBadge=timingText?`<span class="calendar-block-timing">${deltas.map(({direction,label})=>`<span data-direction="${direction}">${label}</span>`).join('')}</span>`:'';
   const rhythm=task&&slot?`Planned ${calendarBlockRhythm(slot.minutes*60000,slot.rhythm)}`:'';
-  const displayTime=[time,rhythm,timingText,focusText,progress?.finishedEarly||progress?.overrunMs?progressLabel:'',...(links||[])].filter(Boolean).join(' · ');
+  const late=Boolean(task&&slot&&finishesAfterDeadline(task,slot.end));
+  const deadlineStatus=late?`Ends after deadline · Due ${taskDeadlineLabel(task)}`:'';
+  const displayTime=[time,deadlineStatus,rhythm,timingText,focusText,progress?.finishedEarly||progress?.overrunMs?progressLabel:'',...(links||[])].filter(Boolean).join(' · ');
   const density=mini?` data-agenda-density="${length<14?'marker':length<28?'compact':'full'}"`:
     timeline?timelineBlockAttributes(length,slot?.pinned&&!block.event?`${name} · Pinned`:name,displayTime,block.overlapping):'';
   let handles='';
@@ -8769,16 +8778,16 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const done=!openFocusBlock(block);
   const important=taskPriority(task)===1;
   const pinned=slot?.pinned?', pinned':'';
-  const label=`Open ${escape(title)}${important?', important':''}${pinned}${overlap}${links?.size?', linked work':''}${rhythm?`, ${escape(rhythm)}`:''}`;
+  const label=`Open ${escape(title)}${important?', important':''}${pinned}${overlap}${late?`, ${escape(deadlineStatus)}`:''}${links?.size?', linked work':''}${rhythm?`, ${escape(rhythm)}`:''}`;
   const offset=clipOffset+(continues&&slot?1440-slot.start.getHours()*60-slot.start.getMinutes():0);
   const restBands=calendarRestBands(slot?.minutes,offset,length,slot?.rhythm).map(({start,length:restLength})=>
     `<i class="calendar-rest-band" aria-hidden="true" style="--rest-start:${start};--rest-length:${restLength}"></i>`).join('');
   const fill=calendarFocusFillMinutes(progress.focusMs,offset,length);
   const shade=`--focus-fill-minutes:${fill};--focus-fill:${100*fill/length}%;`;
-  const hover=[name,task.optional?'Optional':'',time,rhythm,midnightHint,slot?.pinned?'Pinned':'',overlap?'Overlap':'',...(links||[])].filter(Boolean).join(' · ');
+  const hover=[name,task.optional?'Optional':'',time,deadlineStatus,rhythm,midnightHint,slot?.pinned?'Pinned':'',overlap?'Overlap':'',...(links||[])].filter(Boolean).join(' · ');
   const hoverText=[hover,focusText,progress.finishedEarly||progress.overrunMs?progressLabel:'',timingText].filter(Boolean).join(' · ');
-  return `<button type="button" draggable="${!pinned&&!block.nextDay}"${overnightAttrs}${nextDayAttrs} class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(taskDisplayColor(task),placement+shade)}${density}${group} ${pinned?'data-study-pinned':''} ${task.optional?'data-optional':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-block-hover="${escape(hover)}" ${timingText?`data-block-timing="${timingText}"`:''} data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText),timingText].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
-    <i class="calendar-focus-fill" aria-hidden="true"></i>${restBands}<strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${continuation}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span>${timingBadge}<span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
+  return `<button type="button" draggable="${!pinned&&!block.nextDay}"${overnightAttrs}${nextDayAttrs} class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(taskDisplayColor(task),placement+shade)}${density}${group} ${late?'data-deadline-late':''} ${pinned?'data-study-pinned':''} ${task.optional?'data-optional':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-block-hover="${escape(hover)}" ${timingText?`data-block-timing="${timingText}"`:''} data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText),timingText].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
+    <i class="calendar-focus-fill" aria-hidden="true"></i>${restBands}${late?'<i class="calendar-deadline-edge" aria-hidden="true"></i>':''}<strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${late?'<span class="calendar-deadline-flag" aria-hidden="true">!</span>':''}${continuation}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span>${timingBadge}<span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
 }
 
 function renderCalendar(){
@@ -10962,7 +10971,7 @@ function scheduleDropMarkup(){
   const {drag,date,start}=pendingDrop;
   const task=state.tasks.find(item=>item.id===drag.task);
   const placement=task&&dropPlacement(task,drag,date,start);
-  const preview=placement&&schedulePreview(placement);
+  const preview=placement&&schedulePreview(placement,task);
   const heading=header('CALENDAR',placement?.replacing?'Review this move':'Review this block');
   if(!preview)return `${heading}<p>This task or block is unavailable.</p>`;
   pendingDrop.overlaps=preview.overlaps;
@@ -10979,7 +10988,7 @@ function saveScheduleDrop(form){
   pendingDrop.reason=reason;
   const task=state.tasks.find(item=>item.id===drag.task);
   const placement=task&&dropPlacement(task,drag,date,start);
-  const preview=placement&&schedulePreview(placement);
+  const preview=placement&&schedulePreview(placement,task);
   if(!preview||placement.minutes!==minutes||JSON.stringify(preview.overlaps)!==JSON.stringify(overlaps)){
     refreshPanel();announce('The schedule changed. Review the updated placement.');return;
   }
@@ -11005,9 +11014,9 @@ function onCalendarDrop(event){
   const date=column.dataset.date;
   dragOffset=0;
   const placement=dropPlacement(task,drag,date,minute);
-  const preview=placement&&schedulePreview(placement);
+  const preview=placement&&schedulePreview(placement,task);
   if(!preview)return;
-  if(placement.replacing||date===dayKey()||preview.overlaps.length){
+  if(placement.replacing||date===dayKey()||preview.overlaps.length||deadlineBookingWarning(task,date,minute,placement.minutes)){
     pendingDrop={drag,date,start:minute};
     openPanel('schedule-drop',column.closest('#mini-calendar')?$('#sidebar-calendar'):calendarScroll);
     return;
@@ -11318,10 +11327,19 @@ function minutesLabel(minutes){
 function shortScheduleDate(date){
   return new Date(date+'T12:00:00').toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});
 }
+function taskDeadlineLabel(task){
+  const time=taskDeadlineTime(task);
+  return `${shortScheduleDate(task.deadline)}${time?` at ${timeLabel(timeMinutes(time))}`:''}`;
+}
+function deadlineBookingWarning(task,date,start,minutes){
+  if(!task.deadline)return '';
+  const end=+new Date(`${date}T${timeValue(start)}`)+minutes*60000;
+  return finishesAfterDeadline(task,end)?`Block ends after the deadline (${taskDeadlineLabel(task)}).`:'';
+}
 function schedulePreviewRegion(){
   return '<div class="schedule-preview" data-schedule-preview aria-live="polite" hidden></div>';
 }
-function schedulePreview(placement){
+function schedulePreview(placement,task){
   const cutoff=schedulingCutoff();
   const impact=scheduleImpact(gardenTasks(),state.calendarEvents,placement,new Date(),cutoff);
   if(!impact)return null;
@@ -11331,7 +11349,8 @@ function schedulePreview(placement){
     const date=item.date===placement.date?'':`${shortScheduleDate(item.date)} · `;
     return `<li><span>${escape(item.title)}</span><small>${date}${timeLabel(item.start)}–${timeLabel(item.end)}</small></li>`;
   }).join('');
-  const markup=`<p><strong>${minutesLabel(freeAfter)} free</strong> ${when} until ${timeLabel(cutoff)}.</p>
+  const warning=task&&deadlineBookingWarning(task,placement.date,placement.start,placement.minutes);
+  const markup=`${warning?`<p class="deadline-block-warning">${escape(warning)}</p>`:''}<p><strong>${minutesLabel(freeAfter)} free</strong> ${when} until ${timeLabel(cutoff)}.</p>
     <p>${usesFreeMinutes?`Uses ${minutesLabel(usesFreeMinutes)} of open time.`:'Uses none of the remaining open time.'}</p>
     ${list?`<p class="schedule-overlap-heading">Overlaps ${overlaps.length} ${overlaps.length===1?'commitment':'commitments'}</p><ul>${list}</ul><p>Saving keeps the overlap.</p>`:'<p>No timed overlaps.</p>'}`;
   return {markup,overlaps};
@@ -11339,7 +11358,7 @@ function schedulePreview(placement){
 function previewTaskSchedule(task,replacing){
   if(!task.date||!task.time)return null;
   const date=nextTaskDate(task,new Date(task.date+'T00:00:00'),true);
-  return date?schedulePreview({date,start:timeMinutes(task.time),minutes:task.estimate||60,replacing}):null;
+  return date?schedulePreview({date,start:timeMinutes(task.time),minutes:task.estimate||60,replacing},task):null;
 }
 function tomorrowScheduleButton(){
   return '<button type="button" class="schedule-tomorrow" data-schedule-tomorrow>Tomorrow</button>';
@@ -11376,14 +11395,16 @@ function updateScheduleEditor(form){
     const replacing=task&&(isTask||editingBlockId||blockDraft?.originalOccurrence)?
       {taskId:task.id,blockId:isTask?null:editingBlockId||null,...(!isTask&&blockDraft?.originalOccurrence?{occurrence:blockDraft.originalOccurrence}:{})}:null;
     preview=isTask
-      ?previewTaskSchedule({date,time:fields.time.value,estimate:minutes,repeat:fields.repeat.value,repeatEvery:Number(fields.repeatEvery.value)},replacing)
-      :schedulePreview({date,start:timeMinutes(fields.time.value),minutes,replacing});
+      ?previewTaskSchedule({date,time:fields.time.value,estimate:minutes,deadline:fields.deadline.value,deadlineTime:fields.deadlineTime.value,repeat:fields.repeat.value,repeatEvery:Number(fields.repeatEvery.value)},replacing)
+      :schedulePreview({date,start:timeMinutes(fields.time.value),minutes,replacing},task);
   }
   const region=form.querySelector('[data-schedule-preview]');
   region.hidden=!preview;
   const markup=preview?.markup||'';
   if(region.innerHTML!==markup)region.innerHTML=markup;
   if(isTask){
+    fields.deadlineTime.disabled=!fields.deadline.value;
+    if(fields.deadlineTime.disabled)fields.deadlineTime.value='';
     const warning=form.querySelector('#minimum-useful-warning');
     const {estimate,cautiousEstimate,minimumUsefulMinutes}=fields;
     const estimateError=form.querySelector('#cautious-estimate-error');
@@ -11425,14 +11446,14 @@ function deadlineSuggestion(task){
   return planDeadline(task,gardenTasks(),state.calendarEvents,state.history,new Date(),schedulingCutoff(),state.studyCapacity,
     {availability:state.availability,cooldown:state.planningCooldown});
 }
-function slotExplanation(context,deadline,cooldown,edited=false){
+function slotExplanation(context,task,cooldown,edited=false){
   if(!context)return '';
   const commitments=context.commitments.map(block=>{
     const buffers=[block.before?`${block.before} min before`:'',block.after?`${block.after} min after`:''].filter(Boolean);
     return `<li>${escape(block.title)} · ${block.allDay?'All day':`${timeLabel(block.start)}–${timeLabel(block.end)}`}${buffers.length?` reserved (event buffers: ${buffers.join(' · ')})`:''}</li>`;
   }).join('');
   return `<details class="slot-explanation"><summary>${edited?'Schedule details':'Why this time?'}</summary>
-    <p>Due ${shortScheduleDate(deadline)} · ${minutesLabel(context.free)} free between ${timeLabel(context.from)} and ${timeLabel(context.end)} around existing commitments.
+    <p>Due ${taskDeadlineLabel(task)} · ${minutesLabel(context.free)} free between ${timeLabel(context.from)} and ${timeLabel(context.end)} around existing commitments.
     ${cooldown?`Free time allows for ${cooldown} min between calendar blocks.`:''}</p>
     ${commitments?`<ul>${commitments}</ul>`:'<p>No commitments in this window.</p>'}</details>`;
 }
@@ -11450,7 +11471,7 @@ function deadlineForecastMarkup(task,plan){
     `Based on ${pace.count} recent completed tasks ${pace.scope==='project'?task.projectId?'in this project':'from Inbox':'across projects'} over the last 30 days.`:
     'Using the saved estimate until there are two recent completed tasks with estimates and logged focus.';
   const summary=remaining===0?'Logged time meets the adjusted estimate':
-    task.deadline<dayKey(now)?'Deadline passed':shortfall?`${minutesLabel(shortfall)} short before the deadline`:'On track with current bookings';
+    deadlinePassed(task,now)?'Deadline passed':shortfall?`${minutesLabel(shortfall)} short before the deadline`:'On track with current bookings';
   return `<section class="deadline-forecast" aria-labelledby="deadline-forecast-title">
     <h3 id="deadline-forecast-title">Deadline forecast</h3>
     <strong ${shortfall?'data-deadline-risk':''}>${summary}</strong>
@@ -11473,16 +11494,16 @@ function deadlinePlannerMarkup(){
   deadlinePreview=selected?deadlineSuggestion(selected):null;
   if(!selected)return `${heading}<p>Give an unfinished task a deadline and an estimate to get suggested blocks.</p>`;
   const plan=deadlinePreview;
-  const options=tasks.map(task=>`<option value="${escape(task.id)}" ${task===selected?'selected':''}>${escape(task.text)} · ${shortScheduleDate(task.deadline)}</option>`).join('');
+  const options=tasks.map(task=>`<option value="${escape(task.id)}" ${task===selected?'selected':''}>${escape(task.text)} · ${taskDeadlineLabel(task)}</option>`).join('');
   const selection=`<label class="field-label" for="deadline-plan-task">Task</label><select id="deadline-plan-task">${options}</select>`;
   if(!plan)return `${heading}${selection}<p>${selected.waitingFor?`Waiting for ${escape(selected.waitingFor.subject)}. Mark the task ready to forecast its deadline.`:'Enter a valid deadline in the task editor.'}</p>`;
   if(plan.noOccurrence)return `${heading}${selection}<p>${minutesLabel(plan.unplaced)} couldn’t be scheduled. There’s no unfinished occurrence between today and the deadline.</p>`;
   const waiting=waitingOn(selected);
   const suggestions=plan.slots.map((slot,index)=>`<li><label><input type="checkbox" name="slot" value="${index}" checked>
     <span><strong>${shortScheduleDate(slot.date)}</strong><small>${timeLabel(slot.start)}–${timeLabel(slot.start+slot.minutes)} · ${slot.minutes} min</small></span></label>
-    ${slotExplanation(plan.contexts[slot.date],selected.deadline,state.planningCooldown)}</li>`).join('');
+    ${slotExplanation(plan.contexts[slot.date],selected,state.planningCooldown)}</li>`).join('');
   return `${heading}${selection}${deadlineForecastMarkup(selected,plan)}
-    <p class="deadline-plan-details">Due ${shortScheduleDate(selected.deadline)} · ${minutesLabel(selected.estimate)} estimated.
+    <p class="deadline-plan-details">Due ${taskDeadlineLabel(selected)} · ${minutesLabel(selected.estimate)} estimated.
       Suggestions use 9 AM to ${timeLabel(schedulingCutoff())} and your ${minutesLabel(state.studyCapacity)} daily study capacity.${plan.lastYearOnly?' Showing availability for up to one year before the deadline.':''}</p>
     ${plan.occurrence?`<p>Planning the ${shortScheduleDate(plan.occurrence)} occurrence.</p>`:''}
     ${plan.booked||plan.recorded?`<p>${minutesLabel(plan.booked)} already booked · ${minutesLabel(plan.recorded)} completed focus.</p>`:''}
@@ -11609,7 +11630,7 @@ function buildWeekMarkup(){
         const invalid=weekDraft.invalid.includes(slot);
         return `<li><strong>${escape(task?.text||'Task unavailable')}</strong>
           <span>${timeLabel(slot.start)}–${timeLabel(slot.start+slot.minutes)}${invalid?' · Needs a new time':''}</span>
-          ${task?.deadline?slotExplanation(day.context,task.deadline,cooldown,slot.edited):''}
+          ${task?.deadline?slotExplanation(day.context,task,cooldown,slot.edited):''}
           ${slot.draftId===weekEditId?`<form id="week-slot-form">
             <label>Day<select name="date">${weekDraft.days.map(option=>`<option value="${option.date}" ${option.date===slot.date?'selected':''}>${shortScheduleDate(option.date)}</option>`).join('')}</select></label>
             <label>Start time<input type="time" name="start" required value="${timeValue(slot.start)}"></label>
@@ -11638,7 +11659,7 @@ function buildWeekMarkup(){
       <div class="week-draft-summary"><h3 id="week-draft-heading" tabindex="-1">Draft schedule</h3>
         <span>${weekSlots.length} pending · ${minutesLabel(weekSlots.reduce((sum,slot)=>sum+slot.minutes,0))} planned</span></div>
       ${weekDraft.risks.length?`<section class="week-draft-risks"><h4>Deadlines at risk</h4><ul>${weekDraft.risks.map(risk=>
-        `<li><strong>${escape(risk.task.text)}</strong><span>Due ${shortScheduleDate(risk.task.deadline)} · ${weekRiskText(risk)}</span></li>`).join('')}</ul></section>`:
+        `<li><strong>${escape(risk.task.text)}</strong><span>Due ${taskDeadlineLabel(risk.task)} · ${weekRiskText(risk)}</span></li>`).join('')}</ul></section>`:
         `<p>${weekDraft.deadlines?'The draft and existing work cover the estimated time for these deadlines.':'No open tasks have deadlines in this range or earlier.'}</p>`}
       ${weekCautiousMarkup(weekDraft.cautious)}
       <div class="week-draft-days">${results}</div>
@@ -12253,7 +12274,7 @@ function morningPreview(task,date,id='',fallbackId){
 function tomorrowBlockDefaults(task,date){
   const previous=state.tomorrowPlan?.day===dayKey(date)?state.tomorrowPlan:null;
   const existing=firstTaskBlock(task,date,previous);
-  if(existing&&!unavailableRanges(state.availability,date).some(range=>range.start<existing.end&&range.end>existing.start)){
+  if(existing&&(!taskDeadlineTime(task)||!deadlineBookingWarning(task,dayKey(date),existing.start,existing.end-existing.start))&&!unavailableRanges(state.availability,date).some(range=>range.start<existing.end&&range.end>existing.start)){
     return {start:existing.start,minutes:existing.end-existing.start};
   }
   const minutes=task?.estimate||Math.max(1,Math.round(state.settings.focus));
@@ -12884,6 +12905,13 @@ function calendarEventEditor(){
         <label class="event-all-day"><input type="checkbox" name="optional" ${source?.optional?'checked':''}> Optional</label>
         ${optionalCutoffField(source||{})}
       </div>
+      <div data-calendar-task-deadline ${type==='task'?'':'hidden'}>
+        <div class="event-date-grid">
+          <label class="event-field">Deadline<input name="deadline" type="date" value="${escape(source?.deadline)}"></label>
+          <label class="event-field">Deadline time (optional)<input name="deadlineTime" type="time" value="${escape(source?.deadlineTime)}"></label>
+        </div>
+        <p class="deadline-block-warning" role="status" hidden></p>
+      </div>
       ${calendarColorPicker('Color',color,inherited)}
       ${calendarColorPreview(title||`Untitled ${type}`,[allDay?'All day':timeLabel(timeMinutes(time(start))),type==='task'?'Tasks & rituals':state.calendars.find(item=>item.id===selectedCalendar)?.name,color?calendarColorName(color):type==='task'?'Task default':'Calendar default'].filter(Boolean).join(' · '),color||inherited)}
       <label class="event-field">Notes <textarea name="description" rows="2" maxlength="3000" placeholder="Optional">${escape(event?.description??source?.description)}</textarea></label>
@@ -12907,6 +12935,17 @@ function syncCalendarEntry(form){
   for(const selector of ['[data-event-calendar]','[data-event-planning]'])form.querySelector(selector).hidden=task;
   form.querySelector('[data-entry-task]').hidden=!task;
   syncOptionalCutoff(form,task);
+  const deadlineRegion=form.querySelector('[data-calendar-task-deadline]');
+  deadlineRegion.hidden=!task;
+  elements.deadline.disabled=!task;
+  elements.deadlineTime.disabled=!task||!elements.deadline.value;
+  if(task&&!elements.deadline.value)elements.deadlineTime.value='';
+  const due={deadline:elements.deadline.value,deadlineTime:elements.deadlineTime.value};
+  const end=elements.endDay.value&&elements.endTime.value?new Date(elements.endDay.value+'T'+elements.endTime.value):null;
+  const warning=deadlineRegion.querySelector('.deadline-block-warning');
+  const after=task&&!allDay&&end&&finishesAfterDeadline(due,end);
+  warning.hidden=!after;
+  warning.textContent=after?`Block ends after the deadline (${taskDeadlineLabel(due)}).`:'';
   form.querySelector('[data-task-shorthand]').hidden=!task;
   form.querySelector('[data-event-end-date]').hidden=task&&allDay;
   elements.endDay.disabled=task&&allDay;
@@ -12997,6 +13036,7 @@ function saveCalendarEntry(form,submitter){
       priorityLevel,priority:priorityLevel!==4,optional:Object.hasOwn(fields,'optional'),optionalCutoff:fields.optional?fields.optionalCutoff||'':'',
       id:existingTask?.id||crypto.randomUUID(),text:event.title,description:event.description,
       date:fields.startDay,time:allDay?'':fields.startTime,estimate:minutes,
+      deadline:fields.deadline||'',deadlineTime:fields.deadline?fields.deadlineTime||'':'',
       calendarColor:taskColorForEvent(color),...recurrence,
       done:recurrence.repeat==='none'&&existingTask?.done===true,
       completedOn:keepCompletion?existingTask.completedOn||'':'',completions:keepCompletion?existingTask.completions||[]:[]};
@@ -14168,7 +14208,10 @@ root.addEventListener('input',e=>{
     if(e.target.form?.id==='task-editor-form')updateTaskColorFields(e.target.form);
   }
   if(e.target.form?.matches('#calendar-event-form,#calendar-list-form'))updateCalendarColorPreview(e.target.form);
-  if(e.target.form?.id==='calendar-event-form')refreshFollowingEvent(e.target.form);
+  if(e.target.form?.id==='calendar-event-form'){
+    if(['deadline','deadlineTime','startTime','endTime','endDay'].includes(e.target.name))syncCalendarEntry(e.target.form);
+    else refreshFollowingEvent(e.target.form);
+  }
   if(e.target.form?.id==='following-task-form')refreshFollowingTask(e.target.form);
   if(e.target.name==='resumeResource')e.target.setCustomValidity('');
   if(e.target.form?.id==='build-week-form'){
@@ -14196,7 +14239,7 @@ root.addEventListener('input',e=>{
     $('#prerequisite-no-results').hidden=matches>0;
   }
   if(e.target.form?.matches('#task-editor-form,#block-editor-form')&&
-    ['date','time','estimate','cautiousEstimate','minimumUsefulMinutes','minutes','deadline','startAfter','repeat','title','labels'].includes(e.target.name))updateScheduleEditor(e.target.form);
+    ['date','time','estimate','cautiousEstimate','minimumUsefulMinutes','minutes','deadline','deadlineTime','startAfter','repeat','title','labels'].includes(e.target.name))updateScheduleEditor(e.target.form);
   if(e.target.id==='focus-minutes'||e.target.id==='break-minutes')formatDurationInput(e);
   if(e.target.dataset.soundLevel)changeSound(e.target.dataset.soundLevel,Number(e.target.value));
   if(e.target.id==='notes-input')saveScratchpad(e.target.value);
@@ -14341,7 +14384,7 @@ root.addEventListener('change',event=>{
     form.querySelector('[type="submit"]').disabled=!slots.length;
   }
   if(form?.matches('#task-editor-form,#block-editor-form')&&
-    ['date','time','estimate','cautiousEstimate','minimumUsefulMinutes','minutes','deadline','startAfter','repeat'].includes(event.target.name))updateScheduleEditor(form);
+    ['date','time','estimate','cautiousEstimate','minimumUsefulMinutes','minutes','deadline','deadlineTime','startAfter','repeat'].includes(event.target.name))updateScheduleEditor(form);
   if(event.target.name==='prerequisite')$('#prerequisite-error').hidden=true;
   if(form?.id==='replan-form'||form?.id==='replan-cutoff-form')updateReplanApply();
   if(form?.id==='ritual-schedules-form'&&event.target.matches('[data-ritual-placement]')){
@@ -14837,7 +14880,7 @@ root.addEventListener('submit',e=>{
       priority:priorityLevel!==4, priorityLevel,calendarColor:taskCalendarColor(fields.get('calendarColor')==='custom'?fields.get('customColor'):fields.get('calendarColor')),
       type:taskType(fields.get('taskType')),optional:fields.has('optional'),
       optionalCutoff:fields.has('optional')?fields.get('optionalCutoff')||'':'',
-      projectId:fields.get('projectId'), sectionId:fields.get('sectionId'), deadline:fields.get('deadline'),startAfter:fields.get('startAfter'),
+      projectId:fields.get('projectId'), sectionId:fields.get('sectionId'), deadline:fields.get('deadline'),deadlineTime:fields.get('deadline')?fields.get('deadlineTime')||'':'',startAfter:fields.get('startAfter'),
       labels:taskLabels(fields.get('labels')),
       reminderAt:Number.isFinite(reminderAt)?reminderAt:null, reminderShown:existing?.reminderAt===reminderAt&&existing?.reminderShown===true,
       reminderPopupAt:existing?.reminderAt===reminderAt?existing.reminderPopupAt:null,
