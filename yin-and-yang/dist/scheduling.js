@@ -169,6 +169,24 @@ export function agendaGaps(tasks,events,availability,date,cutoff,cooldown,from=w
   return freeRanges(busy,from,cutoff);
 }
 
+export function calendarMoveComparison(before,after,now,{availability=[],ritualSchedules,cutoff=dayMinutes,cooldown=0}={}){
+  return [0,1].map(offset=>{
+    const date=shiftDay(now,offset),day=dayKey(date);
+    const from=offset?workdayStart:Math.ceil(minuteOfDay(now));
+    const rituals=ritualSchedules?scheduledRituals(ritualSchedules,date,'timed').map(kind=>{
+      const {time,minutes}=ritualSchedules[kind],start=+new Date(day+'T'+time);
+      return {id:'ritual:'+kind,title:kind,start,end:start+minutes*minuteMs};
+    }):[];
+    const events=[...after.events,...rituals];
+    const booked=schedule=>occupiedMinutes(calendarBlocks(schedule.tasks,date,[...schedule.events,...rituals]),0,dayMinutes);
+    const deadlines=after.tasks.filter(task=>task.deadline===day&&taskStatus(task,date)!=='done'&&!task.skipped&&!task.batchClosedChecklist)
+      .sort((a,b)=>taskDeadlineAt(a)-taskDeadlineAt(b)||a.text.localeCompare(b.text))
+      .map(({id,text,deadlineTime})=>({id,text,deadlineTime:deadlineEndMinute({deadline:day,deadlineTime},day)}));
+    return {day,bookedBefore:booked(before),bookedAfter:booked(after),allDay:allDayEvents(events,date).length,deadlines,
+      gaps:agendaGaps(after.tasks,events,availability,date,cutoff,cooldown,from)};
+  });
+}
+
 // Compare the current calendar with the proposed one, so an edited block can free
 // up a different opening even while it takes the original candidate's slot.
 export function displacedDeadlineWork(state,before,after,now=new Date(),ignoreTaskIds=[]){

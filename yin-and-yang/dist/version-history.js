@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.39',date:'2026-12-16',title:'Compare today and tomorrow before a move',changes:[
+    'Calendar move previews show Today and Tomorrow side by side, including booked hours, open gaps, and open deadlines. See how a move changes both days before saving.'
+  ]},
   {version:'7.1.38',date:'2026-12-16',title:'Choose what to do with unlocked tasks',changes:[
     'Garden shows tasks when you finish their last prerequisite. Start focus, review a Calendar booking, or leave the task open in Planner.',
     'Hide the quick-log plus on finished Reading spines. Unfinished books still offer quick logging from the shelf.'

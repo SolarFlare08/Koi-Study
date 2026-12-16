@@ -62,14 +62,14 @@ export function applyBatch(tasks,events,source,target,moves){
   return {tasks,calendarEvents:events};
 }
 
-export function installBatchMove({button,getState,visibleTasks,visibleEvents,startDay,save,notify,reasonField}){
+export function installBatchMove({button,getState,visibleTasks,visibleEvents,startDay,save,notify,reasonField,compare,comparisonMarkup}){
   const dialog=document.createElement('dialog');
   dialog.className='workspace-dialog batch-move';dialog.setAttribute('aria-labelledby','batch-title');
   dialog.innerHTML=`<header><h2 id="batch-title">Move blocks together</h2><button type="button" aria-label="Close">×</button></header>
     <label>From day<input type="date" name="source"></label><fieldset><legend>Choose scheduled blocks</legend><button type="button" id="batch-afternoon">Select afternoon · noon–6 PM</button><div id="batch-list"></div></fieldset>
     <div class="batch-fields"><label>Destination day<input type="date" name="target"></label><label>Shift by minutes<input type="number" name="offset" step="1" value="30"></label></div>
     <button type="button" class="schedule-tomorrow" id="batch-tomorrow">Tomorrow</button>
-    <h3>Preview</h3><div id="batch-preview" aria-live="polite"></div>${reasonField}
+    <h3>Preview</h3><div id="batch-preview" aria-live="polite"></div><div id="batch-day-comparison"></div>${reasonField}
     <button class="workspace-primary" id="batch-save">Move selected blocks</button>`;
   document.body.append(dialog);
   const find=s=>dialog.querySelector(s),source=find('[name=source]'),target=find('[name=target]'),offset=find('[name=offset]'),list=find('#batch-list'),preview=find('#batch-preview'),submit=find('#batch-save');
@@ -94,8 +94,16 @@ export function installBatchMove({button,getState,visibleTasks,visibleEvents,sta
     const state=getState();
     return batchPreview(state.tasks,state.calendarEvents,source.value,target.value,offset.valueAsNumber,rows);
   }
+  function review(){
+    const result=calculate();
+    if(result.error)return {result};
+    const state=getState();
+    const changes=applyBatch(state.tasks,state.calendarEvents,source.value,target.value,result.moves);
+    return {result,changes,comparison:compare(changes)};
+  }
   function render(){
-    const result=calculate();approved=JSON.stringify(result);
+    const {result,comparison}=review();approved=JSON.stringify([result,comparison]);
+    find('#batch-day-comparison').innerHTML=comparisonMarkup(comparison);
     preview.replaceChildren();submit.disabled=!!result.error;
     if(result.error){preview.textContent=result.error;return;}
     for(const move of result.moves){
@@ -117,10 +125,9 @@ export function installBatchMove({button,getState,visibleTasks,visibleEvents,sta
   find('#batch-tomorrow').onclick=()=>{target.value=dayKey(shiftDay(new Date(),1));offset.value='0';render();};
   target.oninput=offset.oninput=list.onchange=render;
   submit.onclick=()=>{
-    const result=calculate();
-    if(JSON.stringify(result)!==approved||result.error){render();notify('Review the updated preview.');return;}
+    const {result,changes,comparison}=review();
+    if(JSON.stringify([result,comparison])!==approved||result.error){render();notify('Review the updated preview.');return;}
     const state=getState();
-    const changes=applyBatch(state.tasks,state.calendarEvents,source.value,target.value,result.moves);
     const undo=withUndoDetails(captureCalendarChange(state,changes),result.moves.map(move=>({title:move.title,
       before:undoSlot(source.value,move.start,move.minutes),after:undoSlot(target.value,move.to,move.minutes)})));
     if(undo&&save(changes,reason.value)){

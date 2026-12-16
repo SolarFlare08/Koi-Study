@@ -447,6 +447,30 @@
 .session-output-text { margin-block: 5px; white-space: pre-wrap; }
 .session-output-link { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
 .session-output-link code { user-select: text; overflow-wrap: anywhere; }
+#app .panel.calendar-move-panel { width: min(540px,calc(100vw - 28px)); }
+[data-move-day-comparison]:empty { display: none; }
+.move-day-comparison { margin-block: 8px; color: var(--surface-ink); font-size: .82rem; }
+.move-day-comparison h3 { font-size: .94rem; margin: 0 0 6px; }
+.move-day-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+.move-day-columns article {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px;
+  background: var(--surface-field);
+  border: 1px solid var(--surface-line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.move-day-comparison header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.move-day-comparison :is(h4,h5,p) { margin: 0; }
+.move-day-comparison h5 { font-size: .82rem; margin-top: 4px; }
+.move-day-comparison ul { display: grid; gap: 3px; padding: 0; margin: 0; list-style: none; }
+.move-day-comparison li { display: flex; flex-wrap: wrap; gap: 0 5px; align-items: baseline; }
+.move-day-comparison li strong { font-size: inherit; }
+.move-day-comparison :is(span,small) { color: var(--surface-muted); }
+.move-day-comparison > p { margin-top: 6px; color: var(--surface-muted); }
 .schedule-preview {
   margin-block: 8px; padding: 8px 10px; border: 1px solid var(--surface-line); border-radius: 8px;
   background: var(--surface-field); color: var(--surface-muted); font-size: 12px;

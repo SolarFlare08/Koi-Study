@@ -73,7 +73,7 @@ import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
 import {deadlinePassed,finishesAfterDeadline,taskDeadlineTime} from './task-deadline.js';
-import {displacedDeadlineWork,afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,focusSpentOnTask,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
+import {calendarMoveComparison,displacedDeadlineWork,afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,focusSpentOnTask,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,unavailableRanges} from './availability.js';
@@ -1716,7 +1716,7 @@ function requestTaskSelection(task,anchor){
   }
   return saveTaskSelection(task,undefined,{settleFirst:false});
 }
-function gardenTasks(){return state.tasks.filter(task=>!task.skipped&&!state.projects.some(project=>project.id===task.projectId&&project.archived));}
+function gardenTasks(tasks=state.tasks){return tasks.filter(task=>!task.skipped&&!state.projects.some(project=>project.id===task.projectId&&project.archived));}
 
 function projectTimerLocked(){return Boolean(state.timer.block||state.timer.mode==='focus'&&state.timer.id);}
 function nextProjectTask(projectId){return gardenFocusQueue().find(task=>task.projectId===projectId);}
@@ -8683,6 +8683,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='context-reminders')panel.classList.add('task-editor','event-editor','context-reminders-panel');
   if(id==='waiting-reply')panel.classList.add('task-editor','event-editor','waiting-reply-panel');
   if(id==='reminder-slot')panel.classList.add('task-editor','event-editor','reminder-slot-panel');
+  if(id==='schedule-drop')panel.classList.add('calendar-move-panel');
   if(id==='actual-activity')panel.classList.add('task-editor','event-editor','actual-activity-panel');
   if(id==='actual-day-draft')panel.classList.add('task-editor','event-editor','actual-day-draft-panel');
   if(id==='event-attendance')panel.classList.add('task-editor','event-editor','attendance-panel');
@@ -9061,7 +9062,8 @@ function renderCalendar(){
   planner.render();
 }
 installBatchMove({button:$('#calendar-batch'),getState:()=>state,visibleTasks:()=>planner.calendarTasks(),visibleEvents:shownCalendarEvents,startDay:leadingPlannerDay,notify:confirmChange,
-  reasonField:moveReasonField(),save:(changes,reason)=>confirmBookingDisplacement(changes)&&commitCalendarCopies(changes,reason)});
+  reasonField:moveReasonField(),compare:compareCalendarMove,comparisonMarkup:moveDayMarkup,
+  save:(changes,reason)=>confirmBookingDisplacement(changes)&&commitCalendarCopies(changes,reason)});
 function commitCalendarCopies(changes,moveReason){
     const previous={tasks:state.tasks,calendarEvents:state.calendarEvents};
     Object.assign(state,changes);
@@ -11249,40 +11251,42 @@ function moveReasonField(value=''){
     <input type="text" name="moveReason" list="calendar-move-reasons" maxlength="${moveReasonLimit}" value="${escape(value)}"
       placeholder="Choose or type a reason" autocomplete="off"></label>`;
 }
-function dropPlacement(task,drag,date,start){
+function dropPlacement(task,drag,date,start,scope){
   const slot=drag.move||drag.block?calendarTaskBlock(task,drag.block,drag.occurrence):null;
   if((drag.block||drag.move)&&(!slot||slot.pinned))return null;
   const replacing=drag.move||drag.block?{taskId:task.id,blockId:drag.block||null,occurrence:drag.occurrence}:null;
-  return {date,start,minutes:slot?.minutes||task.estimate||60,replacing};
+  return {date,start,minutes:slot?.minutes||task.estimate||60,replacing,seriesMove:scope==='series'};
 }
 function scheduleDropMarkup(){
-  const {drag,date,start}=pendingDrop;
+  const {drag,date,start,scope}=pendingDrop;
   const task=state.tasks.find(item=>item.id===drag.task);
-  const placement=task&&dropPlacement(task,drag,date,start);
+  const placement=task&&dropPlacement(task,drag,date,start,scope);
   const preview=placement&&schedulePreview(placement,task);
-  const heading=header('CALENDAR',placement?.replacing?'Review this move':'Review this block');
+  const heading=header('CALENDAR',scope==='series'?'Review series move':placement?.replacing?'Review this move':'Review this block');
   if(!preview)return `${heading}<p>This task or block is unavailable.</p>`;
   pendingDrop.overlaps=preview.overlaps;
   pendingDrop.displacement=displacementKey(preview.displaced);
+  pendingDrop.comparison=JSON.stringify(preview.comparison);
   pendingDrop.minutes=placement.minutes;
   return `${heading}<p><strong>${escape(task.text)}</strong><br>${shortScheduleDate(date)} · ${timeLabel(start)} · ${minutesLabel(placement.minutes)}</p>
+    ${moveDayMarkup(preview.comparison)}
     <div class="schedule-preview">${preview.markup}</div>
     <form id="schedule-drop-form">${placement.replacing?moveReasonField(pendingDrop.reason):''}
       <div class="panel-actions"><button type="button" class="text-button close-panel">Cancel</button>
-      <button type="submit" class="panel-primary">${preview.overlaps.length?'Save with overlap':placement.replacing?'Move block':'Schedule block'}</button></div></form>`;
+      <button type="submit" class="panel-primary">${scope==='series'?'Move series':preview.overlaps.length?'Save with overlap':placement.replacing?'Move block':'Schedule block'}</button></div></form>`;
 }
 function saveScheduleDrop(form){
-  const {drag,date,start,minutes,overlaps,displacement}=pendingDrop;
+  const {drag,date,start,minutes,overlaps,displacement,comparison,scope}=pendingDrop;
   const reason=form.elements.moveReason?.value;
   pendingDrop.reason=reason;
   const task=state.tasks.find(item=>item.id===drag.task);
-  const placement=task&&dropPlacement(task,drag,date,start);
+  const placement=task&&dropPlacement(task,drag,date,start,scope);
   const preview=placement&&schedulePreview(placement,task);
   if(!preview||placement.minutes!==minutes||JSON.stringify(preview.overlaps)!==JSON.stringify(overlaps)||
-    displacementKey(preview.displaced)!==displacement){
+    displacementKey(preview.displaced)!==displacement||JSON.stringify(preview.comparison)!==comparison){
     refreshPanel();announce('The schedule changed. Review the updated placement.');return;
   }
-  commitCalendarDrop(task,drag,date,start,undefined,reason);
+  commitCalendarDrop(task,drag,date,start,scope,reason);
 }
 function onCalendarDrop(event){
   if(workspace==='calendar'&&scheduleLayer==='actual')return;
@@ -11332,7 +11336,11 @@ function commitCalendarDrop(task,drag,date,minute,scope,reason){
       const current=state.tasks.find(item=>item.id===task.id);
       if(!current)return;
       if(choice==='following')openFollowingTask(current,calendarScroll,drag.occurrence,{date,time:timeValue(minute),reason});
-      else commitCalendarDrop(current,drag,date,minute,choice,reason);
+      else if(choice==='series'&&activePanel==='schedule-drop'){
+        pendingDrop.scope='series';
+        refreshPanel();
+        $('#panel-title')?.focus({preventScroll:true});
+      }else commitCalendarDrop(current,drag,date,minute,choice,reason);
     },task);
     return;
   }
@@ -11630,7 +11638,54 @@ function deadlineBookingWarning(task,date,start,minutes){
   return finishesAfterDeadline(task,end)?`Block ends after the deadline (${taskDeadlineLabel(task)}).`:'';
 }
 function schedulePreviewRegion(){
-  return '<div class="schedule-preview" data-schedule-preview aria-live="polite" hidden></div>';
+  return '<div data-move-day-comparison></div><div class="schedule-preview" data-schedule-preview aria-live="polite" hidden></div>';
+}
+function compareCalendarMove(changes){
+  const tasks=gardenTasks();
+  return calendarMoveComparison({tasks,events:state.calendarEvents},
+    {tasks:changes.tasks?gardenTasks(changes.tasks):tasks,events:changes.calendarEvents||state.calendarEvents},
+    new Date(),{availability:state.availability,ritualSchedules:state.ritualSchedules,cutoff:schedulingCutoff(),cooldown:state.planningCooldown});
+}
+function moveDayMarkup(days){
+  if(!days?.length)return '';
+  const rows=days.map(({day,bookedBefore,bookedAfter,allDay,deadlines,gaps},index)=>`<article>
+    <header><h4>${index?'Tomorrow':'Today'}</h4><span>${shortScheduleDate(day)}</span></header>
+    <p class="move-booked"><strong>${minutesLabel(bookedAfter)}</strong> booked${bookedBefore!==bookedAfter?` <small>was ${minutesLabel(bookedBefore)}</small>`:''}</p>
+    ${allDay?`<p>${allDay} all-day ${allDay===1?'event':'events'}</p>`:''}
+    <h5>Open gaps</h5>
+    ${gaps.length?`<ul>${gaps.map(({start,end})=>`<li><strong>${timeLabel(start)}–${timeLabel(end)}</strong> <span>${minutesLabel(end-start)}</span></li>`).join('')}</ul>`:'<p>No open time in planning hours.</p>'}
+    <h5>Deadlines</h5>
+    ${deadlines.length?`<ul>${deadlines.map(({text,deadlineTime})=>`<li><strong>${escape(text)}</strong> <span>${deadlineTime===1440?'End of day':timeLabel(deadlineTime)}</span></li>`).join('')}</ul>`:'<p>No open deadlines.</p>'}
+  </article>`).join('');
+  return `<section class="move-day-comparison" aria-label="Today and Tomorrow after the move">
+    <h3>After the move</h3><div class="move-day-columns">${rows}</div>
+    <p>Booked time counts overlapping blocks once. Open gaps respect your planning cutoff, availability, and buffers.</p>
+  </section>`;
+}
+function updateMoveDayPreview(form,days){
+  const region=form.querySelector('[data-move-day-comparison]');
+  if(!region)return;
+  const markup=moveDayMarkup(days);
+  if(region.innerHTML!==markup)region.innerHTML=markup;
+}
+function compareScheduledTaskMove({date,start,minutes,replacing,seriesDraft,seriesMove}){
+  if(!replacing)return null;
+  const current=state.tasks.find(item=>item.id===replacing.taskId);
+  const occurrence=replacing.occurrence||(replacing.blockId?current?.blocks?.find(item=>item.id===replacing.blockId)?.date:current?.date);
+  if(!current||!occurrence||!calendarTaskBlock(current,replacing.blockId,occurrence))return null;
+  const updated=structuredClone(current);
+  if(seriesMove){
+    scheduleTask(updated,date,start);
+    updated.seriesSchedules=[];
+  }else if(seriesDraft){
+    Object.assign(updated,seriesDraft);
+    const occurrenceEdit=Boolean(taskDraft?.seriesOccurrence);
+    if((occurrenceEdit?['date','repeat','repeatEvery']:['date','time','repeat','repeatEvery'])
+      .some(key=>updated[key]!==current[key]))updated.occurrenceTimes={};
+    if(current.seriesSchedules?.length&&(updated.repeat==='none'||occurrenceEdit&&
+      ['date','time','repeat','repeatEvery','estimate'].some(key=>updated[key]!==current[key])))updated.seriesSchedules=[];
+  }else moveTimedTaskBlock(updated,occurrence,replacing.blockId,date,[{to:start,minutes}]);
+  return compareCalendarMove({tasks:state.tasks.map(task=>task===current?updated:task)});
 }
 function bookingDisplacement(changes,{before,ignoreTaskIds,replacing}={}){
   const archived=new Set(state.projects.filter(project=>project.archived).map(project=>project.id));
@@ -11679,12 +11734,13 @@ function schedulePreview(placement,task){
   const markup=`${displacementMarkup(displaced)}${warning?`<p class="deadline-block-warning">${escape(warning)}</p>`:''}<p><strong>${minutesLabel(freeAfter)} free</strong> ${when} until ${timeLabel(cutoff)}.</p>
     <p>${usesFreeMinutes?`Uses ${minutesLabel(usesFreeMinutes)} of open time.`:'Uses none of the remaining open time.'}</p>
     ${list?`<p class="schedule-overlap-heading">Overlaps ${overlaps.length} ${overlaps.length===1?'commitment':'commitments'}</p><ul>${list}</ul><p>Saving keeps the overlap.</p>`:'<p>No timed overlaps.</p>'}`;
-  return {markup,overlaps,displaced};
+  const comparison=compareScheduledTaskMove(placement);
+  return {markup,overlaps,displaced,comparison};
 }
 function previewTaskSchedule(task,replacing){
   if(!task.date||!task.time)return null;
   const date=nextTaskDate(task,new Date(task.date+'T00:00:00'),true);
-  return date?schedulePreview({date,start:timeMinutes(task.time),minutes:task.estimate||60,replacing},task):null;
+  return date?schedulePreview({date,start:timeMinutes(task.time),minutes:task.estimate||60,replacing,seriesDraft:task},task):null;
 }
 function tomorrowScheduleButton(){
   return '<button type="button" class="schedule-tomorrow" data-schedule-tomorrow>Tomorrow</button>';
@@ -11718,8 +11774,8 @@ function updateScheduleEditor(form){
   }
   let preview=null;
   if(fields.time.value&&date){
-    const replacing=task&&(isTask||editingBlockId||blockDraft?.originalOccurrence)?
-      {taskId:task.id,blockId:isTask?null:editingBlockId||null,...(!isTask&&blockDraft?.originalOccurrence?{occurrence:blockDraft.originalOccurrence}:{})}:null;
+    const occurrence=isTask?task?.date:blockDraft?.originalOccurrence||task?.blocks?.find(item=>item.id===editingBlockId)?.date;
+    const replacing=task&&occurrence?{taskId:task.id,blockId:isTask?null:editingBlockId||null,occurrence}:null;
     preview=isTask
       ?previewTaskSchedule({id:task?.id,date,time:fields.time.value,estimate:minutes,deadline:fields.deadline.value,deadlineTime:fields.deadlineTime.value,repeat:fields.repeat.value,repeatEvery:Number(fields.repeatEvery.value)},replacing)
       :schedulePreview({date,start:timeMinutes(fields.time.value),minutes,replacing},task);
@@ -11728,6 +11784,7 @@ function updateScheduleEditor(form){
   region.hidden=!preview;
   const markup=preview?.markup||'';
   if(region.innerHTML!==markup)region.innerHTML=markup;
+  updateMoveDayPreview(form,preview?.comparison);
   if(isTask){
     fields.tentative.disabled=!fields.time.value;
     fields.deadlineTime.disabled=!fields.deadline.value;
@@ -13044,7 +13101,8 @@ function refreshFollowingTask(form){
     [...(task.excludedDays||[]),...(task.pinnedOccurrences||[]),...Object.keys(task.occurrenceTimes||{}),
       ...Object.keys(task.occurrenceMinutes||{}),...(task.blocks||[]).map(block=>block.taskDay||block.date)],
     day=>timing(task,day),day=>timing(updated,day));
-  if(preview.innerHTML!==changes)preview.innerHTML=changes;
+  const markup=moveDayMarkup(compareCalendarMove({tasks:state.tasks.map(item=>item===task?updated:item)}))+changes;
+  if(preview.innerHTML!==markup)preview.innerHTML=markup;
 }
 function saveFollowingTask(form){
   const plan=followingTaskPlan(form);
@@ -13286,6 +13344,7 @@ function calendarEventEditor(){
       ${event||source?.date?moveReasonField():''}
       <details class="event-advanced" data-event-planning ${type==='task'?'hidden':''}><summary>Planning options</summary>${eventBufferFields(event,allDay)}${flexibilityFields(event?.flexibility)}</details>
       <p class="event-error" role="alert" hidden></p>
+      <div data-move-day-comparison></div>
       <div data-booking-displacement role="status" tabindex="-1"></div>
       ${!event&&!source?taskCaptureMatchRegion():''}
       ${following?'<div class="series-preview" data-series-preview aria-live="polite"></div>':''}
@@ -13343,11 +13402,12 @@ function previewCalendarDisplacement(form){
     draft=calendarEventFromFields({...fields,title:fields.title||'Proposed block',allDay,
       ...(task?{bufferBefore:0,bufferAfter:0}:{})},'booking-preview');
   }catch{/* A partially filled date or time has no preview yet. */}
-  if(!draft){updateBookingDisplacement(region,[]);return;}
+  if(!draft){updateBookingDisplacement(region,[]);updateMoveDayPreview(form,null);return;}
   const events=state.calendarEvents.filter(item=>item!==original);
   if(original&&scope==='following'){
     const split=splitFollowingEvent(original,draft,day);
-    if(split)events.push(split.earlier,split.following);
+    if(!split){updateBookingDisplacement(region,[]);updateMoveDayPreview(form,null);return;}
+    events.push(split.earlier,split.following);
   }else if(original&&scope==='occurrence'){
     events.push({...original,excludedDays:[...(original.excludedDays||[]),day]});
     delete draft.repeat;
@@ -13362,6 +13422,9 @@ function previewCalendarDisplacement(form){
   updateBookingDisplacement(region,bookingDisplacement({calendarEvents:events},{
     replacing:source?{taskId:source.id,blockId:null}:null,ignoreTaskIds:[source?.id]
   }));
+  const proposedTasks=source?state.tasks.map(item=>item===source?
+    {...item,date:fields.startDay,time:'',deadline:fields.deadline||item.deadline,deadlineTime:fields.deadlineTime||''}:item):undefined;
+  updateMoveDayPreview(form,original||source?.time?compareCalendarMove({calendarEvents:events,tasks:proposedTasks}):null);
 }
 function refreshFollowingEvent(form){
   const preview=form.querySelector('[data-series-preview]');

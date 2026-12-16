@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import {finishesAfterDeadline} from '../dist/task-deadline.js';
 import assert from 'node:assert/strict';
 import {addTaskBlock,applyCalendarReplan,calendarTaskBlock,releaseTentativeTaskBooking,replanToday,calendarBlocks,calendarFocusKey,focusTaskQueue,planningEventRanges,tasksWithinTime,timeValue} from '../dist/calendar.js';
-import {displacedDeadlineWork,afternoonReflow,agendaConflicts,agendaGaps,applyDisplacedFocus,breakReturnWindow,catchUpWork,compareStudyWeeks,displacedFocusPlan,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,morningFallbackPlan,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
+import {calendarMoveComparison,displacedDeadlineWork,afternoonReflow,agendaConflicts,agendaGaps,applyDisplacedFocus,breakReturnWindow,catchUpWork,compareStudyWeeks,displacedFocusPlan,draftCatchUp,draftStudyWeek,examStudyBlocks,focusPlanGaps,forecastDeadline,morningFallbackPlan,nextGapForBlock,openingChoices,planDeadline,projectHealth,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from '../dist/scheduling.js';
 import {completeTask,createsDependencyCycle,dependentsWaitingOnlyOn,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {loadRitualSchedules} from '../dist/daily-rituals.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
@@ -10,6 +10,34 @@ import {calendarTaskLinks} from '../dist/project-planning.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('Calendar move comparison updates both days, unions booked hours, and leaves buffers out of gaps',()=>{
+  const today='2026-11-11',tomorrow='2026-11-12';
+  const lab={id:'lab',text:'Lab report',date:today,time:'14:00',estimate:60,deadline:today,deadlineTime:'16:00'};
+  const paper={id:'paper',text:'Read paper',deadline:tomorrow};
+  const done={id:'done',text:'Submitted',deadline:tomorrow,done:true};
+  const events=[
+    {...event('Class',date(11,14,30),date(11,15,30)),bufferBefore:20,bufferAfter:30},
+    event('Meeting',date(12,10),date(12,11))
+  ];
+  const before={tasks:[lab,paper,done],events};
+  const after={tasks:[{...lab,date:tomorrow,time:'09:30'},paper,done],events};
+  const [first,second]=calendarMoveComparison(before,after,date(11,14),{cutoff:1080,cooldown:10});
+  assert.deepEqual(
+    [first.day,first.bookedBefore,first.bookedAfter,first.gaps,first.deadlines],
+    [today,90,60,[{start:840,end:850},{start:960,end:1080}],[{id:'lab',text:'Lab report',deadlineTime:960}]]
+  );
+  assert.deepEqual(
+    [second.day,second.bookedBefore,second.bookedAfter,second.gaps,second.deadlines],
+    [tomorrow,60,90,[{start:540,end:560},{start:670,end:1080}],[{id:'paper',text:'Read paper',deadlineTime:1440}]]
+  );
+  const holiday={day:tomorrow,endDay:'2026-11-13',title:'All-day event'};
+  const allDay=calendarMoveComparison(before,{...after,events:[...events,holiday]},date(11,14))[1];
+  assert.equal(allDay.allDay,1);
+  assert.equal(allDay.bookedAfter,90);
+  assert.deepEqual(allDay.gaps,[]);
+  assert.equal(lab.date,today);
+});
 
 test('Replan compares held and released time and only names bookings selected moves need',()=>{
   const day='2026-11-11',now=date(11,16);
