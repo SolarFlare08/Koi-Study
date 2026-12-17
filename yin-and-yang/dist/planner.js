@@ -25,6 +25,7 @@ import {projectVisitChanges,projectVisitSnapshot,readProjectVisit,saveProjectVis
 import {weeklyOverruns} from './weekly-overruns.js';
 import {applyWeeklyEdit,deferredStepLimit,fixedDeferredDraft,nextDeferredBooking,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from './weekly-next-edits.js';
 import {loadWeeklyDecision,repairWeeklyDecision,reviewWeeklyDecision,weeklyDecisionChanges} from './weekly-review-decision.js';
+import {createPrerequisiteForecast,prerequisiteForecastTime} from './prerequisite-forecast.js';
 import {calendarMovesInReviewWeek,taskMovesInReviewWeek} from './plan-history.js';
 
 const views={search:'Search',inbox:'Inbox',today:'Today',upcoming:'Upcoming',review:'Weekly review',workload:'Workload',health:'Project health',bundles:'Task bundles',waiting:'Waiting for',filters:'Filters & Labels',reporting:'Reporting'};
@@ -67,7 +68,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   const openWeeklyPrint=installWeeklyReviewPrint({dialog:$('#weekly-print-dialog'),storage,getState,getTasks:activeTasks});
   let view='today', selection='', layout='list', query='', date=new Date(), quick=null, expanded=new Set(), dialogAnchor=null;
   let parkedPlanner=null, calendarLayout='calendar', calendarProject='all';
-  let reviewWeek=new Date();
+  let reviewWeek=new Date(),blockedTaskForecast;
   let weeklyEditSelection='',weeklyEditChoices=new Map(),weeklyEditBaseline;
   let deferredEdit=null,deferredSlotSignature,weeklyDecisionSignature;
   let reviewTimeKind='';
@@ -208,9 +209,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const time=dateLabel&&scheduledTaskTime(task,dateLabel);
     const labels=(task.labels||[]).map(label=>`<button type="button" class="planner-label" data-planner-view="label" data-value="${escape(label)}">%${escape(label)}</button>`).join('');
     const subtasks=task.subtasks||[], done=subtasks.filter(sub=>sub.done).length;
-    const waiting=!complete&&task.prerequisiteIds?.length
-      ?unfinishedPrerequisites(task,new Map(state().tasks.map(item=>[item.id,item])))
-      :[];
+    const forecast=!complete&&task.prerequisiteIds?.length?blockedTaskForecast(task,current):null;
+    const waiting=forecast?.rows.filter(({task:item})=>task.prerequisiteIds.includes(item.id)).map(({task:item})=>item)||[];
     return `<article class="planner-task${complete?' planner-task-done':''}" data-task="${escape(task.id)}" ${taskColorAttributes(taskDisplayColor(task,state().taskTypeCatalog))} data-occurrence="${escape(current)}" data-priority="${priority}" draggable="${!task.skipped&&!dropped}">
       <button type="button" class="planner-check" data-complete-task aria-pressed="${complete}" aria-label="${dropped?'Dropped':task.skipped?'Skipped':complete?'Reopen':'Complete'} ${title}" ${task.skipped||dropped?'disabled':''}>${task.skipped||dropped?'↷':complete?'✓':''}</button>
       <div class="planner-task-copy">
@@ -230,7 +230,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
           ${task.comments?.length?`<span>${task.comments.length} ${task.comments.length===1?'comment':'comments'}</span>`:''}
           ${labels}
         </div>
-        ${waiting.length?`<p class="task-waiting">Waiting on ${escape(waiting.map(item=>item.text).join(', '))}</p>`:''}
+        ${waiting.length?`<p class="task-waiting">Waiting on ${escape(waiting.map(item=>item.text).join(', '))}</p>
+          <p class="prerequisite-forecast-summary">${forecast.readyAt?`Could start ${escape(prerequisiteForecastTime(forecast.readyAt))}`:'Start time uncertain'}${forecast.risk?` <strong class="prerequisite-deadline-risk">· Deadline at risk</strong>`:''}</p>`:''}
         ${!complete&&task.waitingFor?`<p class="task-waiting">Waiting for ${escape(task.waitingFor.subject)}${task.waitingFor.followUp?` · Follow up ${plainDate(task.waitingFor.followUp)}`:''}</p>`:''}
         ${subtasks.length?`<details class="planner-subtasks" ${expanded.has(task.id)?'open':''}><summary>${done}/${subtasks.length} subtasks${rubricSummary(subtasks)?' · '+rubricSummary(subtasks):''}</summary>${subtasks.map(sub=>`<label><input type="checkbox" data-planner-subtask="${escape(sub.id)}" ${sub.done?'checked':''}> <span>${escape(sub.text)}${rubricPoints(sub.points)!==null?` <small>· ${rubricPoints(sub.points)} pts</small>`:''}</span></label>`).join('')}</details>`:''}
       </div>
@@ -1095,6 +1096,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     }).join('')||'<p>Nothing is waiting. Add a Waiting for detail in any task editor.</p>'}</div>`;
   }
   function renderContent() {
+    blockedTaskForecast=createPrerequisiteForecast(state());
     const left=content.scrollLeft, top=content.scrollTop;
     const columns=[...content.querySelectorAll('.planner-column-body')].map(column=>column.scrollTop);
     const tasks=matchingTasks();

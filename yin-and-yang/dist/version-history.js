@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.45',date:'2026-12-17',title:'Forecast when blocked tasks can start',changes:[
+    'Planner and the task editor use unfinished prerequisites’ bookings to estimate when a blocked task could start. See what is still missing and flag deadlines with too little room for the remaining work.'
+  ]},
   {version:'7.1.44',date:'2026-12-17',title:'Repair a saved Weekly Review decision',changes:[
     'See what changed since saving a decision, including new conflicts and changed bookings. Load the nearest workable time into the saved draft and review it before applying.'
   ]},

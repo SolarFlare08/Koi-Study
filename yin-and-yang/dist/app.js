@@ -72,6 +72,7 @@ import {installCommandPrompt} from './command-prompt.js';
 import {summarizeWeek,weeklyStudySummary} from './weekly-planning.js';
 import {installHelp} from './help.js';
 import {appVersion,installVersionHistory} from './version-history.js';
+import {createPrerequisiteForecast,prerequisiteForecastTime,prerequisiteRiskText} from './prerequisite-forecast.js';
 import {deadlinePassed,finishesAfterDeadline,taskDeadlineTime} from './task-deadline.js';
 import {calendarMoveComparison,displacedDeadlineWork,afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,focusSpentOnTask,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
@@ -6575,6 +6576,24 @@ async function syncNativeCaptures(){
   }catch{ /* The app keeps working while the local server reconnects. */ }
   finally{syncingCaptures=false;}
 }
+function prerequisiteForecastMarkup(task){
+  if(!task?.prerequisiteIds?.length)return '';
+  const forecast=createPrerequisiteForecast(state)(task);
+  if(!forecast)return '';
+  const {readyAt,hold,overlap,rows,tentative,unestimated}=forecast;
+  const risk=prerequisiteRiskText(forecast);
+  return `<section class="prerequisite-forecast" aria-label="Prerequisite forecast">
+    <h3>${readyAt?`Could start ${escape(prerequisiteForecastTime(readyAt))}`:'Start time uncertain'}</h3>
+    <p>${readyAt?'Based on when the unfinished prerequisites are booked to finish.':
+      overlap?'Prerequisite bookings overlap. Review those blocks to estimate a start.':
+        hold?escape(hold)+'.':'Some prerequisites need more booked time or have a separate hold.'}</p>
+    ${risk?`<p class="prerequisite-deadline-risk"><strong>Deadline at risk</strong> · ${escape(risk)}</p>`:''}
+    ${!risk&&forecast.deadline&&forecast.need===null?'<p>Add an estimate to check how much time is needed before the deadline.</p>':''}
+    ${tentative||unestimated?`<p>${tentative?'Includes tentative time. ':''}${unestimated?'For work without an estimate, the forecast assumes the booked time is enough.':''}</p>`:''}
+    <ul>${rows.map(row=>`<li><strong>${escape(row.task.text)}</strong> · ${row.finish?`Booked through ${escape(prerequisiteForecastTime(row.finish))}`:
+      escape(row.reason+(row.missing?` · ${minutesLabel(row.missing)} still needs a booking`:''))}</li>`).join('')}</ul>
+  </section>`;
+}
 function taskDependencies(values){
   const selected=new Set(values.prerequisiteIds || []);
   const tasks=state.tasks.filter(task=>task.id!==values.id);
@@ -6582,6 +6601,7 @@ function taskDependencies(values){
     Number(a.done)-Number(b.done) || a.text.localeCompare(b.text));
   return `<details class="task-detail-property task-dependencies" ${selected.size?'open':''}>
     <summary>Waiting on${selected.size?` <small>· ${selected.size}</small>`:''}</summary>
+    <div data-prerequisite-forecast></div>
     ${tasks.length?`<label class="sr-only" for="prerequisite-search">Find prerequisite tasks</label>
       <input type="search" id="prerequisite-search" placeholder="Find a task…">
       <div class="prerequisite-options">${tasks.map(task=>`<label data-prerequisite-name="${escape(task.text.toLowerCase())}">
@@ -11767,6 +11787,16 @@ function setScheduleTomorrow(form){
   }
   announce('Date set to tomorrow. Save to confirm.');
 }
+function updatePrerequisiteForecast(form,task=state.tasks.find(item=>item.id===editingTaskId)){
+  const output=form.querySelector('[data-prerequisite-forecast]');
+  if(!output)return;
+  const fields=form.elements;
+  const prerequisites=[...form.querySelectorAll('[name="prerequisite"]:checked')].map(item=>item.value);
+  const markup=prerequisites.length?prerequisiteForecastMarkup({...task,id:task?.id||'',prerequisiteIds:prerequisites,
+    estimate:fields.estimate.valueAsNumber,deadline:fields.deadline.value,deadlineTime:fields.deadlineTime.value,
+    startAfter:fields.startAfter.value,snoozedUntil:fields.snoozedUntil.value,repeat:fields.repeat.value}):'';
+  if(output.innerHTML!==markup)output.innerHTML=markup;
+}
 function updateScheduleEditor(form){
   const fields=form.elements;
   const isTask=form.id==='task-editor-form';
@@ -11806,6 +11836,7 @@ function updateScheduleEditor(form){
     cautiousEstimate.setCustomValidity(rangeError);
     estimateError.hidden=!rangeError;
     if(estimateError.textContent!==rangeError)estimateError.textContent=rangeError;
+    updatePrerequisiteForecast(form,task);
     const exceeds=estimate.validity.valid&&minimumUsefulMinutes.validity.valid&&minimumUsefulMinutes.valueAsNumber>estimate.valueAsNumber;
     const warningText=exceeds?`${minimumUsefulMinutes.value} min to get started exceeds the ${estimate.value} min estimate.`:'';
     warning.hidden=!exceeds;
@@ -14951,7 +14982,9 @@ root.addEventListener('change',event=>{
   }
   if(form?.matches('#task-editor-form,#block-editor-form')&&
     ['date','time','estimate','cautiousEstimate','minimumUsefulMinutes','minutes','deadline','deadlineTime','startAfter','repeat'].includes(event.target.name))updateScheduleEditor(form);
-  if(event.target.name==='prerequisite')$('#prerequisite-error').hidden=true;
+  if(event.target.name==='prerequisite'){
+    $('#prerequisite-error').hidden=true;updatePrerequisiteForecast(form);
+  }
   if(form?.id==='replan-form'||form?.id==='replan-cutoff-form')updateReplanApply();
   if(form?.id==='ritual-schedules-form'&&event.target.matches('[data-ritual-placement]')){
     const row=event.target.closest('[data-ritual-settings]'),timed=event.target.value==='timed';

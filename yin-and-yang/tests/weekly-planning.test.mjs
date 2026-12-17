@@ -8,10 +8,51 @@ import {replayBlocks,replaySessions} from '../dist/focus-replay.js';
 import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
 import {applyBackupRestore,createBackup,planBackupRestore,readBackup} from '../dist/backup.js';
 import {loadWeeklyDecision,repairWeeklyDecision,reviewWeeklyDecision,weeklyDecisionChanges} from '../dist/weekly-review-decision.js';
+import {createPrerequisiteForecast} from '../dist/prerequisite-forecast.js';
 import {freshState,loadState} from '../dist/state.js';
 import {loadGardenSchedule,scheduledAppearance} from '../dist/garden-appearance.js';
 import {applyWeeklyEdit,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from '../dist/weekly-next-edits.js';
 import {calendarMovesInReviewWeek,recordPlanChanges,snapshotPlan,taskMovesInReviewWeek} from '../dist/plan-history.js';
+
+test('prerequisite forecast follows linked bookings through a chain and flags a tight exact deadline',()=>{
+  const now=new Date('2026-12-17T09:00:00'),day='2026-12-17',state=freshState();
+  const task=(id,extra)=>({id,text:id,done:false,repeat:'none',date:day,bookingRhythm:'uninterrupted',...extra});
+  state.planningCooldown=0;
+  state.tasks=[
+    task('research',{time:'10:00',estimate:60}),
+    task('outline',{time:'11:00',estimate:60,prerequisiteIds:['research']}),
+    task('report',{estimate:60,deadline:day,deadlineTime:'12:40',prerequisiteIds:['outline']})
+  ];
+  const result=createPrerequisiteForecast(state,now)(state.tasks[2]);
+  assert.equal(result.readyAt,+new Date(day+'T12:00:00'));
+  assert.equal(result.room,40);
+  assert.equal(result.risk,'short');
+  assert.deepEqual(result.rows.map(row=>row.task.id),['outline','research']);
+  state.tasks[2].deadlineTime='11:59';
+  assert.equal(createPrerequisiteForecast(state,now)(state.tasks[2]).risk,'late');
+  state.tasks[0].done=true;
+  assert.deepEqual(createPrerequisiteForecast(state,now)(state.tasks[2]).rows.map(row=>row.task.id),['outline']);
+});
+
+test('prerequisite forecast does not assume overlapping or partly booked work will finish',()=>{
+  const now=new Date('2026-12-17T09:00:00'),day='2026-12-17',state=freshState();
+  state.tasks=[
+    {id:'a',text:'A',estimate:50,date:day,time:'10:00',occurrenceMinutes:{[day]:60}},
+    {id:'b',text:'B',estimate:25,date:day,time:'10:30',occurrenceMinutes:{[day]:30}},
+    {id:'next',text:'Next',estimate:30,prerequisiteIds:['a','b']}
+  ];
+  let result=createPrerequisiteForecast(state,now)(state.tasks[2]);
+  assert.equal(result.readyAt,null);
+  assert.equal(result.overlap,true);
+  state.tasks[1].time='11:00';
+  state.tasks[0].estimate=65;
+  result=createPrerequisiteForecast(state,now)(state.tasks[2]);
+  assert.equal(result.readyAt,null);
+  assert.equal(result.rows.find(row=>row.task.id==='a').missing,15);
+  state.history=[{id:'focus',mode:'focus',outcome:'completed',taskId:'a',focusMs:15*60000,finishedAt:+now}];
+  result=createPrerequisiteForecast(state,now)(state.tasks[2]);
+  assert.equal(result.readyAt,+new Date(day+'T11:30:00'));
+});
 
 test('a saved weekly estimate survives Planner restore and is checked against new commitments',()=>{
   const state=freshState(),now=new Date('2026-12-05T14:00'),from='2026-12-07';

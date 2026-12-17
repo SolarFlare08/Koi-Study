@@ -633,9 +633,11 @@ export const helpTopics = [
       'Expand `Waiting on` in the task editor. Search for and check each prerequisite, such as “Finish the analysis.”',
       'Choose `Save task`. Planner shows which tasks it’s waiting for. You can reserve time for it in Calendar.',
       'Finish the last prerequisite to see the dependent task under `Tasks unlocked` in Garden. Choose `Start focus`, `Book` to review a Calendar slot, or `Leave in Planner` to dismiss the notice and keep the task open. Other holds and active focus sessions still apply.',
+      'A blocked task in Planner shows when it could start. Open Waiting on in the task editor to see which bookings are driving the forecast, including prerequisites further up the chain. Unbooked work, overlapping bookings, and separate holds can leave the start uncertain.',
+      'Deadline at risk appears if the prerequisites run past the deadline or the available planning time is shorter than the task’s remaining estimate. An exact deadline time is used when set.',
       'To remove a prerequisite, open the editor, uncheck it, and save.'],
     tip:'A recurring prerequisite counts as finished after one completed occurrence. Planner prevents loops where tasks would wait on each other.',
-    action:'planner', actionLabel:'Open Planner', related:['tasks','focus-queue','deadline-plan'], keywords:'blocked dependency dependencies order unlock'
+    action:'planner', actionLabel:'Open Planner', related:['tasks','focus-queue','deadline-plan'], keywords:'blocked dependency dependencies order unlock could start prerequisite forecast deadline at risk'
   },
   {
     id:'repeat', group:'Tasks & projects', title:'Make a task repeat',

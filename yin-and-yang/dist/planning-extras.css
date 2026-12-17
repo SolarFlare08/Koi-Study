@@ -2326,3 +2326,17 @@ button.project-context-item:hover { color: var(--planner-accent); }
   border: 1px solid var(--surface-control-line);
   border-radius: 6px;
 }
+
+.prerequisite-forecast {
+  margin-block: 8px;
+  padding: 9px;
+  border: 1px solid var(--surface-line);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+.prerequisite-forecast h3 { margin: 0 0 4px; font-size: 13px; }
+.prerequisite-forecast p { margin: 4px 0; }
+.prerequisite-forecast ul { margin: 6px 0 0; padding-inline-start: 16px; }
+.prerequisite-forecast li + li { margin-top: 3px; }
+.prerequisite-deadline-risk { color: var(--surface-danger); }
