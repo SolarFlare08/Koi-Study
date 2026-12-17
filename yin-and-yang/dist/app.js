@@ -3,7 +3,7 @@ import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveni
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, taskCheckoffBooking, changesPinnedSchedule, releaseTentativeTaskBooking, setTentativeTaskBooking, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue} from './calendar.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, applyReplanAlternative, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, taskCheckoffBooking, changesPinnedSchedule, releaseTentativeTaskBooking, setTentativeTaskBooking, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
 import {actualScheduleSessions,checkedOffSessions,checkoffCreditLabels,editCheckedOffTime,setCheckedOffCredit,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
@@ -12500,6 +12500,27 @@ function applyTradeoff(index){
   $('[data-open-tradeoffs]')?.focus({preventScroll:true});
   confirmChange(option.move?`Scheduled ${task.text} and moved ${option.move.title}.`:`Scheduled ${task.text}.`,undo);
 }
+function replanAlternativesMarkup(plan){
+  if(!plan.alternatives?.length)return '';
+  const labels={first:'Shorten to a first step',split:'Split the block',optional:'Move an optional block'};
+  const times=move=>`${move.day===plan.day?'Today':'Tomorrow'} · ${move.parts.map(({to,minutes})=>
+    `${timeLabel(to)}–${timeLabel(to+minutes)}`).join(' + ')}`;
+  return `<section class="replan-alternatives" aria-labelledby="replan-alternatives-title">
+    <h3 id="replan-alternatives-title">Make room today</h3>
+    <p>Each option applies on its own. Your other suggested moves stay pending.</p>
+    ${plan.alternatives.map((block,index)=>`<details>
+      <summary><strong>${escape(block.title)}</strong> <small>${timeLabel(block.from)}–${timeLabel(block.from+block.minutes)} originally · ${block.choices.length} ${block.choices.length===1?'option':'options'}</small></summary>
+      <div class="replan-alternative-options">${block.choices.map((choice,option)=>{
+        const {kind,move,displaced,remaining,step}=choice;
+        const releases=replanReleases([move,move.continuation,displaced].filter(Boolean));
+        return `<article><h4>${labels[kind]}</h4><p>${times(move)}${move.continuation?`<br>${times(move.continuation)}`:''}</p>
+          ${remaining?`<p>${step?`First step · ${escape(step)}. `:''}${minutesLabel(remaining)} of this booking stays unscheduled. The task stays open and keeps its estimate.</p>`:''}
+          ${displaced?`<p>Moves <strong>${escape(displaced.title)}</strong> from today at ${timeLabel(displaced.from)} to ${times(displaced).replace(' · ',' at ')}.</p>`:''}
+          ${releases.length?`<p>Releases ${releases.map(item=>`${escape(item.title)} · ${escape(undoEventTime(item))}`).join(', ')}.</p>`:''}
+          <button type="button" data-replan-alternative="${index}:${option}" aria-label="Apply ${labels[kind].toLowerCase()} for ${escape(block.title)}">Apply this option</button></article>`;
+      }).join('')}</div></details>`).join('')}
+  </section>`;
+}
 function replanMarkup(){
   const {day,moves,unplaced,pinned=[],lostFrom,lostUntil}=replanPreview;
   const tentativeControls=replanHeld.tentative?.length?`<section class="replan-tentative">
@@ -12541,6 +12562,7 @@ function replanMarkup(){
     </form>
     ${tentativeControls}
     ${rest}
+    ${replanAlternativesMarkup(replanPreview)}
     ${moves.length?'<p>Choose which blocks to move. Each keeps its original duration.</p>':''}
     ${moves.length?`<form id="replan-form"><ul class="replan-moves">${proposed}</ul>${selectedStatus?`<p data-replan-selection role="status">${escape(selectedStatus)}</p>`:''}<div class="panel-actions"><button type="submit" class="panel-primary">Apply selected moves</button></div></form>`:''}
     ${unplaced.length?`<div class="replan-unplaced"><h3>Couldn’t fit these blocks</h3><ul>${noRoom}</ul></div>`:''}
@@ -12555,22 +12577,47 @@ function replanSelectionSummary(moves,selected){
   const optional=released?`${minutesLabel(released)} of optional bookings shift out of today’s planning window with these selections.`:'No optional bookings will shift out of today’s planning window.';
   return [tentative,optional].filter(Boolean).join(' ');
 }
+function replanSettingsMatch(){
+  const fields=$('#replan-cutoff-form').elements;
+  return fields.lostMinutes.validity.valid&&Number(fields.lostMinutes.value)===replanLostMinutes&&fields.cutoff.value===state.replanCutoff;
+}
 function updateReplanApply(){
-  const form=$('#replan-form'),settings=$('#replan-cutoff-form');
-  if(!form||!settings)return;
-  const fields=settings.elements;
+  const form=$('#replan-form');
+  const ready=replanSettingsMatch();
+  for(const button of visiblePanel().querySelectorAll('[data-replan-alternative]'))button.disabled=!ready;
+  if(!form)return;
   const {day,moves}=replanPreview;
   const selected=new FormData(form).getAll('move').map(index=>moves[Number(index)]).filter(Boolean);
   const keys=new Set(selected.map(move=>calendarFocusKey(move.taskId,day,move.blockId)));
   const blocked=selected.find(move=>move.requires?.some(key=>!keys.has(key)));
   const status=form.querySelector('[data-replan-selection]');
   if(status)status.textContent=blocked?`Select the optional moves required for “${blocked.title}”, or uncheck that move.`:replanSelectionSummary(moves,selected);
-  form.querySelector('[type="submit"]').disabled=!selected.length||Boolean(blocked)||
-    !fields.lostMinutes.validity.valid||Number(fields.lostMinutes.value)!==replanLostMinutes||fields.cutoff.value!==state.replanCutoff;
+  form.querySelector('[type="submit"]').disabled=!selected.length||Boolean(blocked)||!ready;
 }
 function replanReleases(moves){
   const identity=release=>JSON.stringify([release.eventId,release.taskId,release.blockId,release.occurrence]);
   return [...new Map(moves.flatMap(move=>(move.releases||[]).map(release=>[identity(release),release]))).values()];
+}
+function refreshChangedReplan(){
+  rebuildReplan();
+  refreshPanel();
+  const title=$('#panel-title');
+  title.tabIndex=-1;
+  title.focus({preventScroll:true});
+  confirmChange('Today’s schedule changed. Review the updated suggestions.');
+}
+function chooseReplanAlternative(index){
+  if(!replanSettingsMatch())return;
+  const [row,option]=index.split(':').map(Number);
+  const choice=replanPreview.alternatives?.[row]?.choices[option];
+  if(!choice)return;
+  const current=currentReplan();
+  if(current.day!==replanPreview.day||!current.alternatives?.some(item=>
+    item.choices.some(value=>JSON.stringify(value)===JSON.stringify(choice)))){
+    refreshChangedReplan();return;
+  }
+  const selected=choice.displaced?[choice.displaced,choice.move]:[choice.move];
+  commitReplanMoves(current.day,selected,choice);
 }
 function applyReplan(form){
   updateReplanApply();
@@ -12580,15 +12627,13 @@ function applyReplan(form){
   const current=currentReplan();
   const currentMoves=new Set(current.moves.map(move=>JSON.stringify(move)));
   if(current.day!==replanPreview.day||selected.some(move=>!currentMoves.has(JSON.stringify(move)))){
-    rebuildReplan();
-    refreshPanel();
-    const title=$('#panel-title');
-    title.tabIndex=-1;
-    title.focus({preventScroll:true});
-    confirmChange('Today’s schedule changed. Review the updated suggestions.');
-    return;
+    refreshChangedReplan();return;
   }
-  const releases=replanReleases(selected);
+  commitReplanMoves(current.day,selected);
+}
+function commitReplanMoves(day,selected,alternative){
+  const scheduled=selected.flatMap(move=>[move,...(move.continuation?[move.continuation]:[])]);
+  const releases=replanReleases(scheduled);
   const taskIds=new Set([...selected.map(move=>move.taskId),...releases.map(release=>release.taskId)]);
   const eventIds=new Set(releases.map(release=>release.eventId));
   const changes={tasks:state.tasks.map(task=>taskIds.has(task.id)?structuredClone(task):task),
@@ -12605,10 +12650,12 @@ function applyReplan(form){
   }
   for(const move of selected){
     const task=changes.tasks.find(item=>item.id===move.taskId);
-    moveTimedTaskBlock(task,current.day,move.blockId,move.day,move.parts);
+    if(alternative?.move===move)applyReplanAlternative(task,day,move);
+    else moveTimedTaskBlock(task,day,move.blockId,move.day,move.parts);
   }
-  const details=[...selected.map(move=>({title:move.title,before:undoSlot(current.day,move.from,move.minutes),
-    after:move.parts.map(part=>undoSlot(move.day,part.to,part.minutes)).join('\n')})),
+  const details=[...selected.map(move=>({title:move.title,before:undoSlot(day,move.from,move.minutes),
+    after:[move,move.continuation].filter(Boolean).flatMap(item=>
+      item.parts.map(part=>undoSlot(item.day,part.to,part.minutes))).join('\n')})),
     ...releases.map(item=>({title:item.title,before:undoEventTime(item),after:'Tentative time released'}))];
   const undo=withUndoDetails(captureCalendarChange(state,changes),details);
   if(!undo||!commitCalendarCopies(changes))return;
@@ -12620,7 +12667,10 @@ function applyReplan(form){
     else planner.jumpMonth(date);
   }
   ($('[data-replan-today]')||$('#planner-heading')).focus({preventScroll:true});
-  confirmChange(`Moved ${selected.length} ${selected.length===1?'block':'blocks'}.${releases.length?` Released ${releases.length} tentative ${releases.length===1?'booking':'bookings'}.`:''}`,undo);
+  const message=alternative?.kind==='first'?'Booked a shorter first step.':alternative?.kind==='split'?'Split the missed block.':
+    alternative?.kind==='optional'?'Moved the optional block and booked the missed work.':
+      `Moved ${selected.length} ${selected.length===1?'block':'blocks'}.`;
+  confirmChange(`${message}${releases.length?` Released ${releases.length} tentative ${releases.length===1?'booking':'bookings'}.`:''}`,undo);
 }
 function tomorrowPinFor(day){
   return [state.tomorrowPin,state.tomorrowPlan].find(item=>item?.day===day);
@@ -14010,6 +14060,10 @@ root.addEventListener('click',e=>{
     if(navigator.clipboard)navigator.clipboard.writeText(path).then(()=>toast('File path copied.'),()=>toast('Select the displayed path to copy it.'));
     else toast('Select the displayed path to copy it.');
     return;
+  }
+  const replanOption=e.target.closest('[data-replan-alternative]');
+  if(replanOption&&activePanel==='replan-today'){
+    chooseReplanAlternative(replanOption.dataset.replanAlternative);return;
   }
   const tentativeOption=e.target.closest('[data-replan-tentative]');
   if(tentativeOption&&activePanel==='replan-today'){

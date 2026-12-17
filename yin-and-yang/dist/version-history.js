@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.43',date:'2026-12-17',title:'Make room for a missed block',changes:[
+    'Replan today compares a shorter first step, a split booking, and moving an optional block when the original won’t fit. Preview the exact times and what stays unscheduled before choosing an option.'
+  ]},
   {version:'7.1.42',date:'2026-12-17',title:'Pick up a pending decision in Weekly Review',changes:[
     'Save an estimate change, a new time, a fixed slot, or a first-step split. Reopening Weekly Review restores the saved week and checks the draft against the current Calendar before you apply it.',
     'Planner backups include the saved decision.'

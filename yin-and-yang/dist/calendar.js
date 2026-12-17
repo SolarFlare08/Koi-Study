@@ -898,6 +898,51 @@ export function splitAcrossTwoSlots(slots,minutes,minimum=replanStep){
   return null;
 }
 
+function replanBlockAlternatives({block,booking,details,day,tomorrow,occupied,busyTomorrow,optionalBookings,from,until,nextFrom,nextUntil,findParts,limits,key}){
+  const {task}=block,{minutes,rhythm}=booking;
+  const todaySlots=openSlots(occupied,from,until);
+  if(todaySlots.some(slot=>slot.end-slot.start>=minutes))return [];
+  const choices=[];
+  const move=(parts,target=day)=>({...details,day:target,to:parts[0].to,parts});
+  const useful=task.minimumUsefulMinutes||0;
+  for(const slot of todaySlots){
+    const first=Math.floor(Math.min(slot.end-slot.start,minutes-1,Math.max(25,useful*2)));
+    if(first<5||calendarFocusBudget(first*60000,rhythm)<useful*60000)continue;
+    let length=first;
+    while(length>25&&calendarFocusBudget((length-1)*60000,rhythm)>=useful*60000)length--;
+    const step=task.subtasks?.find(item=>!item.done)?.text;
+    choices.push({kind:'first',move:move([{to:slot.start,minutes:length}]),remaining:minutes-length,...(step?{step}:{})});
+    break;
+  }
+  const todaySplit=splitAcrossTwoSlots(todaySlots,minutes);
+  if(todaySplit)choices.push({kind:'split',move:move(todaySplit)});
+  else if(nextUntil>nextFrom){
+    for(const slot of todaySlots){
+      const first=Math.floor(Math.min(slot.end-slot.start,minutes-replanStep));
+      if(first<replanStep)continue;
+      const remaining=findParts(busyTomorrow,nextFrom,nextUntil,minutes-first);
+      if(!remaining)continue;
+      choices.push({kind:'split',move:{...move([{to:slot.start,minutes:first}]),continuation:{day:tomorrow,parts:remaining}}});
+      break;
+    }
+  }
+  if(!task.optional)for(const {block:optional,booking:slot} of optionalBookings){
+    const occupiedSlot=occupied.find(item=>item.task&&key(item)===key(optional));
+    if(!occupiedSlot||optionalCutoffPassed(optional.task,tomorrow))continue;
+    const parts=findParts(occupied.filter(item=>item!==occupiedSlot),from,until,minutes);
+    if(!parts)continue;
+    const [earliest,latest]=limits(slot.flexibility);
+    const destination=findParts(busyTomorrow,Math.max(9*60,earliest),deadlineEndMinute(optional.task,tomorrow,latest),slot.minutes);
+    if(!destination)continue;
+    choices.push({kind:'optional',move:move(parts),displaced:{
+      taskId:optional.task.id,blockId:optional.blockId||null,title:optional.task.text,from:optional.start,minutes:slot.minutes,
+      day:tomorrow,to:destination[0].to,parts:destination
+    }});
+    break;
+  }
+  return choices;
+}
+
 export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
   const cutoff=options?.cutoff??minutesPerDay;
   const cooldown=options?.cooldown??0;
@@ -929,8 +974,8 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
   const todayRanges=busyFor(now,blocks),tomorrowRanges=options?busyFor(nextDate,calendarBlocks(tasks,nextDate)):[];
   const tentative=[...new Map([...todayRanges.filter(range=>range.end>elapsed&&range.start<cutoff),...tomorrowRanges.filter(range=>range.start<cutoff)]
     .flatMap(({release})=>release?[[JSON.stringify(release),release]]:[])).values()];
-  const held=ranges=>ranges.filter(range=>!options?.releaseTentative||!range.release);
-  const busy=held(todayRanges),busyTomorrow=held(tomorrowRanges);
+  const heldRanges=ranges=>ranges.filter(range=>!options?.releaseTentative||!range.release);
+  const busy=heldRanges(todayRanges),busyTomorrow=heldRanges(tomorrowRanges);
   const movable=blocks.filter(block=>!block.task.waitingFor&&!block.continues&&!optionalCutoffPassed(block.task,day)&&
     block.task.id!==lockedTaskId&&openFocusBlock(block)&&!focus.get(key(block)));
   const missed=movable.filter(block=>lostFrom===null?block.end<=elapsed:block.start<elapsed&&block.end>lostFrom)
@@ -956,7 +1001,7 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     busy.push(...withCooldown(parts.map(part=>({start:part.to,end:part.to+part.minutes})),cooldown));
     busy.sort((a,b)=>a.start-b.start);
   };
-  const moves=[], unplaced=[], pinned=[];
+  const moves=[], unplaced=[], pinned=[], alternatives=[];
   for(const block of missed){
     const {task,blockId}=block;
     const booking=calendarTaskBlock(task,blockId,block.occurrence);
@@ -973,6 +1018,15 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     const occupied=lostFrom!==null&&block.end>elapsed?
       busy.filter(item=>!item.task||key(item)!==key(block)):busy;
     const from=Math.max(elapsed,earliest);
+    if(options&&!held){
+      const available=heldRanges(todayRanges).filter(item=>!item.task||key(item)!==key(block));
+      const allowTomorrow=(flexibility?.mode!=='flexible'||flexibility.tomorrow)&&
+        !taskStartsLater(task,tomorrow)&&!optionalCutoffPassed(task,tomorrow);
+      const choices=replanBlockAlternatives({block,booking,details,day,tomorrow,occupied:available,
+        busyTomorrow:heldRanges(tomorrowRanges),optionalBookings,from,until:deadlineEndMinute(task,day,latest),
+        nextFrom:Math.max(9*60,earliest),nextUntil:allowTomorrow?deadlineEndMinute(task,tomorrow,latest):0,findParts,limits,key});
+      if(choices.length)alternatives.push({title:task.text,from:block.start,minutes,choices});
+    }
     let parts=held?null:findParts(occupied,from,dueToday,minutes,Boolean(options));
     let requires=[];
     if(!parts&&!held&&!task.optional&&optionalBookings.length){
@@ -1013,12 +1067,20 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
     reserve(reserved,parts);
   }
   const suggestions=moves.sort((a,b)=>Number(Boolean(b.optional))-Number(Boolean(a.optional)));
-  if(options?.releaseTentative)for(const move of suggestions){
-    const ranges=move.day===day?todayRanges:tomorrowRanges;
-    const releases=ranges.flatMap(({start,end,release})=>release&&move.parts.some(part=>part.to<end&&part.to+part.minutes>start)?[release]:[]);
-    if(releases.length)move.releases=releases;
+  if(options?.releaseTentative){
+    const markReleases=move=>{
+      const ranges=move.day===day?todayRanges:tomorrowRanges;
+      const releases=ranges.flatMap(({start,end,release})=>release&&move.parts.some(part=>part.to<end&&part.to+part.minutes>start)?[release]:[]);
+      if(releases.length)move.releases=releases;
+    };
+    for(const move of suggestions)markReleases(move);
+    for(const {choices} of alternatives)for(const {move,displaced} of choices){
+      markReleases(move);
+      if(move.continuation)markReleases(move.continuation);
+      if(displaced)markReleases(displaced);
+    }
   }
-  return {day,moves:suggestions,unplaced,...(tentative.length?{tentative}:{}),
+  return {day,moves:suggestions,unplaced,...(alternatives.length?{alternatives}:{}),...(tentative.length?{tentative}:{}),
     ...(pinned.length?{pinned}:{}),...(lostFrom===null?{}:{lostFrom,lostUntil:Math.floor(elapsed)})};
 }
 
@@ -1071,6 +1133,21 @@ export function moveTimedTaskBlock(task,occurrence,blockId,date,parts){
     if(task.bookingRhythm)block.rhythm=task.bookingRhythm;
     if(task.tentativeOccurrences?.includes(date))block.tentative=true;
     if(task.flexibility)block.flexibility=task.flexibility;
+  }
+}
+
+export function applyReplanAlternative(task,sourceDay,move){
+  const {continuation,blockId,day,parts}=move;
+  const booking=calendarTaskBlock(task,blockId,sourceDay);
+  moveTimedTaskBlock(task,sourceDay,blockId,day,parts);
+  if(!blockId&&task.repeat&&task.repeat!=='none'&&parts.length===1){
+    task.occurrenceMinutes={...task.occurrenceMinutes,[day]:parts[0].minutes};
+  }
+  if(continuation)for(const part of continuation.parts){
+    const block=addTaskBlock(task,continuation.day,timeValue(part.to),part.minutes);
+    if(task.repeat&&task.repeat!=='none')block.taskDay=booking.taskDay;
+    if(booking.rhythm)block.rhythm=booking.rhythm;
+    if(booking.flexibility)block.flexibility=booking.flexibility;
   }
 }
 

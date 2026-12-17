@@ -991,9 +991,10 @@ export const helpTopics = [
       'To mark a timed booking as tentative, check `Tentative booking` in the Calendar editor or choose `Mark tentative` in a task block’s details.',
       'In Replan, switch between `Hold time` and `Release time`. Release time previews which tentative bookings each move would clear. Applying selected moves skips only the event dates they need and removes only the affected task bookings. The tasks stay open. Use Undo to restore the released time and reverse the moves.',
       'When a missed regular task won’t fit today, Replan can suggest moving a flexible Optional block to tomorrow to make room. Optional moves appear first, with the minutes shifted out of today’s planning window. If you leave an optional block in place, uncheck any recovery move that needs its time.',
-      'Apply the selected moves. Use Undo in the confirmation message if you want to reverse them.'],
+      'Under Make room today, expand a missed block to compare the options that fit. A first step shortens the booking and leaves the remaining time unscheduled. A split keeps the full duration across two openings, which may include tomorrow. Moving an optional block shows both its new time and the room it makes for the missed work.',
+      'Choose Apply this option to apply just that preview, or use Apply selected moves for the main draft. Use Undo in the confirmation message to reverse the change.'],
     tip:'Suggestions respect timed commitments and their buffers, unavailable hours, your cutoff, and fixed blocks. Completed work and blocks with recorded focus stay in place.',
-    action:'replan', actionLabel:'Open Replan today', related:['tomorrow','workload'], keywords:'missed overdue reschedule split cutoff optional overload'
+    action:'replan', actionLabel:'Open Replan today', related:['tomorrow','workload'], keywords:'missed overdue reschedule split cutoff optional overload make room today first step move optional block'
   },
   {
     id:'project-last-visit', group:'Calendar & planning', title:'See what changed since your last project visit',

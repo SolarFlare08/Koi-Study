@@ -2299,3 +2299,30 @@ button.project-context-item:hover { color: var(--planner-accent); }
   background: color-mix(in srgb,var(--surface-accent) 20%,transparent);
   border: 1px dashed var(--surface-accent);
 }
+
+.replan-alternatives { display: grid; gap: 7px; margin-block: 12px; }
+.panel .replan-alternatives :is(h3,h4,p) { margin: 0; }
+.replan-alternatives details {
+  padding: 8px 10px;
+  border: 1px solid var(--surface-line);
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.replan-alternatives summary { cursor: pointer; overflow-wrap: anywhere; }
+.replan-alternatives summary small { color: var(--surface-muted); }
+.replan-alternative-options { display: grid; gap: 6px; margin-top: 7px; }
+.replan-alternative-options article {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--surface-line);
+  border-radius: 7px;
+  background: var(--surface-field);
+  overflow-wrap: anywhere;
+}
+.replan-alternative-options button {
+  justify-self: start;
+  padding: 4px 8px;
+  border: 1px solid var(--surface-control-line);
+  border-radius: 6px;
+}

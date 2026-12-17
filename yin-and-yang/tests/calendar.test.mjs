@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {addTaskBlock, allDayEvents, applyCalendarReplan, blockFocusTiming, calendarAgendaWindow, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusPlanAgendaRange, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
+import {addTaskBlock, allDayEvents, applyCalendarReplan, applyReplanAlternative, blockFocusTiming, calendarAgendaWindow, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusPlanAgendaRange, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
 import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus} from '../dist/state.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {loadRitualSchedules,ritualComplete} from '../dist/daily-rituals.js';
@@ -581,6 +581,37 @@ test('a cutoff splits a missed block or offers tomorrow while preserving recurre
   assert.deepEqual(calendarBlocks(restored.tasks,new Date(2026,10,11)).map(block=>[block.task.id,block.start,block.taskDay]),[
     ['read',480,undefined],['write',540,day],['write',660,undefined]
   ]);
+});
+
+test('Replan previews independent first-step, split, and optional-move alternatives',()=>{
+  const now=new Date(2026,10,10,15),day=dayKey(now),tomorrow='2026-11-11';
+  const task=(id,time,estimate,extra={})=>({id,text:id,date:day,time,estimate,repeat:'none',done:false,...extra});
+  const missed=task('missed','13:00',60,{minimumUsefulMinutes:15,subtasks:[{id:'step',text:'Read the rubric',done:false}]});
+  const optional=task('optional','15:30',30,{optional:true});
+  const fixed=task('fixed','16:00',60,{optional:true,pinnedOccurrences:[day]});
+  const plan=replanToday([missed,optional,fixed],[],now,null,{cutoff:17*60});
+  const [first,split,move]=plan.alternatives[0].choices;
+  assert.deepEqual([first.kind,first.step,first.remaining,first.move.parts],['first','Read the rubric',35,[{to:900,minutes:25}]]);
+  assert.deepEqual(split.move.parts,[{to:900,minutes:30}]);
+  assert.deepEqual(split.move.continuation,{day:tomorrow,parts:[{to:540,minutes:30}]});
+  assert.equal(move.displaced.taskId,'optional');
+  assert.deepEqual(move.move.parts,[{to:900,minutes:60}]);
+  assert.equal(optional.date,day);
+  assert.equal(missed.time,'13:00');
+
+  const shorter=structuredClone(missed);
+  applyReplanAlternative(shorter,day,first.move);
+  const [booking]=calendarBlocks([shorter],now);
+  assert.equal(booking.end-booking.start,25);
+  assert.equal(shorter.estimate,60);
+  const recurring={...missed,repeat:'daily'};
+  applyReplanAlternative(recurring,day,split.move);
+  assert.equal(calendarBlocks([recurring],now)[0].end-900,30);
+  assert.equal(calendarBlocks([recurring],new Date(tomorrow+'T12:00')).find(block=>block.start===540)?.taskDay,day);
+
+  const strict=replanToday([{...missed,deadline:day,deadlineTime:'15:20'},optional,fixed],[],now,null,{cutoff:17*60});
+  assert.deepEqual(strict.alternatives[0].choices.map(item=>item.kind),['first']);
+  assert.equal(strict.alternatives[0].choices[0].move.parts[0].minutes,20);
 });
 
 test('recorded focus follows a specific block and keeps partially worked blocks out of Replan',()=>{
