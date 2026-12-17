@@ -6,10 +6,24 @@ import {calendarMoveComparison,displacedDeadlineWork,afternoonReflow,agendaConfl
 import {completeTask,createsDependencyCycle,dependentsWaitingOnlyOn,freshState,loadState,recordTaskCompletion} from '../dist/state.js';
 import {loadRitualSchedules} from '../dist/daily-rituals.js';
 import {capacityTaskFit,reviewDayCapacity} from '../dist/day-capacity.js';
+import {protectedGap,unavailableRanges} from '../dist/availability.js';
 import {calendarTaskLinks} from '../dist/project-planning.js';
 
 const date = (day,hour=0,minute=0) => new Date(2026,10,day,hour,minute);
 const event = (title,start,end) => ({title,start:+start,end:+end});
+
+test('protected gaps block booking suggestions and Replan on just the selected date',()=>{
+  const day='2026-11-11',now=date(11,14),task={id:'missed',text:'Missed',date:day,time:'12:00',estimate:30};
+  const state=freshState();
+  state.availability=[protectedGap({id:'free',day,from:14*60,to:15*60})];
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  assert.deepEqual(unavailableRanges(restored.availability,now),[{name:'Protected time',start:840,end:900}]);
+  assert.deepEqual(unavailableRanges(restored.availability,date(18)),[]);
+  assert.equal(nextGapForBlock([],[],restored.availability,null,30,now,16*60,0).start,900);
+  assert.equal(replanToday([task],[],now,null,{cutoff:16*60,availability:restored.availability}).moves[0].to,900);
+  assert.equal(replanToday([task],[],now,null,{cutoff:16*60,availability:[]}).moves[0].to,840);
+  assert.equal(protectedGap({id:'invalid',day:'2026-11-31',from:0,to:1440}),null);
+});
 
 test('Calendar move comparison updates both days, unions booked hours, and leaves buffers out of gaps',()=>{
   const today='2026-11-11',tomorrow='2026-11-12';

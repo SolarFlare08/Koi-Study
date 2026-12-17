@@ -57,7 +57,12 @@ export const helpTopics = [
     'In Calendar, choose Day. The timeline gives scheduled hours extra space and keeps all-day items in the top strip. Select a short block to see its details. Shaded extensions show time reserved before or after an event.',
     'When a task runs past midnight, Day extends into the next date so the booking stays in one piece. Choose the date beside the midnight line to open the next day. In Week and 3 days, an overnight task fills its time on both dates. The dashed edge marks midnight, and either portion opens the same booking. All-day items appear above the hourly grid.',
     'In Planned, click a blank quarter-hour or use Shift+Enter on the keyboard cursor. The preview checks buffers, availability, and the planning cutoff. Pick a task to review its proposed block, or choose New event or New task to use the selected time.'
-  ],related:['calendar-timeline','calendar-keyboard','calendar']},
+  ],related:['calendar-timeline','calendar-keyboard','calendar-protected-gaps','calendar']},
+  {id:'calendar-protected-gaps',group:'Calendar',title:'Protect an open Calendar gap',summary:'Hold free time on one date and release it when you’re ready.',steps:[
+    'In Planned Calendar, click an open time in Day view. In Week or 3 days, right-click or Shift-click an open time, or choose Protect an open gap instead from the new event form. With the keyboard cursor, press Shift+Enter.',
+    'Review the date and start and end times. Shorten the range if you only want part of the opening, then choose Protect this gap. Replan, Plan tomorrow, and booking suggestions leave the protected time free.',
+    'Click the Protected time band and choose Release this gap. Protect and release both support Undo. Protected gaps are included with Calendar availability in backups.'
+  ],related:['calendar-day-canvas','replan'],keywords:'protect gap keep free hold protected time release availability'},
   {id:'calendar-timeline',group:'Calendar',title:'Read short blocks, overlaps, and buffers',summary:'Use the timeline labels and the legend below the grid.',steps:[
     'In Calendar’s Day, 3 days, or Week view, short blocks show the title on one line. The shortest blocks appear as narrow time marks. Hover or Tab to either one to see its full title and time.',
     'In Planned view, a corner mark means the block shares time with another visible block. Stripes along the day’s right edge indicate travel, setup, or recovery time saved under Planning buffers.',

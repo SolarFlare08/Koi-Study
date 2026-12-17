@@ -18,6 +18,7 @@ import {dayKey,STORAGE_KEY,freshState,loadState,loadTaskTypeCatalog,taskPriority
 import {weeklyTaskTypeTime} from '../dist/weekly-planning.js';
 import {matchCommands} from '../dist/command-palette.js';
 import {exportCalendar} from '../dist/calendar-export.js';
+import {protectedGap} from '../dist/availability.js';
 import {parseCalendarImport} from '../dist/calendar-import.js';
 import {loadSubscriptions,nextSubscriptionRenewal,subscriptionAlert,subscriptionLink} from '../dist/subscriptions.js';
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,loadGardenGrowth} from '../dist/garden-growth.js';
@@ -1490,6 +1491,14 @@ test('renaming a library book moves its annotations, collections and linked note
   assert.equal(edit.changes.dailyRituals['2026-11-16'].annotate.title,'New title');
   assert.deepEqual(edit.changes.readingCollections[0].books,[edit.bookId]);
   assert.equal(edit.changes.stickyNotes[0].related[0].id,edit.bookId);
+});
+
+test('protected calendar gaps round-trip with Calendar availability',()=>{
+  const state=freshState(),storage=memoryStorage();
+  state.availability=[protectedGap({id:'gap',day:'2026-12-17',from:840,to:900})];
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['calendar'])));
+  assert.deepEqual(loadState(storage).availability,state.availability);
 });
 
 test('calendar visibility follows event calendars without removing commitments or backup data',()=>{

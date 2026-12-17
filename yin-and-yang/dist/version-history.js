@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.47',date:'2026-12-17',title:'Protect a free gap in Calendar',changes:[
+    'Protect part or all of an open gap so Replan and booking suggestions leave it free. Click the Protected time band to release it. Calendar backups include protected gaps.'
+  ]},
   {version:'7.1.46',date:'2026-12-17',title:'Switch tasks when you get stuck',changes:[
     'Choose ready work that fits the remaining focus time and save where you stopped. The existing timer and break stay on schedule, and Calendar’s Actual time records the switch and the handoff.'
   ]},

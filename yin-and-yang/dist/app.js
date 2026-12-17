@@ -78,7 +78,7 @@ import {deadlinePassed,finishesAfterDeadline,taskDeadlineTime} from './task-dead
 import {calendarMoveComparison,displacedDeadlineWork,afternoonReflow,agendaConflicts,agendaGaps,canPlanDeadline,catchUpWork,compareStudyWeeks,draftCatchUp,draftStudyWeek,examStudyBlocks,focusSpentOnTask,forecastDeadline,nextGapForBlock,openingChoices,planDeadline,remainingDeadlineEstimate,reminderBookingWindows,scheduleImpact,taskTimeBudget,todayTradeoffs} from './scheduling.js';
 import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
-import {loadAvailability,unavailableRanges} from './availability.js';
+import {loadAvailability,protectedGap,protectedGapsOn,unavailableRanges} from './availability.js';
 import {calendarRelatedTasks,calendarTaskLinks,taskTemplate,projectResource,validCautiousEstimate} from './project-planning.js';
 import {validTemplateDay,loadDayTemplates,captureCalendarDay,previewCalendarDay,copyCalendarDay} from './calendar-day-templates.js';
 import {deadlinePace,estimateSamples,estimateSummary,suggestTaskEstimate,taskSplitSuggestion} from './planner-report.js';
@@ -9877,6 +9877,19 @@ function calendarHourLabels(end,canvas){
 function timelineTop(minute){
   return canvasScale?`${canvasScale.offset(minute)}px`:`${minute/14.4}%`;
 }
+function protectedCalendarMarkup(day,dayEnd){
+  const holds=protectedGapsOn(state.availability,day).map(rule=>({rule,start:rule.from,end:rule.to}));
+  if(dayEnd>1440){
+    const tomorrow=dayKey(shiftDay(new Date(day+'T12:00:00'),1));
+    for(const rule of protectedGapsOn(state.availability,tomorrow)){
+      if(rule.from+1440<dayEnd)holds.push({rule,start:rule.from+1440,end:Math.min(rule.to+1440,dayEnd)});
+    }
+  }
+  return {ranges:holds,markup:holds.map(({rule,start,end})=>`<button type="button" class="calendar-protected-gap"
+    data-protected-gap="${escape(rule.id)}" aria-haspopup="dialog" style="--start:${start};--length:${end-start}"
+    aria-label="Protected time, ${escape(undoSlot(rule.day,rule.from,rule.to-rule.from))}. Open to release." title="Protected time · Click to release">
+    <span>Protected time</span></button>`).join('')};
+}
 function renderPlannerDays(now=new Date()){
   const today=dayKey(now),minute=now.getHours()*60+now.getMinutes();
   const tasks=planner.calendarTasks(),showCompleted=workspace==='calendar'||$('#planner-completed').checked,events=shownCalendarEvents();
@@ -9949,12 +9962,13 @@ function renderPlannerDays(now=new Date()){
     const bands=calendarBufferBands(bufferedEvents,date);
     const buffers=bands.map(({edge,start,end})=>
       `<span class="calendar-buffer-band" data-buffer-edge="${edge}" style="--start:${start};--length:${end-start}" aria-hidden="true"></span>`).join('');
+    const holds=create?protectedCalendarMarkup(key,dayEnd):{markup:'',ranges:[]};
     const nowLine=current?`<div class="mini-now calendar-now" style="--now-minute:${minute}" title="Current time"></div>`:'';
     const rules=canvas?Array.from({length:dayEnd/60},(_,hour)=>`<span class="day-canvas-rule" style="--start:${hour*60};--length:60" aria-hidden="true"></span>`).join(''):'';
     const nextDay=dayEnd>1440?`<div class="day-canvas-rule calendar-midnight" style="--start:1440;--length:0"><button type="button" data-calendar-day="${dayKey(shiftDay(date,1))}">${escape(shiftDay(date,1).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'}))}</button></div>`:'';
     const createStrip=create?'<span class="calendar-create-strip" aria-hidden="true" title="Add a task or event at this time"></span>':'';
-    return {header,blocks:rules+buffers+blocks+nowLine+createStrip+nextDay,dayEnd,
-      scale:canvas?dayCanvasScale([...plannedLayout,...actualLayout,...bands],dayEnd):null};
+    return {header,blocks:rules+buffers+holds.markup+blocks+nowLine+createStrip+nextDay,dayEnd,
+      scale:canvas?dayCanvasScale([...plannedLayout,...actualLayout,...bands,...holds.ranges],dayEnd):null};
   };
   const hours=calendarHourLabels(1440,canvas);
   const headers=plannerDays.map(date=>{
@@ -10523,7 +10537,7 @@ calendarScroll.addEventListener('keydown',event=>{
     if(key==='Enter'){
       if(!event.repeat){
         calendarSlotPreview.remove();
-        if(isDayCanvas()&&event.shiftKey)openDayCanvasGap(day,minute);
+        if(event.shiftKey)openDayCanvasGap(day,minute);
         else openCalendarEvent(calendarScroll,{date:day,time:timeValue(minute),keyboardSlot:calendarKeyboardSlot});
       }
     }else if(key==='ArrowUp'||key==='ArrowDown'){
@@ -11268,7 +11282,15 @@ for(const surface of [taskSidebar,calendarPanel]){
       return;
     }
     const card=event.target.closest('[data-task]');
-    if(!card)return;
+    if(!card){
+      const column=surface===calendarPanel&&canUseCalendarCursor()&&!event.target.closest('button')&&
+        event.target.closest('#calendar-scroll .calendar-day[data-date]');
+      if(column&&rawCalendarPointerMinute(event,column)<1440){
+        event.preventDefault();
+        openDayCanvasGap(column.dataset.date,calendarPointerMinute(event,column));
+      }
+      return;
+    }
     event.preventDefault();
     const anchor=card.querySelector('.task-more')||card;
     const keyboard=event.clientX===0&&event.clientY===0;
@@ -11658,9 +11680,9 @@ function saveTaskBatch(form){
 
 function schedulingCutoff(){return timeMinutes(state.replanCutoff)||24*60;}
 let selectedCanvasGap;
-function openDayCanvasGap(day,minute){
-  selectedCanvasGap={day,minute};
-  openPanel('day-canvas-gap',calendarScroll);
+function openDayCanvasGap(day,minute,anchor=calendarScroll,protectedId=''){
+  selectedCanvasGap={day,minute,protectedId};
+  openPanel('day-canvas-gap',anchor);
 }
 function canvasGapOptions({day,minute}){
   const date=new Date(day+'T00:00:00'),now=new Date();
@@ -11674,16 +11696,63 @@ function canvasGapOptions({day,minute}){
   return {gap,past,fits};
 }
 function dayCanvasGapMarkup(){
-  const {day,minute}=selectedCanvasGap;
+  const {day,minute,protectedId}=selectedCanvasGap;
+  if(protectedId){
+    const hold=state.availability.find(rule=>rule.id===protectedId&&rule.day);
+    return hold?`${header('CALENDAR','Protected time')}
+      <p class="day-canvas-gap-range">${escape(undoSlot(hold.day,hold.from,hold.to-hold.from))}</p>
+      <p>Replan and booking suggestions leave this time free.</p>
+      <div class="panel-actions"><button type="button" class="panel-primary" data-release-protected-gap>Release this gap</button></div>`:
+      `${header('CALENDAR','Gap already released')}<p>This time is available again.</p>`;
+  }
   const {gap,past,fits}=canvasGapOptions(selectedCanvasGap);
-  return `${header('DAY CANVAS',gap?`${minutesLabel(gap.end-gap.start)} open`:'Selected time')}
+  return `${header('CALENDAR',gap?`${minutesLabel(gap.end-gap.start)} open`:'Selected time')}
     <p class="day-canvas-gap-range"><time>${shortScheduleDate(day)} · ${timeLabel(minute)}${gap?`–${timeLabel(gap.end)}`:''}</time></p>
     ${fits.length?`<h3>Tasks that fit</h3><ul class="day-canvas-fit-list">${fits.map(({task,minutes,partial})=>
       `<li><button type="button" data-canvas-fit="${escape(task.id)}"><strong>${escape(task.text)}</strong>
       <span>${minutesLabel(minutes)}${partial?' · Useful first step':''} · Schedule</span></button></li>`).join('')}</ul>`:
       `<p>${past?'This time has passed.':gap?'No ready tasks fit this opening.':'This time is outside your planning hours or reserved by a commitment, buffer, or availability rule.'}</p>`}
-    <div class="panel-actions"><button type="button" class="panel-primary" data-canvas-create="event">New event</button>
+    ${gap?`<form id="protect-gap-form" class="protect-gap-form">
+      <div><label for="protect-gap-start">Start</label><input id="protect-gap-start" name="start" type="time" value="${timeValue(gap.start)}" required></div>
+      <div><label for="protect-gap-end">End</label><input id="protect-gap-end" name="end" type="time" value="${timeValue(gap.end%1440)}" required></div>
+      <button type="submit" class="panel-primary">Protect this gap</button>
+      <p role="alert" class="event-error" hidden></p></form>`:''}
+    <div class="panel-actions"><button type="button" class="text-button" data-canvas-create="event">New event</button>
     <button type="button" class="text-button" data-canvas-create="task">New task</button></div>`;
+}
+function changeProtectedGap(rule,protect){
+  const previous=state.availability;
+  const add=latest=>{
+    if(latest.availability.some(item=>item.id===rule.id||item.day===rule.day&&item.from<rule.to&&item.to>rule.from))return false;
+    latest.availability=[...latest.availability,rule];return true;
+  };
+  const remove=latest=>{
+    if(!latest.availability.some(item=>item.id===rule.id&&item.day===rule.day&&item.from===rule.from&&item.to===rule.to))return false;
+    latest.availability=latest.availability.filter(item=>item.id!==rule.id);return true;
+  };
+  if(!(protect?add:remove)(state))return false;
+  if(!persist()){state.availability=previous;return false;}
+  const undo=protect?remove:add;
+  undo.redo=protect?add:remove;
+  const slot=undoSlot(rule.day,rule.from,rule.to-rule.from);
+  withUndoDetails(undo,[{title:'Protected time',before:protect?'Open':slot,after:protect?slot:'Open'}]);
+  closePanel(false);refreshTasks();
+  const anchor=protect?calendarGrid.querySelector(`[data-protected-gap="${CSS.escape(rule.id)}"]`):null;
+  (anchor||calendarScroll).focus({preventScroll:true});
+  confirmChange(protect?'Gap protected.':'Gap released.',undo);
+  return true;
+}
+
+function saveProtectedGap(form){
+  const {day}=selectedCanvasGap;
+  const start=form.elements.start.value,end=form.elements.end.value;
+  const from=timeMinutes(start),to=end==='00:00'?1440:timeMinutes(end);
+  const rule=start&&end&&protectedGap({id:crypto.randomUUID(),day,from,to});
+  const {gap}=rule?canvasGapOptions({day,minute:from}):{};
+  if(rule&&gap&&to<=gap.end&&changeProtectedGap(rule,true))return;
+  const error=form.querySelector('[role="alert"]');
+  error.textContent='Choose a start and end within an open gap that is still ahead.';
+  error.hidden=false;
 }
 function useDayCanvasGap(button){
   const {day,minute}=selectedCanvasGap;
@@ -12445,8 +12514,9 @@ function submitCalendarReflow(form,apply){
 const availabilityDays=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 let editingAvailabilityId='';
 function availabilityMarkup(){
-  const rule=state.availability.find(item=>item.id===editingAvailabilityId);
-  const rows=state.availability.map(item=>`<li><span><strong>${escape(item.name)}</strong><small>${item.days.map(day=>availabilityDays[day]).join(', ')} ·
+  const recurring=state.availability.filter(item=>!item.day);
+  const rule=recurring.find(item=>item.id===editingAvailabilityId);
+  const rows=recurring.map(item=>`<li><span><strong>${escape(item.name)}</strong><small>${item.days.map(day=>availabilityDays[day]).join(', ')} ·
     ${item.allDay?'All day':`${timeLabel(timeMinutes(item.start))}–${timeLabel(timeMinutes(item.end))}${item.end<item.start?' next day':''}`}</small></span>
     <button type="button" class="text-button" data-edit-availability="${escape(item.id)}" aria-label="Edit ${escape(item.name)}">Edit</button></li>`).join('');
   return `${header('CALENDAR','Recurring availability')}
@@ -13458,6 +13528,7 @@ function calendarEventEditor(){
         ${timeField('endTime',drawnEnd!==undefined?timeValue(drawnEnd%1440):time(end),'End time')}
       </div>
       ${tomorrowScheduleButton()}
+      ${!event&&!source&&!allDay?'<button type="button" class="text-button" data-open-protect-gap>Protect an open gap instead</button>':''}
       <div class="event-date-grid" ${occurrenceOnly?'hidden':''}>
         <label class="event-field">Repeat<select name="repeat">${Object.entries(taskFrequencies).map(([value,label])=>`<option value="${value}" ${value===repeat?'selected':''}>${label}</option>`).join('')}</select></label>
         <label class="event-field" data-event-interval ${repeat==='interval'?'':'hidden'}>Days between<input name="repeatEvery" type="number" min="2" max="365" value="${repeatEvery}" ${repeat==='interval'?'':'disabled'}></label>
@@ -13953,6 +14024,12 @@ calendarPanel.addEventListener('click',event=>{
     else scrollCalendarTo(shiftDay(leadingPlannerDay(),Number(calendarPanel.dataset.visibleDays)*(step==='next'?1:-1)));
     return;
   }
+  const protectedButton=event.target.closest('[data-protected-gap]');
+  if(protectedButton){
+    const rule=state.availability.find(item=>item.id===protectedButton.dataset.protectedGap&&item.day);
+    if(rule)openDayCanvasGap(rule.day,rule.from,protectedButton,rule.id);
+    return;
+  }
   const block=event.target.closest('.calendar-block');
   if(block){
     if(!block.classList.contains('calendar-ritual-block'))openCalendarBlock(block);
@@ -13986,7 +14063,7 @@ calendarPanel.addEventListener('click',event=>{
       if(rawCalendarPointerMinute(event,column)>=1440)return;
       const minute=calendarPointerMinute(event,column),day=column.dataset.date;
       calendarSlotPreview.remove();
-      if(isDayCanvas()&&!event.target.closest('.calendar-create-strip'))openDayCanvasGap(day,minute);
+      if(event.shiftKey||isDayCanvas()&&!event.target.closest('.calendar-create-strip'))openDayCanvasGap(day,minute);
       else openCalendarEvent(calendarScroll,{date:day,time:timeValue(minute)});
       return;
     }
@@ -14564,6 +14641,16 @@ root.addEventListener('click',e=>{
   }
   if(handleTaskCaptureClick(btn))return;
   if(btn.dataset.openingChoice&&activePanel==='schedule-opening'){applyOpeningChoice(btn.dataset.openingChoice);return;}
+  if(activePanel==='event-editor'&&btn.hasAttribute('data-open-protect-gap')){
+    const {startDay,startTime}=btn.form.elements;
+    if(startDay.reportValidity()&&startTime.reportValidity())openDayCanvasGap(startDay.value,timeMinutes(startTime.value));
+    return;
+  }
+  if(activePanel==='day-canvas-gap'&&btn.hasAttribute('data-release-protected-gap')){
+    const rule=state.availability.find(item=>item.id===selectedCanvasGap.protectedId&&item.day);
+    if(rule)changeProtectedGap(rule,false);else refreshPanel();
+    return;
+  }
   if(activePanel==='day-canvas-gap'&&(btn.dataset.canvasFit||btn.dataset.canvasCreate)){useDayCanvasGap(btn);return;}
   if(btn.hasAttribute('data-cancel-calendar-date')){
     const anchor=activePanel==='event-attendance'?{dataset:{calendarEvent:attendanceTarget.eventId,eventDay:attendanceTarget.day}}:lastAnchor;
@@ -15325,6 +15412,7 @@ root.addEventListener('submit',e=>{
     announce('Suggestions updated.');
     return;
   }
+  if(e.target.id==='protect-gap-form'){saveProtectedGap(e.target);return;}
   if(e.target.id==='replan-form'){applyReplan(e.target);return;}
   if(e.target.id==='calendar-reflow-form'){submitCalendarReflow(e.target,e.submitter?.value==='apply');return;}
   if(e.target.id==='daily-ritual-form'){

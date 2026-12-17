@@ -2340,3 +2340,40 @@ button.project-context-item:hover { color: var(--planner-accent); }
 .prerequisite-forecast ul { margin: 6px 0 0; padding-inline-start: 16px; }
 .prerequisite-forecast li + li { margin-top: 3px; }
 .prerequisite-deadline-risk { color: var(--surface-danger); }
+
+.calendar-protected-gap {
+  position: absolute;
+  inset-inline: 3px var(--calendar-create-width, 10%);
+  top: calc(var(--start) * var(--calendar-hour) / 60);
+  height: calc(var(--length) * var(--calendar-hour) / 60);
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  border: 1px dashed var(--surface-control-line);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--surface-accent) 15%, var(--surface-field));
+  color: var(--surface-ink);
+  text-align: start;
+  font-size: 11px;
+  font-weight: 700;
+}
+.calendar-protected-gap:hover { background: var(--surface-raised); }
+[data-day-canvas] .calendar-protected-gap {
+  --canvas-end: calc(var(--start) + var(--length));
+  top: calc(var(--start) * var(--canvas-base) + clamp(0,var(--start) - var(--canvas-start),var(--canvas-span)) * var(--canvas-extra));
+  height: calc(var(--length) * var(--canvas-base) +
+    (clamp(0,var(--canvas-end) - var(--canvas-start),var(--canvas-span)) - clamp(0,var(--start) - var(--canvas-start),var(--canvas-span))) * var(--canvas-extra));
+}
+.protect-gap-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid var(--surface-line);
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+.protect-gap-form > div { display: grid; flex: 1 1 96px; gap: 3px; }
+.protect-gap-form label { color: var(--surface-muted); font-size: 12px; }
+.protect-gap-form [role="alert"] { flex-basis: 100%; }
