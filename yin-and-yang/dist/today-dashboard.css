@@ -232,6 +232,27 @@
 }
 
 
+
+.today-early-openings { margin-block: 12px; }
+.today-early-openings header span, .today-opening-list small { color: var(--surface-muted); font-size: 12px; }
+.today-opening-list { padding: 0; margin: 0; list-style: none; }
+.today-opening-list > li { padding-block: 9px; border-top: 1px solid var(--surface-line); overflow-wrap: anywhere; }
+.today-opening-list small { display: block; margin-top: 2px; }
+.today-opening-bar { display: flex; height: 7px; margin: 9px 0; border-radius: 5px; overflow: hidden; background: var(--surface-raised); }
+.today-opening-bar span, .today-opening-uses i { background: var(--opening-color, var(--surface-muted)); }
+.today-early-openings [data-opening-use="break"] { --opening-color: #b17326; }
+.today-early-openings [data-opening-use="tasks"] { --opening-color: var(--surface-accent); }
+.today-early-openings [data-opening-use="returned"] { --opening-color: #526fba; }
+.today-early-openings [data-opening-use="other"] { --opening-color: #906aa5; }
+.today-early-openings [data-opening-use="credited"] { --opening-color: #91845c; }
+.today-early-openings [data-opening-use="unrecorded"] { --opening-color: color-mix(in srgb, var(--surface-muted) 55%, var(--surface-field)); }
+.today-early-openings [data-opening-use="remaining"] { --opening-color: var(--surface-line); }
+.today-opening-uses { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.today-opening-uses > div { padding: 4px 7px; border-radius: 6px; border: 1px solid var(--surface-line); font-size: 12px; }
+.today-opening-uses dt { display: flex; gap: 5px; align-items: center; }
+.today-opening-uses i { width: 7px; height: 7px; border-radius: 50%; }
+.today-opening-uses dd { margin: 2px 0 0 12px; }
+
 .today-booking-review { margin-block: 12px; }
 .today-booking-review h4 { margin: 12px 0 4px; font-size: 13px; }
 .today-booking-review header span, .today-booking-review small { color: var(--surface-muted); font-size: 12px; }

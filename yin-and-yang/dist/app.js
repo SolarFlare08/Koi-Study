@@ -34,6 +34,7 @@ import {installJournal,loadJournal} from './journal.js';
 import {journalWorkSessions} from './journal-work.js';
 import {installTodayDashboard} from './today-dashboard.js';
 import {endOfDayReview,todayOverview,todayReflection} from './today-overview.js';
+import {earlyOpeningSnapshot} from './early-openings.js';
 import {bookingReviewTime,bookingWasSkipped,manualBookingSession,moveReviewedBooking,reviewedBooking} from './booking-review.js';
 import {changeTodayPriorities} from './today-priorities.js';
 import {rememberFirstTaskPlans} from './first-task-plans.js';
@@ -733,7 +734,8 @@ const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan
   getWrapReview:todayWrapReview,saveNextStep:saveTodayNextStep,reviewBooking:reviewTodayBooking,undoBooking:undoTodayBooking});
 function todayOverviewFor(date,view){
   return todayOverview(state,{date,now:new Date(),tasks:gardenTasks(),includePlanChanges:view==='review',
-    events:visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),crochet:crochet.sessionBlocks(date)});
+    events:visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),crochet:crochet.sessionBlocks(date),
+    crochetForDay:day=>crochet.sessionBlocks(day)});
 }
 function todayWrapReview(model){
   return endOfDayReview(state,model.date,gardenTasks(),
@@ -4701,8 +4703,10 @@ function saveTaskHandoff(task,handoff,sessionId,end=false){
   if(end){
     const now=Date.now();
     release=shortenEarlyStudyBlock(task,state.timer,now);
-    if(release)noteCalendarOpening(task.text,release.start,release.end,task.id);
-    offerSessionOutput(record(state,'completed',now,{early:true}));reset(state,'break');
+    const opening=release&&noteCalendarOpening(task.text,release.start,release.end,task.id);
+    const session=record(state,'completed',now,{early:true});
+    if(session&&opening)session.earlyOpening=earlyOpeningSnapshot(opening,release.slot);
+    offerSessionOutput(session);reset(state,'break');
   }
   if(persist()){
     if(end)resumeTaskId=task.id;
@@ -11123,7 +11127,7 @@ function shortenEarlyStudyBlock(task,timer,now,apply=true){
   if(!adjusted||+adjusted.end<now||+adjusted.end>=+slot.end)return null;
   const before=Object.fromEntries(Object.keys(changes).map(key=>[key,task[key]]));
   if(apply)Object.assign(task,changes);
-  return {before,start:+adjusted.end,end:+slot.end};
+  return {before,slot,start:+adjusted.end,end:+slot.end};
 }
 
 let selectedOpening='',openingReview;
@@ -11167,8 +11171,13 @@ function applyOpeningChoice(choice){
   const previousOpenings=state.calendarOpenings;
   const withoutOpening=previousOpenings.filter(item=>item.id!==opening.id);
   if(choice==='free'){
+    const previousHistory=state.history;
     state.calendarOpenings=withoutOpening;
-    if(!persist()){state.calendarOpenings=previousOpenings;return;}
+    if(previousHistory.some(item=>item.earlyOpening?.id===opening.id)){
+      state.history=previousHistory.map(item=>item.earlyOpening?.id===opening.id?
+        {...item,earlyOpening:{...item.earlyOpening,keptFree:true}}:item);
+    }
+    if(!persist()){state.calendarOpenings=previousOpenings;state.history=previousHistory;return;}
     finishCalendarEdit();confirmChange('Time kept free.');return;
   }
   const plan=openingChoices(state,gardenTasks(),opening)[choice];
@@ -11425,7 +11434,10 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   const opening=released&&noteCalendarOpening(task.text,+released.start,+released.end,task.id);
   if(priorTimer.mode==='focus'){
     const session=record(state,'completed',now,{early:true});
-    if(session&&released)session.finishedTaskEarly=true;
+    if(session&&opening){
+      session.finishedTaskEarly=true;
+      session.earlyOpening=earlyOpeningSnapshot(opening,released);
+    }
     offerSessionOutput(session);
   }
   state.activeTask=null;

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.1.52',date:'2026-12-17',title:'See how you used time freed by finishing early',changes:[
+    'Day review shows the rest, other tasks, and unrecorded time inside the opening from an early finish. It calls out rest beyond what the original booking allowed.',
+    'Opening details travel with focus sessions in Garden & focus backups.'
+  ]},
   {version:'7.1.51',date:'2026-12-17',title:'Review Calendar blocks with no recorded activity',changes:[
     'In Day review, mark elapsed bookings done or skipped, move them, or log when they actually happened. The original time stays visible.',
     'Calendar backups include booking review decisions. Garden & focus backups include manually logged task time.'

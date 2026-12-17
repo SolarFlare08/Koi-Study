@@ -254,6 +254,34 @@ function updateBookingForm(form,changeMode){
   delete form.dataset.conflictKey;
 }
 
+
+const openingUseLabels={
+  break:'Break',tasks:'Another task',returned:'Returned to this task',other:'Other activity',
+  credited:'Checked-off time',unrecorded:'Free or unrecorded',remaining:'Time still open'
+};
+function earlyOpeningsMarkup(model){
+  if(!model.earlyOpenings.length)return '';
+  return `<section class="today-card today-early-openings" aria-labelledby="today-early-openings-title">
+    <header><h3 id="today-early-openings-title">Time freed by early finishes</h3>
+      <span>${model.earlyOpenings.length} ${model.earlyOpenings.length===1?'opening':'openings'}</span></header>
+    <ul class="today-opening-list">${model.earlyOpenings.map(opening=>{
+      const length=opening.end-opening.start;
+      return `<li>
+        <strong>${escape(opening.title)}</strong>
+        <small>${opening.finished?'Finished':'Ended'} early · ${duration(length)} freed · ${escape(planPosition(opening,model.day))}</small>
+        <div class="today-opening-bar" aria-hidden="true">${opening.parts.map(part=>
+          `<span data-opening-use="${part.kind}" style="flex-basis:${(part.to-part.from)*100/length}%"></span>`).join('')}</div>
+        <dl class="today-opening-uses">${opening.uses.map(({kind,ms,titles})=>`<div>
+          <dt><i data-opening-use="${kind}" aria-hidden="true"></i>${openingUseLabels[kind]}</dt>
+          <dd>${duration(ms)}${kind==='break'&&opening.restExtra? ` · ${duration(opening.restExtra)} beyond planned rest`:''}
+            ${titles.length?`<small>${escape(titles.join(', '))}</small>`:''}</dd>
+        </div>`).join('')}</dl>
+        ${opening.keptFree?'<p class="today-quiet">You chose to keep this opening free.</p>':''}
+      </li>`;
+    }).join('')}</ul>
+  </section>`;
+}
+
 function reviewMarkup(model,lastBookingReview){
   const max=Math.max(1,model.booked,model.focus);
   const summary=[['Focus recorded',duration(model.focus)],['Focus booked',duration(model.booked)],['Tasks completed',model.finished.length]];
@@ -264,6 +292,7 @@ function reviewMarkup(model,lastBookingReview){
   </section>
   ${extra.length?`<ul class="today-breakdown" aria-label="Other recorded time">${extra.map(([label,ms])=>`<li>${label} <strong>${duration(ms)}</strong></li>`).join('')}</ul>`:''}
   ${prioritiesMarkup(model.priorities)}
+  ${earlyOpeningsMarkup(model)}
   ${bookingReviewMarkup(model,lastBookingReview)}
   ${planComparisonMarkup(model)}
   ${firstTaskMarkup(model.firstTask)}

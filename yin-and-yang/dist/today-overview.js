@@ -1,5 +1,6 @@
 import {actualActivityBlocks} from './actual-activities.js';
 import {unrecordedBookings} from './booking-review.js';
+import {earlyOpeningReview} from './early-openings.js';
 import {allDayEvents,calendarAllDayTasks,calendarBlocks,calendarBlockTimeLabel,openFocusBlock,shiftDay} from './calendar.js';
 import {attendanceBlocks} from './event-attendance.js';
 import {actualScheduleSessions,actualScheduleTotals,replayBlocks} from './focus-replay.js';
@@ -44,7 +45,7 @@ function priorityOutcomes(state,day,now,finished,focusBlocks){
   });
 }
 
-export function todayOverview(state,{date,now,tasks,events,crochet=[],includePlanChanges=true}){
+export function todayOverview(state,{date,now,tasks,events,crochet=[],crochetForDay,includePlanChanges=true}){
   const day=dayKey(date),start=+shiftDay(date,0),end=+shiftDay(date,1);
   const planned=calendarBlocks(tasks,date,events);
   const schedule=[
@@ -89,7 +90,8 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[],includePla
   ].sort((a,b)=>(a.at??start+a.minute*60000)-(b.at??start+b.minute*60000));
   const totalByKind=kind=>strip.reduce((total,item)=>total+(item.kind===kind?item.elapsed:0),0);
   const bookingReview=includePlanChanges?unrecordedBookings(state,tasks,planned,date,now):null;
-  return {day,date,schedule,finished,strip,priorities,originalPlan,comparison,bookingReview,firstTask:firstTaskOutcome(firstPlan,focusBlocks,start),
+  const earlyOpenings=includePlanChanges?earlyOpeningReview(state,date,now,sessions,crochet,crochetForDay):[];
+  return {day,date,schedule,finished,strip,priorities,originalPlan,comparison,bookingReview,earlyOpenings,firstTask:firstTaskOutcome(firstPlan,focusBlocks,start),
     planChanges:includePlanChanges?planChangesOn(state.planHistory,date):[],
     focus:totals.focus,rest:totals.break,booked:bookedMinutes(planned)*60000,
     crochet:totalByKind('Crochet'),logged:totalByKind('Logged'),attended:totalByKind('Attended')};

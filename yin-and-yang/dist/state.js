@@ -20,6 +20,7 @@ import {loadGardenGrowth} from './garden-growth.js';
 import {addReplayEvent,loadFocusCorrections,loadReplay,stuckSwitchTaskId} from './focus-replay.js';
 import {loadActualActivities} from './actual-activities.js';
 import {loadTodayPriorities} from './today-priorities.js';
+import {loadEarlyOpening} from './early-openings.js';
 import {loadDayPlanSnapshots} from './day-plan-snapshot.js';
 import {loadBookingReviews} from './booking-review.js';
 import {loadFirstTaskPlans,rememberFirstTaskPlans} from './first-task-plans.js';
@@ -640,6 +641,7 @@ export function loadState(storage) {
         ...(Object.hasOwn(h,'focusCorrections')?{focusCorrections:h.mode==='focus'?loadFocusCorrections(h.focusCorrections):[]} :{}),
         ...(Object.hasOwn(h,'recordedFocusMs')?{recordedFocusMs:Number.isFinite(h.recordedFocusMs)&&h.recordedFocusMs>=0?h.recordedFocusMs:h.focusMs}:{}),
         ...(h.taskHandoffs?{taskHandoffs:loadTaskHandoffs(h.taskHandoffs)}:{}),
+        ...(Object.hasOwn(h,'earlyOpening')?{earlyOpening:loadEarlyOpening(h.earlyOpening)}:{}),
         ...(h.readingTarget?{readingTarget:loadReadingFocusTarget(h.readingTarget)}:{}),
         ...(Object.hasOwn(h,'outputs')?{outputs:loadSessionOutputs(h)}:{})}));
     base.focusMode=raw.focusMode===true;
