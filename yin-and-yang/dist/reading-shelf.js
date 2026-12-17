@@ -3,7 +3,8 @@ import {booksPerShelf,maxShelfRows,loadShelfRows,loadBookends,shelfSlots,shelfRo
 export {loadShelfRows,loadBookends} from './reading-rooms.js';
 import {installReadingComparison,installReadingDiscussion} from './reading-discussion.js';
 import {bindReadingDraft,hasReadingDraft} from './reading-draft.js';
-import {pageBookmark,currentPageBookmark,updatePageBookmark,readingPassages,loadReadingPlan,readingWeekPlan,readingWeekdays,readingPlanBatchSize,readingCarryOffer} from './reading-progress.js';
+import {relinkCalendarReading} from './calendar-reading.js';
+import {pageBookmark,currentPageBookmark,recordReadingSitting,updatePageBookmark,readingPassages,loadReadingPlan,readingWeekPlan,readingWeekdays,readingPlanBatchSize,readingCarryOffer} from './reading-progress.js';
 import {borrowedReturnStatus,collectionKinds,loadReadingCollections,readingDay,relinkReadingCollections,rereadRecord,reviewChapter,validReadingDay,bookRating,ratingTier,radiantRatingLabels} from './reading-progress.js';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -212,6 +213,12 @@ export function loadFinishedBooks(value,growth,rituals,notes){
   return [...records.values()];
 }
 
+function calendarReadingIdentityChanges(state,from,to){
+  if(from===to)return {};
+  const rename=timer=>timer?.readingTarget?.bookId===from?{...timer,readingTarget:{...timer.readingTarget,bookId:to}}:timer;
+  return {calendarReadingTargets:relinkCalendarReading(state.calendarReadingTargets,from,to),timer:rename(state.timer),
+    history:state.history.map(rename),courseSessions:state.courseSessions.map(item=>({...item,timer:rename(item.timer)}))};
+}
 function readingIdentityChanges(state,oldKey,updated,{syncPages=false}={}){
   const newKey=bookKey(updated.title,updated.author);
   const matches=(title,author)=>bookKey(title,author)===oldKey;
@@ -230,7 +237,7 @@ function readingIdentityChanges(state,oldKey,updated,{syncPages=false}={}){
     const related=note.related.filter(item=>item.kind!=='book'||item.id!==oldKey&&item.id!==newKey);
     return {...note,related:[...related,{kind:'book',id:newKey}]};
   });
-  return {dailyRituals,readingNotes,stickyNotes,readingCollections:relinkReadingCollections(state.readingCollections,oldKey,newKey)};
+  return {...calendarReadingIdentityChanges(state,oldKey,newKey),dailyRituals,readingNotes,stickyNotes,readingCollections:relinkReadingCollections(state.readingCollections,oldKey,newKey)};
 }
 
 export function saveLibraryBook(state,id,values,roomId=''){
@@ -297,7 +304,7 @@ export function mergeShelfBooks(state,sourceId,targetId){
   const libraryBooks=(state.libraryBooks||[]).filter(item=>item.id!==sourceId&&item.id!==targetId);
   if(target.library||source.library)libraryBooks.push({...source.library,...target.library,id:targetId,title:target.title,author:target.author,
     totalPages:target.library?.totalPages||source.library?.totalPages||null});
-  return {bookId:targetId,changes:{dailyRituals,readingNotes,stickyNotes,finishedBooks,gardenGrowth,libraryBooks,
+  return {bookId:targetId,changes:{...calendarReadingIdentityChanges(state,sourceId,targetId),dailyRituals,readingNotes,stickyNotes,finishedBooks,gardenGrowth,libraryBooks,
     readingCollections:relinkReadingCollections(state.readingCollections,sourceId,targetId)}};
 }
 
@@ -331,6 +338,18 @@ export function manageShelfBook(state,id,action,targetId){
   };
   if(action==='cutoff'){
     update(book,{cutoff:Number(targetId)});
+    return {bookId:id,changes:{libraryBooks}};
+  }
+  if(action==='calendar-log'){
+    const {from,to,duration,finishedAt}=targetId;
+    const maximum=bookPageCount(book)||100000;
+    if(!pageCount(from)||!pageCount(to)||from>to||to>maximum||!Number.isSafeInteger(duration)||duration<0||
+      !Number.isSafeInteger(finishedAt)||finishedAt<=0)return {error:'Enter an ending page within this book and after your starting point.'};
+    if(book.library?.bookmark?.active)return {error:'There’s already an open sitting for this book in Reading. End or cancel it before logging this block.'};
+    const bookmark=recordReadingSitting(book.library?.bookmark,{from,to,duration,finishedAt});
+    const current=readingPagePosition(book).current;
+    if(current>to)bookmark.position={page:current,savedAt:finishedAt};
+    update(book,{bookmark});
     return {bookId:id,changes:{libraryBooks}};
   }
   if(action==='bookmark'){

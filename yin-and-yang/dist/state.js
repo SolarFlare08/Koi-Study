@@ -10,6 +10,7 @@ import {captureTaskChange} from './task-undo.js';
 import {loadGardenSchedule} from './garden-appearance.js';
 import {loadDailyRituals,loadRitualSchedules} from './daily-rituals.js';
 import {loadFinishedBooks,loadReadingNotes,loadLibraryBooks,loadShelfRows,loadBookends} from './reading-shelf.js';
+import {loadCalendarReadingTargets,loadReadingFocusTarget} from './calendar-reading.js';
 import {loadReadingCollections} from './reading-progress.js';
 import {loadAvailability} from './availability.js';
 import {loadStickyNotes,stickyPinIds} from './sticky-notes.js';
@@ -413,7 +414,7 @@ export function loadSoundtracks(value){
 }
 export function freshState() {
   return { settings: { focus:25, break:5, savesInlineDuration:true, taskBoardCollapsed:false, fitMinutes:20 }, appearance:loadAppearance(), gardenSchedule:loadGardenSchedule(), calendarEvents:[], subscriptions:[], calendars:loadCalendars(), hiddenCalendars:[], calendarTheme:'day', calendarDayTemplates:[], dailyRituals:{}, ritualSchedules:loadRitualSchedules(), studyCapacity:240, processedCaptures:[], sounds:loadSoundSettings(), notifications:false, routines:[], intention:'', tasks:[], taskTemplates:[], projects:[], plannerFilters:[], plannerLabels:[], taskActivity:[], gardenClearedDone:{}, activeTask:null, focusPins:null, notes:'', stickyNotes:[], history:[], spotify:'', youtube:'', mediaSource:'spotify', soundtracks:[], focusOvertime:false, focusMode:false,
-    replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], planHistory:[], captureArchive:[], gardenReminderDismissals:[],contextReminders:[],
+    replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], calendarReadingTargets:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], planHistory:[], captureArchive:[], gardenReminderDismissals:[],contextReminders:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
     taskBundles:[],activeBundle:null,weeklyDecision:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
     taskTypeCatalog:[],todayPriorities:[],firstTaskPlans:[],dayPlanSnapshots:[],actualActivities:[],actualTimeTrims:[],intentionalActualOverlaps:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
@@ -519,6 +520,7 @@ export function loadState(storage) {
     base.readingShelfRows=loadShelfRows(raw.readingShelfRows);
     base.readingBookends=loadBookends(raw.readingBookends);
     base.availability=loadAvailability(raw.availability);
+    base.calendarReadingTargets=loadCalendarReadingTargets(raw.calendarReadingTargets);
     base.mistakes=loadMistakes(raw.mistakes);
     base.studyQuestions=loadQuestions(raw.studyQuestions);
     if(Array.isArray(raw.breakIdeas))base.breakIdeas=[...new Map(raw.breakIdeas.flatMap(idea=>
@@ -627,6 +629,7 @@ export function loadState(storage) {
         ...(Object.hasOwn(h,'focusCorrections')?{focusCorrections:h.mode==='focus'?loadFocusCorrections(h.focusCorrections):[]} :{}),
         ...(Object.hasOwn(h,'recordedFocusMs')?{recordedFocusMs:Number.isFinite(h.recordedFocusMs)&&h.recordedFocusMs>=0?h.recordedFocusMs:h.focusMs}:{}),
         ...(h.taskHandoffs?{taskHandoffs:loadTaskHandoffs(h.taskHandoffs)}:{}),
+        ...(h.readingTarget?{readingTarget:loadReadingFocusTarget(h.readingTarget)}:{}),
         ...(Object.hasOwn(h,'outputs')?{outputs:loadSessionOutputs(h)}:{})}));
     base.focusMode=raw.focusMode===true;
     const timer=loadTimerSnapshot(raw.timer,base);
@@ -665,6 +668,7 @@ function loadTimerSnapshot(t,state,parked=false){
   if(t.mode==='focus'&&t.id&&context)timer.courseContext=context;else delete timer.courseContext;
   timer.startHandoff=sessionHandoff(t.startHandoff);
   if(t.taskHandoffs)timer.taskHandoffs=loadTaskHandoffs(t.taskHandoffs);
+  if(t.readingTarget)timer.readingTarget=loadReadingFocusTarget(t.readingTarget);
   if(replay)timer.replay=replay;
   else delete timer.replay;
   const sequence=t.sequence,phases=routinePhases(sequence?.phases);
@@ -910,7 +914,7 @@ export function startBlockFocus(state, taskId, available, split, now=Date.now(),
 }
 
 function advanceTimer(state, now) {
-  const {mode,block,sequence,taskPlan,batchDeferredIds,commitmentStopAt,keptCommitment}=state.timer;
+  const {mode,block,sequence,taskPlan,batchDeferredIds,commitmentStopAt,keptCommitment,readingTarget}=state.timer;
   const next=mode==='focus'?'break':'focus';
   if(taskPlan){
     const task=state.tasks.find(item=>item.id===taskPlan.taskId);
@@ -926,6 +930,7 @@ function advanceTimer(state, now) {
     const restAfter=block.ratio?block.restAfter||0:0;
     const nextMode=block.ratio&&next==='break'&&!restAfter?'focus':next;
     startBlockPhase(state,nextMode,block.taskId,block.left,block.ratio?'ratio':true,now,{occurrence,blockId,taskDay,...(rhythm?{rhythm}:{})},restAfter);
+    if(readingTarget)state.timer.readingTarget=readingTarget;
     if(batchDeferredIds?.length)state.timer.batchDeferredIds=batchDeferredIds;
     if(commitmentStopAt)state.timer.commitmentStopAt=commitmentStopAt;
     if(keptCommitment)state.timer.keptCommitment=keptCommitment;
@@ -972,6 +977,7 @@ export function record(state, outcome, now=Date.now(), {early=false}={}) {
       h.remainingMs=remaining(state,now);
     }
     if(t.goal)h.goal=t.goal;
+    if(t.readingTarget)h.readingTarget=t.readingTarget;
     if(t.mistakeId)h.mistakeId=t.mistakeId;
     if(t.startHandoff)h.startHandoff=t.startHandoff;
     const nextHandoff=sessionHandoff(t.nextHandoff);

@@ -39,6 +39,7 @@ import {rememberFirstTaskPlans} from './first-task-plans.js';
 import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId,stickyPinIds} from './sticky-notes.js';
 import {loadNoteAreas} from './notes-board.js';
 import {currentPageBookmark,ratingTier,radiantRatingLabels} from './reading-progress.js';
+import {calendarReadingKey,calendarReadingTarget,nextCalendarReadingTarget,readingPageRange,readingTargetForBooking} from './calendar-reading.js';
 import {annotationContext,bookPageCount,chapterReviewQueue,clearLibraryPageGoal,editFinishedBook,finishedBook,installReadingShelf,manageShelfBook,mergeShelfBooks,readingPagePosition,readingShelf,saveLibraryBook} from './reading-shelf.js';
 import {bindReadingDraft} from './reading-draft.js';
 import {installBackup,loadRestorePoints,restoreBackup} from './backup.js';
@@ -802,6 +803,10 @@ const officeHours=installOfficeHours({getState:()=>state,focusedTask,notify:toas
   startRetry:startOfficeRetry,
   save:saveOfficeQuestions});
 $('#stuck-now').onclick=$('#focus-stuck').onclick=officeHours.captureFocused;
+$('#log-reading-block').onclick=()=>{
+  const target=gardenReadingTarget();
+  if(target){readingLogId=target.runId;openPanel('reading-block-log',$('#log-reading-block'));}
+};
 const pickupButton=$('#pick-up-here'),pickupPanel=$('#focus-pick-up');
 const coursesButton=$('#focus-course-sessions');
 const renderReference=installReferenceEditor({button:$('#pin-focus-reference'),card:$('#focus-reference'),
@@ -4228,6 +4233,8 @@ function toggleFocusTimer(task,now=Date.now()){
   if(booking){
     const {occurrence,blockId,taskDay}=booking;
     state.timer.calendarBlock={occurrence,blockId,taskDay};
+    const slot=calendarTaskBlock(task,blockId,occurrence);
+    if(slot&&+slot.start<=now&&now<+slot.end)beginCalendarReading(task,blockId,occurrence,now);
   }
 }
 function runGardenTimer(){action(()=>{
@@ -5509,6 +5516,7 @@ function finishMistakeFocus(){
   if(pendingMistakeRetry())openPanel('mistake-retry',$('#review-retry'));
 }
 function renderSessionExtras(timer){
+  renderCalendarReadingFocus();
   const item=state.mistakes.find(entry=>entry.id===timer.mistakeId);
   const card=$('#focus-retry');
   card.hidden=workspace!=='focus'||!item;
@@ -7135,6 +7143,159 @@ function linkedBookingMarkup(task,blockId,occurrence){
       data-booking-id="${escape(id)}" data-booking-date="${date}"><strong>${escape(item.text)}</strong>
       <small>${escape(shortScheduleDate(date))} · ${slot?escape(calendarBlockTimeLabel({},slot)):'All day'}</small></button></li>`).join('')}</ul></details>`;
 }
+let readingBooking,readingLogId;
+function readingTargetEditor(){
+  const {taskId,blockId,occurrence}=readingBooking;
+  const task=state.tasks.find(item=>item.id===taskId);
+  if(!task||!calendarTaskBlock(task,blockId,occurrence))return header('READING','Calendar block unavailable');
+  const target=readingTargetForBooking(state.calendarReadingTargets,task,blockId,occurrence);
+  const books=promptBooks().filter(book=>!book.finished&&!book.library?.archived||book.id===target?.bookId);
+  return `${header('CALENDAR','Reading target')}
+    <p>${escape(task.text)} · ${escape(shortScheduleDate(occurrence))}</p>
+    ${books.length?`<form id="calendar-reading-target-form">
+      <label class="event-field">Book<select name="book" required><option value="">Choose a book</option>
+        ${books.map(book=>`<option value="${escape(book.id)}" ${book.id===target?.bookId?'selected':''}>${escape([book.title,book.author].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>
+      <div class="task-editor-grid reading-block-pages">
+        <label class="event-field">First page<input name="from" type="number" min="1" max="100000" value="${target?.from||''}" required></label>
+        <label class="event-field">Last page<input name="to" type="number" min="1" max="100000" value="${target?.to||''}" required></label>
+      </div>
+      <p role="alert" class="event-error" hidden></p>
+      <div class="panel-actions">${target?'<button type="submit" value="remove" class="text-button" formnovalidate>Remove target</button>':''}
+        <button type="submit" class="panel-primary">Save target</button></div></form>`:'<p>Add an unfinished book in Reading first.</p>'}`;
+}
+
+function saveReadingBlockTarget(form,remove){
+  const {taskId,blockId,occurrence}=readingBooking;
+  const task=state.tasks.find(item=>item.id===taskId);
+  const fail=message=>{const error=form.querySelector('[role="alert"]');error.textContent=message;error.hidden=false;};
+  if(!task||!calendarTaskBlock(task,blockId,occurrence))return fail('This booking changed. Reopen it from Calendar.');
+  const previous=state.calendarReadingTargets;
+  const existing=readingTargetForBooking(previous,task,blockId,occurrence);
+  let next;
+  if(!remove){
+    const fields=form.elements,book=promptBooks().find(item=>item.id===fields.book.value);
+    next=calendarReadingTarget({taskId,...(existing||calendarReadingKey(task,blockId,occurrence)),
+      bookId:fields.book.value,from:fields.from.valueAsNumber,to:fields.to.valueAsNumber});
+    const total=book&&bookPageCount(book);
+    if(!book||!next||total&&next.to>total)return fail('Choose a book and enter a page range within it.');
+  }
+  state.calendarReadingTargets=previous.filter(item=>item.id!==existing?.id);
+  if(next)state.calendarReadingTargets.push(next);
+  if(!persist()){state.calendarReadingTargets=previous;return fail('Could not save the reading target.');}
+  finishCalendarEdit();toast(remove?'Reading target removed.':'Reading target saved.');
+}
+
+function beginCalendarReading(task,blockId,occurrence,now){
+  const target=readingTargetForBooking(state.calendarReadingTargets,task,blockId,occurrence);
+  const book=target&&promptBooks().find(item=>item.id===target.bookId);
+  if(!book)return;
+  const current=readingPagePosition(book).current||0;
+  const startPage=Math.max(1,target.from-1,current<target.to?current:0);
+  state.timer.readingTarget={...target,runId:state.timer.id,startedAt:now,startPage};
+}
+
+function gardenReadingTarget(runId){
+  const active=state.timer.readingTarget;
+  if(active&&(!runId||active.runId===runId))return active;
+  return state.history.findLast(item=>item.readingTarget&&
+    (runId?item.readingTarget.runId===runId:!item.readingTarget.logged?.handled))?.readingTarget;
+}
+
+function renderCalendarReadingFocus(){
+  const card=$('#focus-reading-target'),target=gardenReadingTarget();
+  if(!target||workspace!=='focus'){card.hidden=true;return;}
+  const book=state.libraryBooks.find(item=>item.id===target.bookId)||promptBooks().find(item=>item.id===target.bookId);
+  if(!book){card.hidden=true;return;}
+  card.hidden=false;
+  const range=readingPageRange(target.from,target.to);
+  const text=target.logged?`${range} · Page ${target.logged.page} logged`:range;
+  if(card.querySelector('[data-reading-focus-book]').textContent!==book.title)card.querySelector('[data-reading-focus-book]').textContent=book.title;
+  if(card.querySelector('[data-reading-focus-range]').textContent!==text)card.querySelector('[data-reading-focus-range]').textContent=text;
+  const button=$('#log-reading-block');
+  button.hidden=Boolean(target.logged?.handled);
+  const label=target.logged?'Review carry-over':'Log ending page';
+  if(button.textContent!==label)button.textContent=label;
+}
+
+function readingCarryDestination(target,book,now){
+  const from=Math.max(target.from,target.logged.page+1,(readingPagePosition(book).current||0)+1);
+  const to=Math.min(target.to,bookPageCount(book)||target.to);
+  if(from>to)return null;
+  const next=nextCalendarReadingTarget(state.calendarReadingTargets,gardenTasks(),target,now);
+  const range=next?{from:Math.min(from,next.target.from),to:Math.max(to,next.target.to)}:{from,to};
+  return {from,to,next,range};
+}
+
+function readingBlockLogMarkup(){
+  const target=gardenReadingTarget(readingLogId);
+  const book=target&&promptBooks().find(item=>item.id===target.bookId);
+  if(!book)return header('READING','Reading block unavailable');
+  const range=readingPageRange(target.from,target.to);
+  const carry=target.logged&&!target.logged.handled?readingCarryDestination(target,book,Date.now()):null;
+  return `${header('GARDEN READING',escape(book.title))}<p>Target · ${range}</p>
+    ${target.logged?`<p>Ending page saved · ${target.logged.page}</p>
+      ${carry?`<section class="reading-carry"><h3>Carry ${readingPageRange(carry.from,carry.to).toLowerCase()} forward?</h3>
+        ${carry.next?`<p>Next Calendar block · ${escape(extensionTime(carry.next.start))}</p><p>${readingPageRange(carry.next.target.from,carry.next.target.to)} → ${readingPageRange(carry.range.from,carry.range.to)}</p>`:
+          '<p>Use the unfinished range as your next goal on the Reading shelf.</p>'}
+        <form id="reading-block-carry-form" data-preview="${escape(JSON.stringify(carry))}">
+          <p role="alert" class="event-error" hidden></p>
+          <div class="panel-actions"><button type="submit" value="leave" class="text-button">Leave as is</button>
+            <button type="submit" value="carry" class="panel-primary">Carry unfinished pages</button></div></form></section>`:''}`:
+      `<form id="reading-block-log-form"><label class="event-field">Ending page
+        <input type="number" name="page" min="${target.startPage}" max="${bookPageCount(book)||100000}" required></label>
+        <p role="alert" class="event-error" hidden></p><div class="panel-actions"><button class="panel-primary">Save ending page</button></div></form>`}`;
+}
+
+function saveReadingBlockLog(form,action){
+  const target=gardenReadingTarget(readingLogId);
+  const book=target&&promptBooks().find(item=>item.id===target.bookId);
+  const fail=message=>{const error=form.querySelector('[role="alert"]');error.textContent=message;error.hidden=false;};
+  if(!book)return fail('The book is unavailable.');
+  const now=Date.now();
+  let logged=target.logged,changes={};
+  if(form.id==='reading-block-log-form'){
+    if(logged)return fail('This ending page was already saved.');
+    const page=form.elements.page.valueAsNumber;
+    const sessions=state.history.filter(item=>item.readingTarget?.runId===target.runId);
+    const timer=state.timer.readingTarget?.runId===target.runId?state.timer:null;
+    const duration=Math.round(focusSpentOnTask({id:target.taskId,blocks:[]},sessions,now,null,timer));
+    const edit=manageShelfBook(state,book.id,'calendar-log',{from:target.startPage,to:page,duration,finishedAt:now});
+    if(edit.error)return fail(edit.error);
+    changes=edit.changes;
+    logged={page,handled:page>=target.to};
+  }else{
+    if(!logged||logged.handled)return fail('The carry-over choice was already saved.');
+    if(action==='carry'){
+      const carry=readingCarryDestination(target,book,now);
+      if(!carry||JSON.stringify(carry)!==form.dataset.preview){refreshPanel();return;}
+      if(carry.next){
+        changes.calendarReadingTargets=state.calendarReadingTargets.map(item=>item.id===carry.next.target.id?{...item,...carry.range}:item);
+      }else{
+        const result=manageShelfBook(state,book.id,'goal',{page:carry.to,day:dayKey()});
+        if(result.error)return fail(result.error);
+        changes=result.changes;
+      }
+    }
+    logged={...logged,handled:true};
+  }
+  const updated={...target,logged};
+  changes.history=state.history.map(item=>item.readingTarget?.runId===target.runId?{...item,readingTarget:updated}:item);
+  if(state.timer.readingTarget?.runId===target.runId)changes.timer={...state.timer,readingTarget:updated};
+  changes.courseSessions=state.courseSessions.map(item=>item.timer.readingTarget?.runId===target.runId?
+    {...item,timer:{...item.timer,readingTarget:updated}}:item);
+  const result=saveReadingChanges({bookId:book.id,changes});
+  if(result.error)return fail(result.error);
+  renderCalendarReadingFocus();
+  if(logged.handled){closePanel();toast(action==='carry'?'Unfinished pages carried forward.':'Reading progress saved.');}
+  else refreshPanel();
+}
+
+function readingBookingLabel(task,blockId,occurrence){
+  const target=readingTargetForBooking(state.calendarReadingTargets,task,blockId,occurrence);
+  const book=target&&promptBooks().find(item=>item.id===target.bookId);
+  return `<p class="panel-subtle">${book?`<strong>${escape(book.title)}</strong> · ${readingPageRange(target.from,target.to)} `:''}
+    <button type="button" class="text-button" id="edit-block-reading" aria-haspopup="dialog">${target?'Edit reading target':'Link book and pages'}</button></p>`;
+}
 function calendarBlockPreview(){
   const task=state.tasks.find(item=>item.id===lastAnchor.dataset.task);
   const links=task?calendarTaskLinks(state.tasks,state.projects).get(task.id):null;
@@ -7148,6 +7309,7 @@ function calendarBlockPreview(){
     ${slot?`<p class="block-scheduled-time">${calendarBlockTimeLabel({task,blockId,occurrence},slot)}</p>`:''}
     ${task?.deadline?`<p class="${slot&&finishesAfterDeadline(task,slot.end)?'deadline-block-warning':'panel-subtle'}">${slot&&finishesAfterDeadline(task,slot.end)?'Ends after deadline · ':''}Due ${escape(taskDeadlineLabel(task))}</p>`:''}
     ${slot?.tentative?'<p class="calendar-tentative-status">Tentative booking</p>':''}
+    ${slot?readingBookingLabel(task,blockId,occurrence):''}
     ${slot?.pinned?`<p class="study-block-pin-status">${icon('pin')} <strong>Pinned</strong> · Kept in place by planning tools</p>`:''}
     <p id="block-focus-time"></p>
     <p id="block-actual-focus"></p>
@@ -7292,7 +7454,10 @@ function saveFocusPair(pair){
 }
 function saveCalendarBlockFocus(task,blockId,occurrence,taskDay,timing,now,handoff){
   const slot=calendarTaskBlock(task,blockId,occurrence);
-  return saveReplacementFocus(task,now,handoff,()=>startBlockFocus(state,task.id,timing.available,'ratio',now,occurrence,blockId||null,taskDay||occurrence,slot?.rhythm));
+  return saveReplacementFocus(task,now,handoff,()=>{
+    startBlockFocus(state,task.id,timing.available,'ratio',now,occurrence,blockId||null,taskDay||occurrence,slot?.rhythm);
+    beginCalendarReading(task,blockId,occurrence,now);
+  });
 }
 
 function saveUnbookedReplacement(task,handoff){
@@ -8331,6 +8496,8 @@ function panelContent(id){
   if(id==='event-editor')return calendarEventEditor();
   if(id==='calendar-list-editor')return calendarListEditor();
   if(id==='replan-today')return replanMarkup();
+  if(id==='reading-block-target')return readingTargetEditor();
+  if(id==='reading-block-log')return readingBlockLogMarkup();
   if(id==='day-canvas-gap')return dayCanvasGapMarkup();
   if(id==='schedule-opening')return scheduleOpeningMarkup();
   if(id==='plan-tomorrow')return planTomorrowMarkup();
@@ -8753,7 +8920,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   renderGardenTaskReminder();
   let panel=root.querySelector('#music-panel');
   if(id==='music'&&panel){panel.classList.remove('music-hidden','music-mini');panel.querySelector('.music-mini-bar').hidden=true;panel.setAttribute('aria-hidden','false');panel.setAttribute('aria-modal','true');panel.querySelector('h2').id='panel-title';panel.setAttribute('aria-labelledby','panel-title');panel.removeAttribute('aria-label');panel.inert=false;}
-  else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
+  else{panel=document.createElement('section');panel.className=id==='capture'?'panel capture-panel lake-note':id==='notes'?'panel lake-note':id==='task-editor'?'panel task-editor task-detail-panel':['event-editor','calendar-list-editor','reading-block-target','reading-block-log','ritual-schedules','replan-today','plan-tomorrow','plan-deadline','build-week','catch-up','schedule-drop','routine-editor','availability','task-tradeoffs','calendar-day-templates','project-resources'].includes(id)?'panel task-editor event-editor':id==='block-editor'?'panel task-editor':id==='appearance'?'panel appearance-panel':id==='garden-comparison'?'panel garden-comparison-panel':id==='garden-studio'?'panel garden-studio-panel':id==='garden-landmark'?'panel landmark-panel':['focus-subtasks','project-context'].includes(id)?'panel focus-checklist-panel':'panel';if(id==='music')panel.id='music-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','panel-title');panel.innerHTML=panelContent(id);root.appendChild(panel);if(id==='music')mountMedia();}
   if(['task-editor','block-editor','event-editor'].includes(id))panel.classList.add('workspace-editor');
   if(id==='subscriptions')panel.classList.add('task-editor','event-editor','subscriptions-panel');
   if(id==='task-reminders')panel.classList.add('task-editor','event-editor','task-reminders-panel');
@@ -14732,6 +14899,11 @@ root.addEventListener('click',e=>{
     toast('Calendar block extended by 10 minutes.');announce('Calendar block extended by 10 minutes.');
     return;
   }
+  if(btn.id==='edit-block-reading'){
+    const {task,block,occurrence}=lastAnchor.dataset;
+    readingBooking={taskId:task,blockId:block||null,occurrence};
+    openPanel('reading-block-target',lastAnchor);return;
+  }
   if(btn.id==='edit-calendar-block'){
     const anchor=lastAnchor,{task:id,block,occurrence,taskDay}=anchor.dataset;
     const task=state.tasks.find(item=>item.id===id);
@@ -15704,6 +15876,10 @@ root.addEventListener('submit',e=>{
     else if(scheduled)confirmChange('Task scheduled.',undefined,undefined,scheduled);
     else announce(existing?'Task updated.':'Task added.');
     returnToEditorOrigin?.();
+  }
+  if(e.target.id==='calendar-reading-target-form'){saveReadingBlockTarget(e.target,e.submitter?.value==='remove');return;}
+  if(e.target.id==='reading-block-log-form'||e.target.id==='reading-block-carry-form'){
+    saveReadingBlockLog(e.target,e.submitter?.value);return;
   }
   if(e.target.id==='block-editor-form'){
     const task=state.tasks.find(item=>item.id===editingTaskId);

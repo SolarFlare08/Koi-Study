@@ -1260,6 +1260,12 @@ export const helpTopics = [
       'Use Edit reading plan to change days, choose a new deadline, or remove the plan. If the selected days run out, the shelf suggests catch-up dates using your next available days.'],
     action:'reading', actionLabel:'Open Reading', related:['reading-shelf','reading-goal'], keywords:'finish date deadline weekly goal reading schedule reading days pages per sitting carry to next sitting carry over unfinished pages'
   },
+  {id:'reading-calendar-block',group:'Reading & journal',title:'Link a reading target to a Calendar block',
+    summary:'Bring a book and page range to the timer, then log your stopping page from Garden.',
+    steps:['Open a timed task block in Calendar and choose Link book and pages. Select an unfinished book from Reading and enter the first and last pages. For a recurring task, the link applies to the selected occurrence.',
+      'Start focus from that block. Garden shows the book and page range beside the timer. Choose Log ending page during the block or after it ends. The saved page appears on the Reading shelf and in its reading history.',
+      'If you stop early, choose Review carry-over. Preview the new range for the next linked Calendar block for this book. If there is no upcoming linked block, carry the unfinished pages into your next Reading goal.'],
+    related:['reading-week-plan','reading-shelf','calendar'],keywords:'reading block link book and pages log ending page carry unfinished pages garden focus target'},
   {
     id:'reading-shelf', group:'Reading & journal', title:'Build your Reading library',
     summary:'Add books directly to your bookshelf and open their reviews and annotation history.',

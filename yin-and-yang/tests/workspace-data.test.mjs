@@ -14,10 +14,11 @@ import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readi
 import {loadReadingPlan,readingDay,readingWeekPlan,readingCarryOffer,updatePageBookmark} from '../dist/reading-progress.js';
 import {readingIndexKey,readingRoomLayout,updateReadingRoom} from '../dist/reading-rooms.js';
 import {youtubeContent,youtubeLinks} from '../dist/youtube-embed.js';
-import {dayKey,STORAGE_KEY,freshState,loadState,loadTaskTypeCatalog,taskPriority,taskStatus,taskTypeDefinition} from '../dist/state.js';
+import {dayKey,STORAGE_KEY,freshState,loadState,settle,startBlockFocus,loadTaskTypeCatalog,taskPriority,taskStatus,taskTypeDefinition} from '../dist/state.js';
 import {weeklyTaskTypeTime} from '../dist/weekly-planning.js';
 import {matchCommands} from '../dist/command-palette.js';
 import {exportCalendar} from '../dist/calendar-export.js';
+import {calendarReadingTarget,nextCalendarReadingTarget,readingTargetForBooking} from '../dist/calendar-reading.js';
 import {protectedGap} from '../dist/availability.js';
 import {parseCalendarImport} from '../dist/calendar-import.js';
 import {loadSubscriptions,nextSubscriptionRenewal,subscriptionAlert,subscriptionLink} from '../dist/subscriptions.js';
@@ -1491,6 +1492,34 @@ test('renaming a library book moves its annotations, collections and linked note
   assert.equal(edit.changes.dailyRituals['2026-11-16'].annotate.title,'New title');
   assert.deepEqual(edit.changes.readingCollections[0].books,[edit.bookId]);
   assert.equal(edit.changes.stickyNotes[0].related[0].id,edit.bookId);
+});
+
+test('Calendar reading targets survive the timer break and Planner backup and find the next booking for the same book',()=>{
+  const day='2026-12-17',later='2026-12-18',at=+new Date(day+'T13:00:00'),state=freshState(),storage=memoryStorage();
+  Object.assign(state,saveLibraryBook(state,null,{title:'The Lake',totalPages:300}).changes);
+  const bookId=state.libraryBooks[0].id;
+  const task=(id,date)=>({id,text:id,date,time:'13:00',estimate:60,repeat:'none',done:false});
+  state.tasks=[task('first',day),task('next',later),task('other',later)];
+  state.calendarReadingTargets=[
+    calendarReadingTarget({taskId:'first',bookId,from:140,to:165}),
+    calendarReadingTarget({taskId:'next',bookId,from:166,to:191}),
+    calendarReadingTarget({taskId:'other',bookId:'elsewhere',from:1,to:15})
+  ];
+  const current=readingTargetForBooking(state.calendarReadingTargets,state.tasks[0],null,day);
+  startBlockFocus(state,'first',60*60000,'ratio',at,day);
+  state.timer.readingTarget={...current,runId:state.timer.id,startedAt:at,startPage:139};
+  settle(state,at+50*60000);
+  assert.equal(state.timer.mode,'break');
+  assert.equal(state.timer.readingTarget.runId,state.history[0].readingTarget.runId);
+  const logged=manageShelfBook(state,bookId,'calendar-log',{from:139,to:153,duration:50*60000,finishedAt:at+50*60000});
+  assert.equal(logged.changes.libraryBooks[0].bookmark.last.to,153);
+  assert.equal(nextCalendarReadingTarget(state.calendarReadingTargets,state.tasks,current,at).target.taskId,'next');
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['planner'])));
+  assert.deepEqual(loadState(storage).calendarReadingTargets,state.calendarReadingTargets);
+  const renamed=saveLibraryBook(state,bookId,{title:'The Lake (second edition)'});
+  assert.equal(renamed.changes.calendarReadingTargets[0].bookId,renamed.bookId);
+  assert.equal(renamed.changes.timer.readingTarget.bookId,renamed.bookId);
 });
 
 test('protected calendar gaps round-trip with Calendar availability',()=>{

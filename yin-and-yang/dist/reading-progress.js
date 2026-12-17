@@ -189,6 +189,13 @@ export function currentPageBookmark(bookmark){
   return position&&position.savedAt>=(sitting?.at||0)?{page:position.page,at:position.savedAt}:sitting;
 }
 
+export function recordReadingSitting(value,last){
+  const bookmark=pageBookmark(value);
+  const prior=bookmark.sessions||[bookmark.last].filter(item=>item?.finishedAt&&item.to>item.from);
+  const sessions=(last.to>last.from?[...prior,last]:prior).slice(-5);
+  return {last,...(sessions.length?{sessions}:{}),...(bookmark.chapter?{chapter:bookmark.chapter}:{})};
+}
+
 export function updatePageBookmark(value,action,page,maximum,now=Date.now(),plannedTarget){
   const bookmark=pageBookmark(value);
   if(action==='cancel'){
@@ -205,10 +212,9 @@ export function updatePageBookmark(value,action,page,maximum,now=Date.now(),plan
   if(action==='finish'&&bookmark.active&&page>=bookmark.active.page){
     const {target}=bookmark.active;
     const last={from:bookmark.active.page,to:page,duration:Math.max(0,now-bookmark.active.startedAt),finishedAt:now};
-    const prior=bookmark.sessions||[bookmark.last].filter(item=>item?.finishedAt&&item.to>item.from);
-    const sessions=(page>last.from?[...prior,last]:prior).slice(-5);
-    return {last:target&&page<target.to?{...last,target}:last,...(sessions.length?{sessions}:{}),
-      ...(bookmark.chapter?{chapter:bookmark.chapter}:{})};
+    const result=recordReadingSitting(bookmark,last);
+    if(target&&page<target.to)result.last={...last,target};
+    return result;
   }
   return null;
 }

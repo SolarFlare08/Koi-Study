@@ -163,6 +163,7 @@ export function planBackupRestore(storage,current,incoming,sections){
     stateChanged=true;
   }
   section('planner','Planner','Tasks, bundles, scheduled blocks, exam plans, and the mistake notebook.',apply=>{
+    stateList(apply,'calendarReadingTargets','Calendar reading targets');
     stateList(apply,'tasks','Tasks');stateList(apply,'projects','Projects');stateList(apply,'taskTemplates','Task templates');
     if(incoming.state.taskTypeCatalog.length){
       const restored=new Map(incoming.state.taskTypeCatalog.map(type=>[type.id,type]));
@@ -295,7 +296,7 @@ export function applyBackupRestore(storage,plan){writeBackupChanges(storage,plan
 
 const plainRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const rehearsalSections={
-  planner:{lists:['tasks','projects','taskTemplates','taskTypeCatalog','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles','todayPriorities','firstTaskPlans','dayPlanSnapshots'],
+  planner:{lists:['tasks','calendarReadingTargets','projects','taskTemplates','taskTypeCatalog','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles','todayPriorities','firstTaskPlans','dayPlanSnapshots'],
     fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone','weeklyDecision']},
   calendar:{lists:['calendars','hiddenCalendars','calendarEvents','actualActivities','eventAttendance','subscriptions','calendarDayTemplates','availability','calendarOpenings','calendarImports','planHistory','actualTimeTrims','intentionalActualOverlaps'],fields:['calendarTheme','ritualSchedules','actualTomorrowDraft']},
   notes:{lists:['stickyNotes','captureArchive','processedCaptures','notePins','noteAreas'],fields:['notes']},

@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.1.48',date:'2026-12-17',title:'Take a reading target from Calendar to Garden',changes:[
+    'Link a book and page range to a timed task block. Log your ending page beside the timer and preview carrying unfinished pages into the next linked block or Reading goal.',
+    'Planner backups include Calendar reading targets. Reading backups include logged page progress.'
+  ]},
   {version:'7.1.47',date:'2026-12-17',title:'Protect a free gap in Calendar',changes:[
     'Protect part or all of an open gap so Replan and booking suggestions leave it free. Click the Protected time band to release it. Calendar backups include protected gaps.'
   ]},
