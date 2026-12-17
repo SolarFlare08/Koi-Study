@@ -1,4 +1,5 @@
 import {actualActivityBlocks} from './actual-activities.js';
+import {unrecordedBookings} from './booking-review.js';
 import {allDayEvents,calendarAllDayTasks,calendarBlocks,calendarBlockTimeLabel,openFocusBlock,shiftDay} from './calendar.js';
 import {attendanceBlocks} from './event-attendance.js';
 import {actualScheduleSessions,actualScheduleTotals,replayBlocks} from './focus-replay.js';
@@ -67,9 +68,10 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[],includePla
   const focusBlocks=pins.length||firstPlan?
     actualDayEntries(replayBlocks(sessions.filter(item=>item.mode==='focus'&&!item.checkedOff),date),date,state.actualTimeTrims):[];
   const priorities=pins.length?priorityOutcomes(state,day,now,finished,focusBlocks):[];
+  const manual=new Set(state.history.filter(item=>item.manuallyLogged).map(item=>item.id));
   const strip=[
     ...journalWorkSessions(state.history,day).map(item=>({
-      id:item.id,title:item.title,at:item.startedAt,elapsed:item.duration,kind:'Focus',
+      id:item.id,title:item.title,at:item.startedAt,elapsed:item.duration,kind:manual.has(item.id)?'Logged task':'Focus',
       handoffs:item.handoffs.map(({title,handoff})=>({title,text:[handoff.resumeLocation,handoff.resumeNote].filter(Boolean).join(' · ')||handoff.resumeResource}))
     })),
     ...replayBlocks(sessions.filter(session=>session.checkedOff),date).map(({session,segment})=>({
@@ -86,7 +88,8 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[],includePla
     }))
   ].sort((a,b)=>(a.at??start+a.minute*60000)-(b.at??start+b.minute*60000));
   const totalByKind=kind=>strip.reduce((total,item)=>total+(item.kind===kind?item.elapsed:0),0);
-  return {day,date,schedule,finished,strip,priorities,originalPlan,comparison,firstTask:firstTaskOutcome(firstPlan,focusBlocks,start),
+  const bookingReview=includePlanChanges?unrecordedBookings(state,tasks,planned,date,now):null;
+  return {day,date,schedule,finished,strip,priorities,originalPlan,comparison,bookingReview,firstTask:firstTaskOutcome(firstPlan,focusBlocks,start),
     planChanges:includePlanChanges?planChangesOn(state.planHistory,date):[],
     focus:totals.focus,rest:totals.break,booked:bookedMinutes(planned)*60000,
     crochet:totalByKind('Crochet'),logged:totalByKind('Logged'),attended:totalByKind('Attended')};

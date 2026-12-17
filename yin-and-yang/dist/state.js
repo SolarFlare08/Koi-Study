@@ -21,6 +21,7 @@ import {addReplayEvent,loadFocusCorrections,loadReplay,stuckSwitchTaskId} from '
 import {loadActualActivities} from './actual-activities.js';
 import {loadTodayPriorities} from './today-priorities.js';
 import {loadDayPlanSnapshots} from './day-plan-snapshot.js';
+import {loadBookingReviews} from './booking-review.js';
 import {loadFirstTaskPlans,rememberFirstTaskPlans} from './first-task-plans.js';
 import {loadActualTimeTrims,loadIntentionalActualOverlaps} from './actual-overlaps.js';
 import {loadActualDayDraft} from './actual-day-draft.js';
@@ -425,7 +426,7 @@ export function freshState() {
     replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], calendarReadingTargets:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], planHistory:[], captureArchive:[], gardenReminderDismissals:[],contextReminders:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
     taskBundles:[],activeBundle:null,weeklyDecision:null,weeklyTrials:[],weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
-    taskTypeCatalog:[],todayPriorities:[],firstTaskPlans:[],dayPlanSnapshots:[],actualActivities:[],actualTimeTrims:[],intentionalActualOverlaps:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
+    taskTypeCatalog:[],todayPriorities:[],firstTaskPlans:[],dayPlanSnapshots:[],bookingReviews:[],actualActivities:[],actualTimeTrims:[],intentionalActualOverlaps:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
 }
 export function routinePhases(value) {
   if(!Array.isArray(value)||value.length<2||value.length>12)return null;
@@ -504,6 +505,7 @@ export function loadState(storage) {
     base.todayPriorities=loadTodayPriorities(raw.todayPriorities);
     base.firstTaskPlans=loadFirstTaskPlans(raw.firstTaskPlans);
     base.dayPlanSnapshots=loadDayPlanSnapshots(raw.dayPlanSnapshots);
+    base.bookingReviews=loadBookingReviews(raw.bookingReviews);
     base.actualTimeTrims=loadActualTimeTrims(raw.actualTimeTrims);
     base.intentionalActualOverlaps=loadIntentionalActualOverlaps(raw.intentionalActualOverlaps);
     base.actualTomorrowDraft=loadActualDayDraft(raw.actualTomorrowDraft);

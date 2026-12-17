@@ -210,7 +210,7 @@ export function planBackupRestore(storage,current,incoming,sections){
       if(apply)state.ritualSchedules=incoming.state.ritualSchedules;
     }
     stateList(apply,'calendars','Calendars');stateList(apply,'hiddenCalendars','Hidden calendars',id=>id);
-    stateList(apply,'calendarEvents','Events');stateList(apply,'actualActivities','Logged activities');stateList(apply,'eventAttendance','Event attendance');stateList(apply,'calendarDayTemplates','Day templates');stateList(apply,'availability','Availability rules');
+    stateList(apply,'calendarEvents','Events');stateList(apply,'actualActivities','Logged activities');stateList(apply,'eventAttendance','Event attendance');stateList(apply,'bookingReviews','Reviewed bookings');stateList(apply,'calendarDayTemplates','Day templates');stateList(apply,'availability','Availability rules');
     stateList(apply,'planHistory','Plan history');
     stateList(apply,'actualTimeTrims','Actual time adjustments');
     stateList(apply,'intentionalActualOverlaps','Intentional overlaps',id=>id);
@@ -299,7 +299,7 @@ const plainRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(v
 const rehearsalSections={
   planner:{lists:['tasks','calendarReadingTargets','projects','taskTemplates','taskTypeCatalog','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles','todayPriorities','firstTaskPlans','dayPlanSnapshots','weeklyTrials'],
     fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone','weeklyDecision']},
-  calendar:{lists:['calendars','hiddenCalendars','calendarEvents','actualActivities','eventAttendance','subscriptions','calendarDayTemplates','availability','calendarOpenings','calendarImports','planHistory','actualTimeTrims','intentionalActualOverlaps'],fields:['calendarTheme','ritualSchedules','actualTomorrowDraft']},
+  calendar:{lists:['calendars','hiddenCalendars','calendarEvents','actualActivities','eventAttendance','bookingReviews','subscriptions','calendarDayTemplates','availability','calendarOpenings','calendarImports','planHistory','actualTimeTrims','intentionalActualOverlaps'],fields:['calendarTheme','ritualSchedules','actualTomorrowDraft']},
   notes:{lists:['stickyNotes','captureArchive','processedCaptures','notePins','noteAreas'],fields:['notes']},
   reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections'],fields:['readingShelfRows'],ritual:'annotate'},
   journal:{lists:['journalTemplates','weeklyReflections'],ritual:'journal'},

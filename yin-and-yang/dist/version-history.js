@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.1.51',date:'2026-12-17',title:'Review Calendar blocks with no recorded activity',changes:[
+    'In Day review, mark elapsed bookings done or skipped, move them, or log when they actually happened. The original time stays visible.',
+    'Calendar backups include booking review decisions. Garden & focus backups include manually logged task time.'
+  ]},
   {version:'7.1.50',date:'2026-12-17',title:'Try a schedule change twice',changes:[
     'Try a focus estimate or start time for two recurring occurrences. Compare recorded work with up to two earlier occurrences in Weekly Review, then keep the change or return to your usual schedule.',
     'Planner backups include trial decisions. Include Calendar and Garden & focus when restoring event bookings and recorded sessions.'

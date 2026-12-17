@@ -34,6 +34,7 @@ import {installJournal,loadJournal} from './journal.js';
 import {journalWorkSessions} from './journal-work.js';
 import {installTodayDashboard} from './today-dashboard.js';
 import {endOfDayReview,todayOverview,todayReflection} from './today-overview.js';
+import {bookingReviewTime,bookingWasSkipped,manualBookingSession,moveReviewedBooking,reviewedBooking} from './booking-review.js';
 import {changeTodayPriorities} from './today-priorities.js';
 import {rememberFirstTaskPlans} from './first-task-plans.js';
 import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId,stickyPinIds} from './sticky-notes.js';
@@ -729,7 +730,7 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
 });
 const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan:todayPlan,runAction:runTodayAction,openQuickAdd:openCompactQuickAdd,
   savePriority:saveTodayPriority,saveFirstTaskNoRoom,saveOriginalPlan,getOverview:todayOverviewFor,
-  getWrapReview:todayWrapReview,saveNextStep:saveTodayNextStep});
+  getWrapReview:todayWrapReview,saveNextStep:saveTodayNextStep,reviewBooking:reviewTodayBooking,undoBooking:undoTodayBooking});
 function todayOverviewFor(date,view){
   return todayOverview(state,{date,now:new Date(),tasks:gardenTasks(),includePlanChanges:view==='review',
     events:visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),crochet:crochet.sessionBlocks(date)});
@@ -750,6 +751,85 @@ function saveTodayNextStep(day,id,note,expected){
   if(!saveTaskHandoff(task,{resumeNote:note},currentHandoffSession(id)))return {error:'Could not save the next step.'};
   render();
   return {message:`Next step saved for ${task.text}.`};
+}
+
+function reviewTodayBooking(day,id,mode,fields){
+  const now=new Date();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day>dayKey(now))return {error:'Choose today or an earlier date.'};
+  const booking=todayOverviewFor(new Date(day+'T12:00:00'),'review').bookingReview.pending.find(item=>item.id===id);
+  if(!booking)return {error:'This booking changed or already has recorded activity. Reopen Day review to refresh the list.'};
+  const time=bookingReviewTime(booking,mode,fields,now);
+  if(time.error)return time;
+  const timingActive=booking.task&&(focusTimerUsesTask(booking.task.id)||
+    state.courseSessions.some(item=>focusTimerUsesTask(booking.task.id,item.timer)));
+  if(timingActive)return {error:'Finish or close the active focus session for this task first.'};
+  const previous={bookingReviews:state.bookingReviews,tasks:state.tasks,calendarEvents:state.calendarEvents,
+    eventAttendance:state.eventAttendance,history:state.history,taskActivity:state.taskActivity};
+  let scheduleUndo,completionUndo,activity,attendance;
+  if(mode==='moved'){
+    const changed=moveReviewedBooking(state,booking,time,()=>crypto.randomUUID());
+    if(!changed)return {error:'This booking is no longer available.'};
+    const placement=new Date(time.start),date=dayKey(placement);
+    const added=changed.calendarEvents.find(item=>!state.calendarEvents.some(event=>event.id===item.id));
+    const events=changed.calendarEvents.filter(event=>event!==added&&(added||event.id!==booking.event?.id));
+    const replacing=booking.task&&{taskId:booking.task.id,occurrence:booking.occurrence,blockId:booking.blockId};
+    const minutes=booking.slot?.minutes||Math.max(1,Math.round((time.end-time.start)/60000));
+    const impact=scheduleImpact(gardenTasks(),events,{date,start:placement.getHours()*60+placement.getMinutes(),minutes,replacing},now,1440);
+    const conflicts=[...new Set(impact?.overlaps.map(item=>item.title)||[])];
+    const conflictKey=JSON.stringify([time.start,time.end,conflicts]);
+    if(conflicts.length&&fields.approvedConflicts!==conflictKey){
+      return {error:'Overlaps '+conflicts.join(', ')+'. Change the time or confirm the overlap.',conflictKey};
+    }
+    scheduleUndo=captureCalendarChange(state,changed);
+    if(!scheduleUndo)return {error:'Choose a different time to move the booking.'};
+    Object.assign(state,changed);
+  }else if(booking.event){
+    const occurrence=eventOccurrenceDay(booking.event);
+    attendance=attendanceRecord({eventId:booking.event.id,day:occurrence,
+      title:booking.title,status:mode==='skipped'?'missed':'attended',start:time.start,end:time.end,
+      plannedStart:booking.start,plannedEnd:booking.end,calendarId:eventCalendarId(booking.event,state.calendars)});
+    if(!attendance)return {error:'Attendance could not be recorded for this booking.'};
+    state.eventAttendance=[...previous.eventAttendance,attendance];
+  }else if(mode!=='skipped'){
+    if(mode==='done'&&openFocusBlock({...booking,taskDay:booking.slot.taskDay})){
+      const taskDay=new Date(booking.slot.taskDay+'T12:00:00');
+      const {start:from,end:to}=time;
+      const {occurrence,blockId,slot}=booking;
+      const focusDuration=Math.min(to-from,calendarFocusBudget(slot.minutes*60000,slot.rhythm));
+      completionUndo=recordGardenTaskCompletion(booking.task,true,taskDay,to-1,{from,to,occurrence,blockId,focusDuration});
+    }else{
+      activity=manualBookingSession(booking,time,crypto.randomUUID());
+      state.history=[...previous.history,activity];
+    }
+  }
+  const decision=reviewedBooking(booking,mode,time);
+  state.bookingReviews=[...previous.bookingReviews,decision];
+  if(!persist()){
+    completionUndo?.(state);
+    Object.assign(state,previous);
+    return {error:'Could not save the booking review.'};
+  }
+  const matches=(items,record)=>!record||items.some(item=>item.id===record.id&&JSON.stringify(item)===JSON.stringify(record));
+  const undo=latest=>{
+    if(!matches(latest.bookingReviews,decision)||!matches(latest.eventAttendance,attendance)||!matches(latest.history,activity))return false;
+    if(scheduleUndo&&!scheduleUndo(latest)||completionUndo&&!completionUndo(latest))return false;
+    latest.bookingReviews=latest.bookingReviews.filter(item=>item.id!==id);
+    if(attendance)latest.eventAttendance=latest.eventAttendance.filter(item=>item.id!==attendance.id);
+    if(activity)latest.history=latest.history.filter(item=>item.id!==activity.id);
+    return true;
+  };
+  undo.previewSchedule=scheduleUndo?.previewSchedule;
+  undo.bookingReviewId=id;
+  withUndoDetails(undo,scheduleUndo?.details||[{title:booking.title,before:'Needs review',
+    after:{done:'Done',skipped:'Skipped',logged:'Actual time recorded'}[mode]}]);
+  rememberUndo('Reviewed '+booking.title,undo);
+  refreshTasks();
+  return {message:{done:'Marked done and recorded the booked time.',skipped:'Marked this booking skipped.',moved:'Moved the booking. Its original time is shown below.',logged:'Logged the actual time.'}[mode]};
+}
+
+function undoTodayBooking(id){
+  const entry=recentUndo.find(item=>item.undo.bookingReviewId===id);
+  return {message:entry?applyConfirmedUndo(entry):'This booking review is no longer in Recent undo.'};
 }
 
 function saveOriginalPlan(day){
@@ -1315,7 +1395,7 @@ function runTodayAction(action,fields,model,origin,restore){
 function openTodayRecordedBlock({recordKind,recordId},model){
   const item=model.strip.find(item=>item.kind===recordKind&&item.id===recordId);
   if(!item)return;
-  const attribute={Focus:'data-replay-session','Checked off':'data-replay-session',Logged:'data-actual-activity',Attended:'data-event-attendance',Crochet:'data-crochet-session'}[recordKind];
+  const attribute={Focus:'data-replay-session','Checked off':'data-replay-session','Logged task':'data-replay-session',Logged:'data-actual-activity',Attended:'data-event-attendance',Crochet:'data-crochet-session'}[recordKind];
   const moment=new Date(item.at);
   const minute=item.minute??moment.getHours()*60+moment.getMinutes();
   const findBlock=()=>calendarGrid.querySelector(`[data-date="${model.day}"] button[${attribute}="${CSS.escape(recordId)}"]`);
@@ -9152,6 +9232,7 @@ function blockTimingComparison(task,block,occurrence,slot,records){
   return calendarTimingComparison(slot,record,slot&&!openFocusBlock({task,occurrence,taskDay:slot.taskDay}));
 }
 function calendarTaskProgress(task,block,occurrence,now){
+  if(bookingWasSkipped(state.bookingReviews,task,occurrence,block))return {status:'skipped',focusMs:0};
   const progress=calendarBlockProgress(task,block,occurrence,focusTotals(),now,earlyCalendarFinishes);
   const credit=calendarCheckoffTotals.get(calendarFocusKey(task.id,occurrence,block));
   if(progress.status!=='done'||progress.focusMs||!credit)return progress;
@@ -9753,7 +9834,7 @@ function actualBlockMarkup(block,columnDay){
   const editable=session.checkedOff&&scheduleLayer==='actual'&&!adjusted;
   const handles=editable?`${start===0&&dayKey(new Date(segment.at))!==columnDay?'':'<span data-checkoff-edge="start" aria-hidden="true"></span>'}
     ${end===1440&&dayKey(new Date(segment.end-1))!==columnDay?'':'<span data-checkoff-edge="end" aria-hidden="true"></span>'}`:'';
-  const note=session.checkedOff?'Checked off':session.previewCorrection?'Preview':segment.reason==='stuck'?'Switched focus':segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
+  const note=session.checkedOff?'Checked off':session.manuallyLogged?'Logged task':session.previewCorrection?'Preview':segment.reason==='stuck'?'Switched focus':segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
   const from=block.actualEntry?.from??segment.at,to=block.actualEntry?.to??segment.end;
   const label=`${title}, ${replayClock(from)} to ${replayClock(to)}, ${note}`;
   return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"
@@ -12745,7 +12826,8 @@ function currentReplan(releaseTentative=replanReleaseTentative,now=new Date()){
   const locked=tradeoffLockedTask();
   const cutoff=timeMinutes(state.replanCutoff)||24*60;
   return replanToday(gardenTasks(),state.calendarEvents,now,locked,{
-    releaseTentative,cutoff,focus:focusTotals(),availability:state.availability,cooldown:state.planningCooldown,lostMinutes:replanLostMinutes
+    releaseTentative,cutoff,focus:focusTotals(),availability:state.availability,cooldown:state.planningCooldown,lostMinutes:replanLostMinutes,
+    skipped:block=>bookingWasSkipped(state.bookingReviews,block.task,block.occurrence,block.blockId)
   });
 }
 function rebuildReplan(){

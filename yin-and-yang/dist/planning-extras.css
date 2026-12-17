@@ -820,6 +820,8 @@ button.project-context-item:hover { color: var(--planner-accent); }
 #app [data-block-status="focused"] { --block-status: #a7e2c7; }
 #app [data-block-status="partial"] { --block-status: #f2d38f; }
 #app [data-block-status="missed"] { --block-status: #f3aa9d; }
+#app .calendar-block[data-block-status="skipped"] { border-style: dashed; }
+#app [data-block-status="skipped"] .calendar-block-state { color: var(--surface-muted); }
 #app[data-lighting="day"] [data-block-status="focused"] { --block-status: #24644e; }
 #app[data-lighting="day"] [data-block-status="partial"] { --block-status: #795018; }
 #app[data-lighting="day"] [data-block-status="missed"] { --block-status: #913e34; }

@@ -192,7 +192,69 @@ function planComparisonMarkup(model){
   </section>`;
 }
 
-function reviewMarkup(model){
+
+const bookingLabels={done:'Done',skipped:'Skipped',moved:'Moved',logged:'Actual time logged'};
+function bookingReviewMarkup(model,lastBookingReview){
+  const review=model.bookingReview;
+  if(!review)return '';
+  const range=(start,end)=>planPosition({start,end},model.day);
+  return `<section class="today-card today-booking-review" aria-labelledby="today-booking-review-title">
+    <header><h3 id="today-booking-review-title" tabindex="-1">Review unrecorded blocks</h3>
+      <span>${review.pending.length} to review</span></header>
+    ${review.pending.length?`<ul>${review.pending.map(booking=>{
+      const {id,title,start,end,type}=booking,date=new Date(start);
+      return `<li><details>
+        <summary><strong>${escape(title)}</strong><small>${type==='task'?'Task':'Event'} · ${escape(range(start,end))} planned</small></summary>
+        <form data-review-booking="${escape(id)}">
+          <label>What happened?<select name="mode">
+            <option value="done">Done · use the booked time</option><option value="skipped">Skipped</option>
+            <option value="moved">Move to a new time</option><option value="logged">Enter actual time</option>
+          </select></label>
+          <fieldset data-booking-times hidden disabled>
+            <label><span data-booking-date-label>Actual date</span><input type="date" name="date" value="${dayKey(date)}" required></label>
+            <label>Start time<input type="time" name="time" value="${date.toTimeString().slice(0,5)}" required></label>
+            <label data-booking-minutes>Minutes<input type="number" name="minutes" min="1" max="10080" value="${Math.max(1,Math.round((end-start)/60000))}" required></label>
+          </fieldset>
+          <p class="today-quiet" data-booking-hint></p>
+          <label data-booking-confirm hidden><input type="checkbox" name="approve"> Move despite the listed overlap</label>
+          <button type="submit" class="today-primary">Save review</button>
+          <p data-booking-error role="alert" hidden></p>
+        </form>
+      </details></li>`;
+    }).join('')}</ul>`:'<p class="today-quiet">No elapsed bookings need review for this date.</p>'}
+    ${review.reviewed.length?`<h4>Reviewed bookings</h4><ul>${review.reviewed.map(row=>`<li class="today-booking-result">
+      <div><strong>${escape(row.title)}</strong><small>Originally planned · ${escape(range(row.start,row.end))}</small>
+        <small>${bookingLabels[row.status]}${row.status==='moved'||row.status==='logged'? ' · '+escape(range(row.afterStart,row.afterEnd)):''}</small></div>
+      ${row.id===lastBookingReview?`<button type="button" data-undo-booking="${escape(row.id)}">Undo</button>`:''}
+    </li>`).join('')}</ul>`:''}
+  </section>`;
+}
+
+function updateBookingForm(form,changeMode){
+  const mode=form.elements.mode.value,moving=mode==='moved',logging=mode==='logged';
+  const fieldset=form.querySelector('[data-booking-times]');
+  fieldset.hidden=fieldset.disabled=!moving&&!logging;
+  const minutes=form.querySelector('[data-booking-minutes]');
+  minutes.hidden=form.elements.minutes.disabled=!logging;
+  if(changeMode){
+    const input=form.elements.date;
+    input.value=moving?dayKey(shiftDay(new Date(),1)):input.defaultValue;
+    form.elements.time.value=form.elements.time.defaultValue;
+    form.querySelector('[data-booking-date-label]').textContent=moving?'New date':'Actual date';
+    form.querySelector('[data-booking-hint]').textContent={
+      done:'Credits the full booking and completes the task if it’s still open.',
+      skipped:'Marks this booking skipped and keeps the booked time in the review.',
+      moved:'Moves only this booking and keeps the original time in the review.',
+      logged:'Adds a record to Actual time without changing the booking or completing the task.'
+    }[mode];
+  }
+  form.querySelector('[data-booking-confirm]').hidden=true;
+  form.elements.approve.checked=false;
+  form.querySelector('[data-booking-error]').hidden=true;
+  delete form.dataset.conflictKey;
+}
+
+function reviewMarkup(model,lastBookingReview){
   const max=Math.max(1,model.booked,model.focus);
   const summary=[['Focus recorded',duration(model.focus)],['Focus booked',duration(model.booked)],['Tasks completed',model.finished.length]];
   const extra=[['Rest',model.rest],['Logged activity',model.logged],['Attended',model.attended],['Crochet',model.crochet]].filter(([,ms])=>ms);
@@ -202,6 +264,7 @@ function reviewMarkup(model){
   </section>
   ${extra.length?`<ul class="today-breakdown" aria-label="Other recorded time">${extra.map(([label,ms])=>`<li>${label} <strong>${duration(ms)}</strong></li>`).join('')}</ul>`:''}
   ${prioritiesMarkup(model.priorities)}
+  ${bookingReviewMarkup(model,lastBookingReview)}
   ${planComparisonMarkup(model)}
   ${firstTaskMarkup(model.firstTask)}
   <div class="today-columns">
@@ -265,12 +328,13 @@ function wrapReviewMarkup(model,review,selected,draft){
   </section>`;
 }
 
-export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd,savePriority,saveFirstTaskNoRoom,saveOriginalPlan,getWrapReview,saveNextStep}){
+export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd,savePriority,saveFirstTaskNoRoom,saveOriginalPlan,getWrapReview,saveNextStep,reviewBooking,undoBooking}){
   const heading=dialog.querySelector('h2'),body=dialog.querySelector('[data-today-body]');
   const dateInput=dialog.querySelector('[data-today-date]');
   const timerNotice=dialog.querySelector('.today-timer-notice');
   const saveStatus=dialog.querySelector('[data-today-save-status]');
   let view='plan',day='',model,origin,restoreFocus,wrapReview,wrapSelected='';
+  let lastBookingReview='';
   const wrapDrafts=new Map();
   const draftKey=id=>JSON.stringify([day,id]);
   function render(){
@@ -288,7 +352,7 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
       const selected=wrapReview.candidates.find(item=>item.id===wrapSelected)||wrapReview.candidates[0];
       wrapSelected=selected?.id||'';
       body.innerHTML=wrapReviewMarkup(model,wrapReview,selected,wrapDrafts.get(draftKey(wrapSelected)));
-    }else body.innerHTML=view==='plan'?planMarkup(model,getPlan()):reviewMarkup(model);
+    }else body.innerHTML=view==='plan'?planMarkup(model,getPlan()):reviewMarkup(model,lastBookingReview);
     body.scrollTop=0;
     saveStatus.hidden=true;
   }
@@ -302,8 +366,20 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
     saveStatus.hidden=false;
     saveStatus.textContent=result.error||result.message;
   }
+  function renderBookingReview(message){
+    const scrollTop=body.scrollTop;
+    render();
+    body.scrollTop=scrollTop;
+    const next=body.querySelector('[data-review-booking]')?.closest('details').querySelector('summary');
+    (next||body.querySelector('#today-booking-review-title'))?.focus({preventScroll:true});
+    saveStatus.hidden=false;
+    saveStatus.textContent=message;
+  }
   dialog.addEventListener('input',event=>{
     const form=event.target.form;
+    if(form?.matches('[data-review-booking]')&&event.target.name!=='approve'){
+      updateBookingForm(form,event.target.name==='mode');
+    }
     if(form?.matches('[data-today-next-step]')&&event.target===form.elements.note){
       wrapDrafts.set(draftKey(form.elements.task.value),form.elements.note.value);
     }
@@ -321,6 +397,27 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
     saveStatus.hidden=true;
   });
   dialog.addEventListener('submit',event=>{
+    if(event.target.matches('[data-review-booking]')){
+      event.preventDefault();
+      const form=event.target,fields=form.elements,id=form.dataset.reviewBooking;
+      const result=reviewBooking(model.day,id,fields.mode.value,{
+        date:fields.date.value,time:fields.time.value,minutes:fields.minutes.valueAsNumber,
+        approvedConflicts:fields.approve.checked?form.dataset.conflictKey:null
+      });
+      if(result.error){
+        const error=form.querySelector('[data-booking-error]');
+        error.hidden=false;error.textContent=result.error;
+        if(result.conflictKey){
+          form.dataset.conflictKey=result.conflictKey;
+          form.elements.approve.checked=false;
+          form.querySelector('[data-booking-confirm]').hidden=false;
+        }
+        return;
+      }
+      lastBookingReview=id;
+      renderBookingReview(result.message);
+      return;
+    }
     if(event.target.matches('[data-today-next-step]')){
       event.preventDefault();
       const form=event.target,scrollTop=body.scrollTop;
@@ -341,6 +438,12 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
   dialog.addEventListener('click',event=>{
     const button=event.target.closest('button');
     if(!button)return;
+    if(button.dataset.undoBooking){
+      const result=undoBooking(button.dataset.undoBooking);
+      lastBookingReview='';
+      renderBookingReview(result.message);
+      return;
+    }
     if(button.hasAttribute('data-save-original-plan')){
       const scrollTop=body.scrollTop;
       const result=saveOriginalPlan(model.day);

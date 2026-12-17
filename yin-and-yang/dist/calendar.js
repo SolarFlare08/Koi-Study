@@ -380,7 +380,7 @@ export function timerExtensionConflicts(state,ranges,activeBlock){
 export function calendarFocusKey(taskId,occurrence,blockId){
   return JSON.stringify([taskId,occurrence,blockId||null]);
 }
-export const blockProgressLabels={done:'Done',focused:'Focused',partial:'Partly done',missed:'Missed',closed:'Batch closed'};
+export const blockProgressLabels={done:'Done',focused:'Focused',partial:'Partly done',missed:'Missed',skipped:'Skipped',closed:'Batch closed'};
 
 export function calendarProgressLabel({status,finishedEarly,overrunMs}){
   if(overrunMs){
@@ -977,7 +977,7 @@ export function replanToday(tasks,events,now=new Date(),lockedTaskId,options){
   const heldRanges=ranges=>ranges.filter(range=>!options?.releaseTentative||!range.release);
   const busy=heldRanges(todayRanges),busyTomorrow=heldRanges(tomorrowRanges);
   const movable=blocks.filter(block=>!block.task.waitingFor&&!block.continues&&!optionalCutoffPassed(block.task,day)&&
-    block.task.id!==lockedTaskId&&openFocusBlock(block)&&!focus.get(key(block)));
+    block.task.id!==lockedTaskId&&openFocusBlock(block)&&!focus.get(key(block))&&!options?.skipped?.(block));
   const missed=movable.filter(block=>lostFrom===null?block.end<=elapsed:block.start<elapsed&&block.end>lostFrom)
     .sort((a,b)=>optionalOrder(a.task,b.task));
   const deferred=new Set();
