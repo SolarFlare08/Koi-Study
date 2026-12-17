@@ -173,3 +173,60 @@
   .today-view-control button { padding-inline: 9px; }
   .today-review-totals article, .today-card { padding: 9px; }
 }
+
+.today-original-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px;
+  margin-bottom: 5px;
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+.today-original-control p {
+  flex: 1 1 125px;
+  margin: 0;
+  color: var(--surface-muted);
+  font-size: 12px;
+}
+.today-original-control button, .today-comparison-link {
+  padding: 4px 8px;
+  border: 1px solid var(--surface-control-line);
+  background: var(--surface-field);
+  color: var(--surface-ink);
+}
+.today-comparison { margin-block: 12px; }
+.today-comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+  margin-top: 10px;
+}
+.today-comparison-grid > section {
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--surface-line);
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.today-comparison-grid h4, .today-comparison-grid h5 { margin: 0; font-size: 13px; }
+.today-comparison-grid p { margin: 3px 0 6px; font-size: 12px; color: var(--surface-muted); }
+.today-comparison-grid h5 { margin-top: 8px; }
+.today-comparison-grid li { grid-template-columns: minmax(0, 1fr); gap: 3px; overflow-wrap: anywhere; }
+.today-comparison-grid li strong { font-size: 12px; }
+.today-comparison-grid .today-plan-badge {
+  justify-self: start;
+  padding: 2px 5px;
+  border: 1px solid var(--surface-line);
+  border-radius: 5px;
+  color: var(--surface-ink);
+  background: var(--surface-field);
+  font-size: 11px;
+}
+.today-comparison-link { margin-top: 6px; }
+@media (max-width: 610px) {
+  .today-comparison-grid { grid-template-columns: minmax(0, 1fr); }
+}

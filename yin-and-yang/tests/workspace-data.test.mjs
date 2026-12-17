@@ -237,6 +237,7 @@ test('course skies connect earned exams in date order and keep legacy and standa
 });
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from '../dist/day-recap.js';
 import {todayOverview,todayReflection} from '../dist/today-overview.js';
+import {dayPlanRows} from '../dist/plan-history.js';
 import {changeTodayPriorities,prioritiesOn} from '../dist/today-priorities.js';
 import {rememberFirstTaskPlans} from '../dist/first-task-plans.js';
 
@@ -293,6 +294,42 @@ test('Day review compares dated priorities with actual focus and all task comple
     ['Submit problem set','completed',0],['Read chapter','worked',20*60000],['Lab notes','open',0]
   ]);
   assert.deepEqual(overview.finished.map(item=>item.taskId),['other','a']);
+});
+
+test('Day review compares a saved baseline with later bookings and nonduplicated actual time',()=>{
+  const state=freshState(),day='2026-12-09',at=time=>+new Date(day+'T'+time);
+  const date=new Date(at('12:00')),minute=60000;
+  state.tasks=[{id:'move',text:'Original title',date:day,time:'09:00',estimate:60,done:false},
+    {id:'remove',text:'Moved away',date:day,time:'10:00',estimate:30,done:false}];
+  state.calendarEvents=[{id:'all-day',title:'Campus visit',day,endDay:'2026-12-10'}];
+  state.dayPlanSnapshots=[{day,at:at('08:00'),rows:dayPlanRows(state,date)}];
+  state.tasks[0]={...state.tasks[0],text:'Updated title',time:'09:30'};
+  state.tasks[1].date='2026-12-10';
+  state.tasks.push({id:'later',text:'Later booking',date:day,time:'10:00',estimate:45,done:false});
+  state.history=[{id:'latest',mode:'focus',outcome:'completed',taskId:'later',taskTitle:'Later booking',
+    focusMs:30*minute,finishedAt:at('10:30')}];
+  state.actualActivities=[{id:'offline',day,title:'Paper notes',start:10*60+15,end:10*60+45,kind:'study'}];
+  state.taskActivity=[{id:'ad-hoc:once',taskId:'ad-hoc',text:'Email instructor',at:at('11:00')}];
+
+  const storage=memoryStorage();
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['planner','calendar','garden'])));
+  const restored=loadState(storage);
+  assert.deepEqual(restored.dayPlanSnapshots,state.dayPlanSnapshots);
+  const getReview=date=>todayOverview(restored,{date,now:new Date(at('19:00')),tasks:restored.tasks,events:[]});
+  const {comparison}=getReview(date);
+  assert.deepEqual(comparison.original.map(row=>[row.title,row.status]),[
+    ['Campus visit',''],['Original title',''],['Moved away','Off the final plan']
+  ]);
+  assert.deepEqual(comparison.final.map(row=>[row.title,row.status]),[
+    ['Campus visit',''],['Updated title','Changed'],['Later booking','Added to plan']
+  ]);
+  assert.deepEqual(comparison.actual.map(row=>row.title),['Later booking','Paper notes']);
+  assert.equal(comparison.originalTime,90*minute);
+  assert.equal(comparison.finalTime,75*minute);
+  assert.equal(comparison.actualTime,45*minute);
+  assert.equal(comparison.untimed[0].outside,true);
+  assert.equal(getReview(new Date('2026-12-08T12:00')).comparison,null);
 });
 
 test('Today combines real activity with unioned booked time and generates a day-specific reflection',()=>{

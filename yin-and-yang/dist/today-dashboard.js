@@ -65,6 +65,12 @@ function tomorrowMarkup({date,task,handoff,journalAction,booked,following,fallba
   </section>`;
 }
 
+function originalPlanControl(model){
+  return model.originalPlan?`<p>Saved at ${clock.format(model.originalPlan.at)}</p>
+    <button type="button" data-compare-original-plan>Compare plans</button>`:
+    '<p>Keep a copy of today’s bookings to compare with what you end up doing.</p><button type="button" data-save-original-plan>Save original plan</button>';
+}
+
 function planMarkup(model,plan){
   const {current,queue,attention,timerLabel,next,inboxCount}=plan;
   const currentTitle=plan.timerTitle||current?.text||'Choose your next focus';
@@ -78,6 +84,7 @@ function planMarkup(model,plan){
   ${prioritiesMarkup(model.priorities,plan.priorityChoices)}
   <div class="today-columns">
     <section class="today-card"><header><div><h3>Schedule</h3>${next?`<p>Next · ${escape(next)}</p>`:''}</div>${action('planned','Calendar')}</header>
+      <div class="today-original-control">${originalPlanControl(model)}</div>
       ${list(schedule,item=>{
         const timing=item.detail||`${timeLabel(item.start)}–${timeLabel(item.end%1440)}`;
         const key=JSON.stringify([item.eventId,item.taskId,item.blockId,item.date]);
@@ -153,6 +160,36 @@ function firstTaskMarkup(outcome){
   </section>`;
 }
 
+function planComparisonMarkup(model){
+  if(!model.comparison)return `<section class="today-card today-comparison" aria-labelledby="today-comparison-title">
+    <h3 id="today-comparison-title" tabindex="-1">Plan comparison</h3>
+    <p class="today-quiet">No original plan saved for this date.</p>
+    ${model.day===dayKey()?'<button class="today-comparison-link" type="button" data-today-view="plan">Go to Today</button>':''}
+  </section>`;
+  const {original,final,actual,untimed,originalTime,finalTime,actualTime}=model.comparison;
+  const row=item=>{
+    const kind=item.allDay&&!item.label&&JSON.parse(item.key)[0]==='task'?'Untimed':planPosition(item,model.day);
+    return `<li><strong>${escape(item.title)}</strong><small>${escape(kind)}${item.label?` · ${escape(item.label)}`:''}</small>
+      ${item.status?`<span class="today-plan-badge">${escape(item.status)}</span>`:''}</li>`;
+  };
+  return `<section class="today-card today-comparison" aria-labelledby="today-comparison-title">
+    <header><div><h3 id="today-comparison-title" tabindex="-1">Plan comparison</h3>
+      <p>Original saved at ${clock.format(model.originalPlan.at)} · Final plan reflects the latest saved bookings.</p></div></header>
+    <div class="today-comparison-grid">
+      <section><h4>Original plan</h4><p>${duration(originalTime)} booked</p>
+        ${list(original,row,'Nothing booked when you saved.')}</section>
+      <section><h4>Final plan</h4><p>${duration(finalTime)} booked</p>
+        ${list(final,row,'No bookings for this date.')}</section>
+      <section><h4>Actual time</h4><p>${duration(actualTime)} recorded</p>
+        ${list(actual,row,'No timed work recorded.')}
+        ${untimed.length?`<h5>Completed without a timed record</h5>${list(untimed,item=>`<li>
+          <strong>${escape(item.text)}</strong><small>${clock.format(item.at)}</small>
+          ${item.outside?'<span class="today-plan-badge">Outside the plan</span>':''}</li>`)}`:''}
+        ${action('actual','Open Actual time','class="today-comparison-link"')}</section>
+    </div>
+  </section>`;
+}
+
 function reviewMarkup(model){
   const max=Math.max(1,model.booked,model.focus);
   const summary=[['Focus recorded',duration(model.focus)],['Focus booked',duration(model.booked)],['Tasks completed',model.finished.length]];
@@ -163,6 +200,7 @@ function reviewMarkup(model){
   </section>
   ${extra.length?`<ul class="today-breakdown" aria-label="Other recorded time">${extra.map(([label,ms])=>`<li>${label} <strong>${duration(ms)}</strong></li>`).join('')}</ul>`:''}
   ${prioritiesMarkup(model.priorities)}
+  ${planComparisonMarkup(model)}
   ${firstTaskMarkup(model.firstTask)}
   <div class="today-columns">
     <section class="today-card"><header><h3>Recorded work</h3>${action('actual','Actual time')}</header>
@@ -182,7 +220,7 @@ function reviewMarkup(model){
   </nav>`;
 }
 
-export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd,savePriority,saveFirstTaskNoRoom}){
+export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd,savePriority,saveFirstTaskNoRoom,saveOriginalPlan}){
   const heading=dialog.querySelector('h2'),body=dialog.querySelector('[data-today-body]');
   const dateInput=dialog.querySelector('[data-today-date]');
   const timerNotice=dialog.querySelector('.today-timer-notice');
@@ -197,7 +235,7 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
     dialog.querySelector('[data-today-next]').disabled=day>=today;
     dialog.querySelector('.today-date-tools').hidden=view==='plan';
     dialog.querySelector('[data-today-date-label]').textContent=dateLabel.format(model.date);
-    for(const button of dialog.querySelectorAll('[data-today-view]'))button.setAttribute('aria-pressed',String(button.dataset.todayView===view));
+    for(const button of dialog.querySelectorAll('.today-view-control [data-today-view]'))button.setAttribute('aria-pressed',String(button.dataset.todayView===view));
     body.innerHTML=view==='plan'?planMarkup(model,getPlan()):reviewMarkup(model);
     body.scrollTop=0;
     saveStatus.hidden=true;
@@ -220,6 +258,21 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
   dialog.addEventListener('click',event=>{
     const button=event.target.closest('button');
     if(!button)return;
+    if(button.hasAttribute('data-save-original-plan')){
+      const scrollTop=body.scrollTop;
+      const result=saveOriginalPlan(model.day);
+      if(!result.error){
+        render();body.scrollTop=scrollTop;
+        body.querySelector('[data-compare-original-plan]')?.focus({preventScroll:true});
+      }
+      saveStatus.hidden=false;saveStatus.textContent=result.error||result.message;
+      return;
+    }
+    if(button.hasAttribute('data-compare-original-plan')){
+      view='review';render();
+      body.querySelector('#today-comparison-title')?.focus();
+      return;
+    }
     if(button.dataset.removeTodayPriority){changePriority(button.dataset.removeTodayPriority,true);return;}
     if(button.hasAttribute('data-first-task-no-room')){
       const scrollTop=body.scrollTop,result=saveFirstTaskNoRoom(model.day);

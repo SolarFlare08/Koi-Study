@@ -98,6 +98,16 @@ function addEventPositions(positions,event,days){
   }
 }
 
+export function dayPlanRows(state,date){
+  const start=+shiftDay(date,0),end=+shiftDay(date,1);
+  const days=[dayKey(shiftDay(date,-1)),dayKey(date)];
+  const positions=new Map();
+  for(const task of state.tasks)addTaskPositions(positions,{...task,kind:'task',title:task.text},days);
+  for(const event of state.calendarEvents)addEventPositions(positions,{...event,kind:'event'},days);
+  return [...positions].filter(([,slot])=>slot.start<end&&slot.end>start)
+    .map(([key,slot])=>({key,...slot})).sort((a,b)=>Number(b.allDay)-Number(a.allDay)||a.start-b.start);
+}
+
 export function planChangesOn(history=[],date){
   const from=+shiftDay(date,0),to=+shiftDay(date,1);
   return planPositionsChanged(history,[dayKey(date),dayKey(shiftDay(date,-1))],from,to)

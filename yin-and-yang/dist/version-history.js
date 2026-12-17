@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.1.40',date:'2026-12-16',title:'Save and compare your original day plan',changes:[
+    'Save a snapshot from Today. Day review puts the original plan, the latest saved plan, and Actual time side by side, and marks bookings added after the snapshot.',
+    'Backups include saved day plans in the Planner section. Older backups open without saved day plans.'
+  ]},
   {version:'7.1.39',date:'2026-12-16',title:'Compare today and tomorrow before a move',changes:[
     'Calendar move previews show Today and Tomorrow side by side, including booked hours, open gaps, and open deadlines. See how a move changes both days before saving.'
   ]},

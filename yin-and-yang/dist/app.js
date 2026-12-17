@@ -22,7 +22,7 @@ import {bundleProgress,installBundleEditor,taskBatchLimit} from './task-bundles.
 import {guardWindowClose,saveStatus} from './save-status.js';
 import {CAPTURE_PREFIX, bindCaptureDraft, cleanCaptureContext, readCaptures, saveCapture, storeCapture} from './capture.js';
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskBlock,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from './day-recap.js';
-import {moveReasonLimit,recordPlanChanges,snapshotPlan} from './plan-history.js';
+import {dayPlanRows,moveReasonLimit,recordPlanChanges,snapshotPlan} from './plan-history.js';
 import {installPlanner} from './planner.js';
 import {preserveTaskCheckFocus} from './task-list-focus.js';
 import {gardenPalettes,lightingOptions,seasonOptions,sceneryMotionOptions,weatherBySeason,gardenWeather,loadAppearance,loadGardenLooks,loadGardenSchedule,scheduledAppearance} from './garden-appearance.js';
@@ -725,10 +725,19 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
   onChange:()=>{if(inSchedule())renderCalendar();}
 });
 const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan:todayPlan,runAction:runTodayAction,openQuickAdd:openCompactQuickAdd,
-  savePriority:saveTodayPriority,saveFirstTaskNoRoom,getOverview:todayOverviewFor});
+  savePriority:saveTodayPriority,saveFirstTaskNoRoom,saveOriginalPlan,getOverview:todayOverviewFor});
 function todayOverviewFor(date,view){
   return todayOverview(state,{date,now:new Date(),tasks:gardenTasks(),includePlanChanges:view==='review',
     events:visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),crochet:crochet.sessionBlocks(date)});
+}
+function saveOriginalPlan(day){
+  if(day!==dayKey())return {error:'Open Today to save the current day’s plan.'};
+  const previous=state.dayPlanSnapshots;
+  if(previous.some(item=>item.day===day))return {message:'The original plan is already saved.'};
+  const at=Date.now();
+  state.dayPlanSnapshots=[...previous,{day,at,rows:dayPlanRows(state,new Date(at))}];
+  if(!persist()){state.dayPlanSnapshots=previous;return {error:'Could not save the original plan.'};}
+  return {message:'Original plan saved. Open Day review to compare.'};
 }
 function saveFirstTaskNoRoom(day){
   const previous=state.firstTaskPlans,today=dayKey();

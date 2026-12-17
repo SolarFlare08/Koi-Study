@@ -4,7 +4,8 @@ import {attendanceBlocks} from './event-attendance.js';
 import {actualScheduleSessions,actualScheduleTotals,replayBlocks} from './focus-replay.js';
 import {journalWorkDuration,journalWorkSessions} from './journal-work.js';
 import {dayKey,taskStatus} from './state.js';
-import {planChangesOn} from './plan-history.js';
+import {compareDayPlan} from './day-plan-snapshot.js';
+import {dayPlanRows,planChangesOn} from './plan-history.js';
 import {actualDayEntries,distinctActualTime} from './actual-overlaps.js';
 import {prioritiesOn} from './today-priorities.js';
 import {firstTaskOutcome,rememberFirstTaskPlans} from './first-task-plans.js';
@@ -54,7 +55,12 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[],includePla
   ];
   const finished=state.taskActivity.filter(item=>item.at>=start&&item.at<end).sort((a,b)=>b.at-a.at);
   const sessions=actualScheduleSessions(state.history,state.timer,+now,state.taskActivity);
-  const totals=actualScheduleTotals(replayBlocks(sessions,date),date);
+  const replays=replayBlocks(sessions,date);
+  const totals=actualScheduleTotals(replays,date);
+  const originalPlan=state.dayPlanSnapshots?.find(item=>item.day===day);
+  const comparison=includePlanChanges&&originalPlan?compareDayPlan(originalPlan,dayPlanRows(state,date),[
+    ...replays,...actualActivityBlocks(state.actualActivities,day),...attendanceBlocks(state.eventAttendance,date),...crochet
+  ],finished,date,state.actualTimeTrims):null;
   const pins=prioritiesOn(state.todayPriorities,day);
   const firstPlan=includePlanChanges?rememberFirstTaskPlans(state,dayKey(now)).find(item=>item.day===day):null;
   const focusBlocks=pins.length||firstPlan?
@@ -79,7 +85,7 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[],includePla
     }))
   ].sort((a,b)=>(a.at??start+a.minute*60000)-(b.at??start+b.minute*60000));
   const totalByKind=kind=>strip.reduce((total,item)=>total+(item.kind===kind?item.elapsed:0),0);
-  return {day,date,schedule,finished,strip,priorities,firstTask:firstTaskOutcome(firstPlan,focusBlocks,start),
+  return {day,date,schedule,finished,strip,priorities,originalPlan,comparison,firstTask:firstTaskOutcome(firstPlan,focusBlocks,start),
     planChanges:includePlanChanges?planChangesOn(state.planHistory,date):[],
     focus:totals.focus,rest:totals.break,booked:bookedMinutes(planned)*60000,
     crochet:totalByKind('Crochet'),logged:totalByKind('Logged'),attended:totalByKind('Attended')};
