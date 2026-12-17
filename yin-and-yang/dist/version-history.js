@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.1.50',date:'2026-12-17',title:'Try a schedule change twice',changes:[
+    'Try a focus estimate or start time for two recurring occurrences. Compare recorded work with up to two earlier occurrences in Weekly Review, then keep the change or return to your usual schedule.',
+    'Planner backups include trial decisions. Include Calendar and Garden & focus when restoring event bookings and recorded sessions.'
+  ]},
   {version:'7.1.49',date:'2026-12-17',title:'Wrap up the day in Today',changes:[
     'See how your priorities went, the biggest change from your saved day plan, and what’s lined up tomorrow. Save a next step directly on an unfinished task.'
   ]},

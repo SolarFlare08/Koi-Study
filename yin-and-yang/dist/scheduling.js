@@ -1,5 +1,5 @@
 import {addTaskBlock, allDayEvents, calendarBlocks, calendarBlockDurationChange, calendarFocusKey, calendarTaskBlock, focusTaskHolds, focusTaskQueue, nextCalendarEntry, openFocusBlock, planningEventRanges, shiftDay, taskTimeFit, timeMinutes, timeValue, withCooldown} from './calendar.js';
-import {dayKey,remaining,taskOccursOn,taskPriority,taskStartsLater,taskStatus,unfinishedPrerequisites} from './state.js';
+import {dayKey,remaining,taskEstimateOn,taskOccursOn,taskPriority,taskStartsLater,taskStatus,unfinishedPrerequisites} from './state.js';
 import {scheduledRituals} from './daily-rituals.js';
 import {unavailableRanges} from './availability.js';
 import {correctedFocusBy,replaySessions} from './focus-replay.js';
@@ -722,7 +722,8 @@ export function taskTimeBudget(task,history,now=new Date(),occurrence=null,repla
   },0);
   const bookedMs=task.done||occurrence&&(task.completedOn===occurrence||task.completions?.includes(occurrence))?
     0:bookedTaskTime(task,now,Infinity,occurrence,replacing);
-  const estimateMs=task.estimate>0?task.estimate*minuteMs:null;
+  const estimate=occurrence?taskEstimateOn(task,occurrence):task.estimate;
+  const estimateMs=estimate>0?estimate*minuteMs:null;
   const remainingMs=estimateMs===null?null:Math.max(0,estimateMs-loggedMs);
   return {estimateMs,loggedMs,bookedMs,remainingMs};
 }

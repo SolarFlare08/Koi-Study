@@ -28,6 +28,8 @@ import {loadWeeklyDecision,repairWeeklyDecision,reviewWeeklyDecision,weeklyDecis
 import {createPrerequisiteForecast,prerequisiteForecastTime} from './prerequisite-forecast.js';
 import {calendarMovesInReviewWeek,taskMovesInReviewWeek} from './plan-history.js';
 
+import {keepWeeklyTrialPreview,previewWeeklyTrial,startWeeklyTrial,weeklyTrialResults,weeklyTrialTargets} from './weekly-trials.js';
+
 const views={search:'Search',inbox:'Inbox',today:'Today',upcoming:'Upcoming',review:'Weekly review',workload:'Workload',health:'Project health',bundles:'Task bundles',waiting:'Waiting for',filters:'Filters & Labels',reporting:'Reporting'};
 const workViewPresets={
   short:{name:'30 minutes or less',query:'estimate<=30 & !completed'},
@@ -71,7 +73,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   let reviewWeek=new Date(),blockedTaskForecast;
   let weeklyEditSelection='',weeklyEditChoices=new Map(),weeklyEditBaseline;
   let deferredEdit=null,deferredSlotSignature,weeklyDecisionSignature;
-  let reviewTimeKind='';
+  let reviewTimeKind='',weeklyTrialSeen='';
+  const weeklyTrialKeepKeys=new Map();
   const rhythmFilters={type:null,length:'all'};
   let reviewVisualPoints=new Map(),reviewVisualSelection='';
   let calendarImportDraft;
@@ -786,6 +789,138 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     notify('Decision saved for later.');
   }
 
+
+  const trialValue=(kind,value)=>kind==='estimate'?value+' min focus':scheduledTime(value);
+  const trialTime=at=>at===null?'Untimed':new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  const trialPreviewKey=preview=>preview?JSON.stringify([preview.target.key,preview.kind,preview.value,
+    preview.rows.map(({day,start,end,before,beforeEnd,estimate,conflicts})=>[day,start,end,before,beforeEnd,estimate,conflicts])]):'';
+  const keepTrialKey=preview=>preview?JSON.stringify([preview.already,preview.from,preview.suggestion,preview.rows]):'';
+
+  function trialSampleMarkup(row,kind,plan){
+    if(!row)return 'No activity recorded';
+    const details=[row.status];
+    if(row.start!==null)details.push('started '+trialTime(row.start));
+    if(row.elapsed!==null)details.push(milestoneTime(Math.round(row.elapsed/60000))+' recorded');
+    if(kind==='estimate'&&row.estimate)details.push(row.estimate+' min estimated');
+    if(kind==='time'&&row.start!==null&&plan?.start!=null){
+      const delta=Math.round((row.start-plan.start)/60000);
+      details.push(delta?Math.abs(delta)+' min '+(delta>0?'late':'early'):'On time');
+    }
+    return escape(details.join(' · '));
+  }
+
+  function trialResultsMarkup(trial){
+    const {rows,ready}=weeklyTrialResults(state(),trial);
+    const active=trial.status==='active';
+    const keep=active&&ready?keepWeeklyTrialPreview(state(),trial):null;
+    if(active)weeklyTrialKeepKeys.set(trial.id,keepTrialKey(keep));
+    const conflicts=keep?.rows?.flatMap(row=>row.conflicts.map(name=>plainDate(row.day)+' · '+name))||[];
+    return `<article class="weekly-trial-result">
+      <header><h4>${escape(trial.title)}</h4><span>${active?(ready?'Ready to review':'In progress'):trial.status==='kept'?'Change kept':'Usual schedule kept'}</span></header>
+      <p>${trial.kind==='estimate'?'Trial estimate':'Trial start'} · ${escape(trialValue(trial.kind,trial.value))}</p>
+      <div class="weekly-trial-comparison">
+        <section><h5>Earlier activity <span>· ${trial.baseline.length} / 2</span></h5>
+          ${trial.baseline.length?`<ul>${trial.baseline.map(result=>`<li><div><strong>${plainDate(result.day)}</strong>
+            <small>${trialSampleMarkup(result,trial.kind)}</small></div></li>`).join('')}</ul>`:'<p>No comparable activity was recorded before the trial.</p>'}</section>
+        <section><h5>Trial occurrences <span>· ${rows.filter(row=>row.result).length} / 2 recorded</span></h5>
+          <ul>${rows.map(row=>`<li><div><strong>${plainDate(row.day)} · ${trialTime(row.start)}</strong>
+            <small>${row.result?trialSampleMarkup(row.result,trial.kind,row):row.ended?'No activity recorded':'Waiting for this occurrence'}</small></div></li>`).join('')}</ul></section>
+      </div>
+      ${active&&ready?`<form data-finish-weekly-trial="${escape(trial.id)}">
+        ${keep?`<p>${keep.already?'The series already uses this change':'Keep applies from '+plainDate(keep.suggestion.from)}. The two trial dates stay in your history.</p>`:
+          '<p>There’s no upcoming occurrence where this change can be kept.</p>'}
+        ${keep?.rows?.some(row=>row.changed)?`<details><summary>See upcoming bookings</summary>
+          <ul>${keep.rows.filter(row=>row.changed).map(row=>`<li><div><strong>${plainDate(row.day)}</strong>
+            <small>${trialTime(+row.before.start)} · ${row.before.minutes} min → ${trialTime(+row.after.start)} · ${row.after.minutes} min</small>
+          </div></li>`).join('')}</ul></details>`:''}
+        ${conflicts.length?`<p>${escape(conflicts.join(' · '))}</p><label><input type="checkbox" name="allowOverlap"> Keep despite these conflicts</label>`:''}
+        <p role="alert" data-trial-error hidden></p>
+        <div class="planner-filter-actions"><button type="submit" value="usual">Return to usual schedule</button>
+          ${keep?'<button type="submit" value="kept" class="planner-primary">Keep change</button>':''}</div>
+      </form>`:''}
+    </article>`;
+  }
+
+  function weeklyTrialsMarkup(){
+    weeklyTrialKeepKeys.clear();
+    const trials=state().weeklyTrials;
+    const active=trials.filter(trial=>trial.status==='active');
+    const resolved=trials.filter(trial=>trial.status!=='active').slice(-5).reverse();
+    const options=weeklyTrialTargets(state());
+    const open=Boolean($('#weekly-trial-create[open]')),past=Boolean($('#weekly-trial-past[open]'));
+    weeklyTrialSeen='';
+    return `<section class="weekly-time weekly-next-edits weekly-trials" aria-labelledby="weekly-trials-title">
+      <h3 id="weekly-trials-title" tabindex="-1">Two-occurrence trials</h3>
+      <p>Try an estimate or start time twice. Later bookings keep their usual schedule until you choose to keep the change.</p>
+      ${active.map(trialResultsMarkup).join('')}
+      ${options.length?`<details id="weekly-trial-create" ${open?'open':''}><summary>Start a trial</summary>
+        <form id="weekly-trial-form">
+          <div class="weekly-trial-fields">
+            <label>Repeating item <select name="target" required><option value="">Choose an item</option>
+              ${options.map(item=>`<option value="${escape(item.key)}">${escape(item.title)} · ${item.type==='task'?'Task':'Event'}</option>`).join('')}</select></label>
+            <label>Change <select name="kind"><option value="estimate">Focus estimate</option><option value="time">Start time</option></select></label>
+            <label><span data-trial-value-label>Focus estimate (min)</span><input name="value" type="number" min="1" max="1440" required></label>
+          </div>
+          <div data-trial-preview aria-live="polite"></div>
+          <p data-trial-error role="alert" hidden></p>
+          <button class="planner-primary" type="submit" disabled>Book two occurrences</button>
+        </form>
+      </details>`:'<p>No other repeating tasks or editable timed events are available for a trial.</p>'}
+      ${resolved.length?`<details id="weekly-trial-past" ${past?'open':''}><summary>Recent past trials</summary>${resolved.map(trialResultsMarkup).join('')}</details>`:''}
+    </section>`;
+  }
+
+  function currentTrial(form){
+    const {target,kind,value}=form.elements;
+    const choice=weeklyTrialTargets(state()).find(item=>item.key===target.value);
+    return previewWeeklyTrial(state(),choice,kind.value,kind.value==='time'?value.value:value.valueAsNumber);
+  }
+
+  function updateTrialDraft(form,field){
+    const {target,kind,value}=form.elements;
+    const isEvent=weeklyTrialTargets(state()).find(item=>item.key===target.value)?.type==='event';
+    kind.options[0].disabled=isEvent;
+    if(isEvent)kind.value='time';
+    const time=kind.value==='time';
+    if(field==='kind'||value.type!==(time?'time':'number'))value.value='';
+    value.type=time?'time':'number';
+    form.querySelector('[data-trial-value-label]').textContent=time?'Start time':'Focus estimate (min)';
+    const preview=currentTrial(form);
+    weeklyTrialSeen=trialPreviewKey(preview);
+    form.querySelector('[data-trial-preview]').innerHTML=preview?`<ul>${preview.rows.map(row=>`<li><div><strong>${plainDate(row.day)}</strong>
+      <small>${preview.kind==='estimate'?`${row.estimate?row.estimate+' min':'No saved estimate'} → ${preview.value} min focus
+        ${row.start===null?'':` · booked until ${trialTime(row.beforeEnd)} → ${trialTime(row.end)}`}`:
+        `${trialTime(row.before)} → ${trialTime(row.start)}`}</small>
+      ${row.conflicts.length?`<small>${escape(row.conflicts.join(', '))}</small>`:''}</div></li>`).join('')}</ul>
+      ${preview.rows.some(row=>row.conflicts.length)?'<label><input type="checkbox" name="allowOverlap"> Book despite these conflicts</label>':''}`:
+      target.value&&value.value?'<p>Choose a different value and an item with two upcoming occurrences available. Saved exceptions and pinned bookings are left in place.</p>':'';
+    form.querySelector('[type=submit]').disabled=!preview;
+    form.querySelector('[data-trial-error]').hidden=true;
+  }
+
+  function finishTrialForm(form,outcome){
+    const fail=message=>{const error=form.querySelector('[data-trial-error]');error.hidden=false;error.textContent=message;};
+    const current=state(),previous=current.weeklyTrials;
+    const trial=previous.find(item=>item.id===form.dataset.finishWeeklyTrial&&item.status==='active');
+    if(!trial||!weeklyTrialResults(current,trial).ready)return fail('Review both trial dates before deciding.');
+    let undo;
+    if(outcome==='kept'){
+      const preview=keepWeeklyTrialPreview(current,trial);
+      if(!preview||keepTrialKey(preview)!==weeklyTrialKeepKeys.get(trial.id)){
+        renderContent();
+        $('#weekly-trials-title')?.focus();
+        return notify('The schedule changed. Review the current trial before keeping it.');
+      }
+      if(preview.rows?.some(row=>row.conflicts.length)&&!form.elements.allowOverlap?.checked)
+        return fail('Confirm the listed conflicts to keep this change.');
+      if(!preview.already)undo=applyWeeklyEdit(current,preview);
+    }
+    current.weeklyTrials=previous.map(item=>item===trial?{...trial,status:outcome}:item);
+    if(!commit()){undo?.(current);current.weeklyTrials=previous;renderContent();return;}
+    renderContent();$('#weekly-trials-title')?.focus();
+    notify(outcome==='kept'?'Change kept for future occurrences.':'Upcoming bookings are back on their usual schedule.');
+  }
+
   function weeklyNextEditsMarkup(choices){
     weeklyEditChoices=new Map(choices.map(item=>[item.key,item]));
     const selected=weeklyEditChoices.get(weeklyEditSelection),seen=selected&&previewWeeklyEdit(state(),selected,selected.proposed);
@@ -1030,7 +1165,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const overruns=weeklyOverruns(state(),reviewWeek);
     const moves=calendarMovesInReviewWeek(state(),reviewWeek);
     const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty workspace-empty">Nothing here.</p>';
-    return header+pendingDecisionMarkup(new Date())+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${actual.focusCount}</dd></div><div><dt>Focus time</dt><dd>${hours(actual.focusMs/60000)}</dd></div><div><dt>Actual time</dt><dd>${hours(actual.actualMs/60000)}</dd></div></dl>
+    return header+pendingDecisionMarkup(new Date())+weeklyTrialsMarkup()+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${actual.focusCount}</dd></div><div><dt>Focus time</dt><dd>${hours(actual.focusMs/60000)}</dd></div><div><dt>Actual time</dt><dd>${hours(actual.actualMs/60000)}</dd></div></dl>
       ${weeklyMissedDeadlineMarkup(weeklyMissedDeadlines(state(),tasks,reviewWeek))}
       ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
@@ -2113,8 +2248,36 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     }
   });
 
+
+  root.addEventListener('input',event=>{
+    const form=event.target.form;
+    if(form?.id==='weekly-trial-form'&&event.target.name!=='allowOverlap')updateTrialDraft(form,event.target.name);
+  });
+
   root.addEventListener('submit',event=>{
     const form=event.target;
+    if(form.id==='weekly-trial-form'){
+      event.preventDefault();
+      const fail=message=>{const error=form.querySelector('[data-trial-error]');error.hidden=false;error.textContent=message;};
+      const preview=currentTrial(form);
+      if(!preview||trialPreviewKey(preview)!==weeklyTrialSeen){
+        updateTrialDraft(form);
+        return fail('The schedule changed. Review both dates again before booking.');
+      }
+      if(preview.rows.some(row=>row.conflicts.length)&&!form.elements.allowOverlap?.checked)
+        return fail('Adjust the trial or confirm the listed conflicts.');
+      const current=state(),prior={tasks:current.tasks,calendarEvents:current.calendarEvents,weeklyTrials:current.weeklyTrials};
+      const {trial,tasks,calendarEvents}=startWeeklyTrial(current,preview);
+      Object.assign(current,{tasks,calendarEvents,weeklyTrials:[...prior.weeklyTrials,trial]});
+      if(!commit()){Object.assign(current,prior);renderContent();return;}
+      renderContent();$('#weekly-trials-title')?.focus();
+      notify('Trial booked for two occurrences.');
+      return;
+    }
+    if(form.hasAttribute('data-finish-weekly-trial')){
+      event.preventDefault();
+      return finishTrialForm(form,event.submitter?.value==='kept'?'kept':'usual');
+    }
     if(form.id==='weekly-pending-form'){
       event.preventDefault();
       const decision=readPendingDecision(form);

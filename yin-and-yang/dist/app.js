@@ -87,7 +87,7 @@ import {blockSplitPreview,loadRoutinePhase,routinePhases} from './state.js';
 import {taskReminderHeld,tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
 import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
-import {taskScheduleOn} from './state.js';
+import {taskEstimateOn,taskScheduleOn} from './state.js';
 import {calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences,focusPlanAgendaRange} from './calendar.js';
 import {calendarRestBands,overlappingBlockGroups,setCalendarBookingRhythm} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
@@ -1707,7 +1707,7 @@ function taskFocusMinutes(task,now=Date.now()){
   const schedules=calendarBlocks([task],new Date(now)).filter(openFocusBlock)
     .map(block=>calendarTaskBlock(task,block.blockId,block.occurrence)).filter(Boolean);
   const upcoming=schedules.find(slot=>slot.start<=now&&slot.end>now)||schedules.find(slot=>slot.start>now)||schedules.at(-1);
-  return upcoming?.minutes||task.estimate||[...(task.blocks||[])].sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time))[0]?.minutes;
+  return upcoming?.minutes||taskEstimateOn(task,dayKey(new Date(now)))||[...(task.blocks||[])].sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time))[0]?.minutes;
 }
 function selectTaskForTimer(task,minutes){
   const prior=state.timer,previous=focusedTask();
@@ -2755,7 +2755,7 @@ function stuckFocusPlan(taskId,now=Date.now()){
   if(!left||!taskId||task?.id!==taskId)return null;
   const date=new Date(now),day=dayKey(date),minutes=Math.floor(left/60000);
   const choices=gardenFocusQueue(date).filter(item=>item.id!==taskId&&!item.batchTaskIds?.length).flatMap(item=>{
-    const estimate=taskScheduleOn(item,day).workEstimate||item.estimate;
+    const estimate=taskEstimateOn(item,day);
     const logged=focusSpentOnTask(item,state.history,now,item.repeat&&item.repeat!=='none'?day:null,timer);
     const effort=estimate?Math.max(0,estimate-Math.floor(logged/60000)):null;
     if(effort===0)return [];

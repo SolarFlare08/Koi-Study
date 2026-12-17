@@ -20,7 +20,7 @@ const later=(a,b)=>a>b?a:b;
 function taskStart(task,from){
   if(!repeating(task)||task.skipped||taskDroppedOn(task,from))return null;
   const exception=new Set([...Object.keys(task.occurrenceTimes||{}),...Object.keys(task.occurrenceMinutes||{}),
-    ...Object.keys(task.occurrenceRhythms||{}),...(task.pinnedOccurrences||[]),...(task.completions||[]),task.completedOn]);
+    ...Object.keys(task.occurrenceRhythms||{}),...Object.keys(task.occurrenceEstimates||{}),...(task.pinnedOccurrences||[]),...(task.completions||[]),task.completedOn]);
   const futureExceptions=[...exception].filter(day=>day>=from).length;
   return nextSeriesDates(task,from,futureExceptions+1).find(day=>!exception.has(day)&&taskStatus(task,date(day))==='todo');
 }
@@ -87,9 +87,9 @@ export function weeklyEditSuggestions(state,week,now=new Date(),overruns=weeklyO
   return suggestions.sort((a,b)=>b.samples-a.samples||a.title.localeCompare(b.title));
 }
 
-function bookingLength(estimate){
+export function bookingLength(estimate,rhythm){
   let length=estimate;
-  while(length<1440&&calendarFocusBudget(length*minute)<estimate*minute)length++;
+  while(length<1440&&calendarFocusBudget(length*minute,rhythm)<estimate*minute)length++;
   return length;
 }
 function taskRevision(task,suggestion,value){
@@ -123,7 +123,7 @@ function slotOn(item,type,day){
   const slot=calendarEventOccurrences([item],date(day)).find(item=>dayKey(new Date(item.start))===day);
   return slot?{start:slot.start,end:slot.end,minutes:Math.round((slot.end-slot.start)/minute)}:null;
 }
-function proposedConflicts(state,suggestion,slot,day,now){
+export function proposedConflicts(state,suggestion,slot,day,now){
   const events=state.calendarEvents.filter(item=>item.id!==suggestion.eventId);
   const replacing=suggestion.type==='task'?{taskId:suggestion.id,blockId:null,occurrence:day}:null;
   const start=wallMinute(slot.start),end=start+slot.minutes;
@@ -134,8 +134,9 @@ function proposedConflicts(state,suggestion,slot,day,now){
     overlaps.push('Unavailable time or a calendar buffer');
   return [...new Set(overlaps)];
 }
-export function previewWeeklyEdit(state,suggestion,value,now=new Date()){
-  if(!suggestion||suggestion.from<=dayKey(now)||(value===suggestion.before&&!suggestion.startTime))return null;
+export function previewWeeklyEdit(state,suggestion,value,now=new Date(),{allowToday=false}={}){
+  const today=dayKey(now);
+  if(!suggestion||suggestion.from<today||!allowToday&&suggestion.from===today||(value===suggestion.before&&!suggestion.startTime))return null;
   const {id,type,kind,from}=suggestion;
   if(kind==='estimate'&&(!Number.isInteger(value)||value<1||value>1440)||
       kind==='time'&&!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))return null;
@@ -150,6 +151,7 @@ export function previewWeeklyEdit(state,suggestion,value,now=new Date()){
     const changed=Boolean(before&&after&&(+before.start!==+after.start||before.minutes!==after.minutes));
     return {day,before,after,changed,conflicts:changed?proposedConflicts(state,suggestion,after,day,now):[]};
   });
+  if(from===today&&(!rows[0]?.before||!rows[0].after||+rows[0].before.start<=+now||+rows[0].after.start<=+now))return null;
   return {source,plan,rows,value,suggestion};
 }
 

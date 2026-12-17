@@ -39,6 +39,8 @@ import {loadWeeklyDecision} from './weekly-review-decision.js';
 import {loadWeeklyReflections} from './journal-patterns.js';
 import {loadSubscriptions} from './subscriptions.js';
 
+import {loadWeeklyTrials} from './weekly-trials.js';
+
 export const STORAGE_KEY = 'yin-and-yang.v1';
 import {loadQuestions} from './office-hours.js';
 export const taskEnergyLevels={light:'Light',moderate:'Moderate',demanding:'Demanding'};
@@ -71,6 +73,10 @@ const loadCalendarEvents=value=>Array.isArray(value)?value.filter(item=>typeof i
 
 export function taskScheduleOn(task,day){
   return task.seriesSchedules?.findLast(rule=>rule.from<=day)||task;
+}
+
+export function taskEstimateOn(task,day){
+  return task.occurrenceEstimates?.[day]||taskScheduleOn(task,day).workEstimate||task.estimate||null;
 }
 
 export function taskDroppedOn(task,day){
@@ -147,7 +153,7 @@ export function recordTaskCompletion(state, task, checked, occurrence = new Date
   const prior=state.taskActivity.find(event=>event.id===id);
   completeTask(task, checked, recurring ? occurrence : new Date(now));
   state.taskActivity = state.taskActivity.filter(event => event.id !== id);
-  const estimate=(recurring?taskScheduleOn(task,dayKey(occurrence)).workEstimate:null)||task.estimate||null;
+  const estimate=recurring?taskEstimateOn(task,dayKey(occurrence)):task.estimate||null;
   if (checked) state.taskActivity.push({id, taskId:task.id, text:task.text, projectId:task.projectId||'', labels:[...(task.labels||[])], estimate, at:now, ...(bookedTime?{bookedTime}:{})});
   const taskUndo=finishUndo(),recorded=state.taskActivity.find(event=>event.id===id);
   const apply=(latest,from,to,change)=>{
@@ -307,6 +313,8 @@ function loadTask(task) {
     date:/^\d{4}-\d{2}-\d{2}$/.test(task.date) ? task.date : repeat === 'none' ? '' : dayKey(),
     time:isTime(task.time) ? task.time : '',
     occurrenceTimes:Object.fromEntries(Object.entries(task.occurrenceTimes||{}).filter(([day,time])=>isDay(day)&&(time===''||isTime(time)))),
+    ...(task.occurrenceEstimates?{occurrenceEstimates:Object.fromEntries(Object.entries(task.occurrenceEstimates)
+      .filter(([day,estimate])=>isDay(day)&&Number.isInteger(estimate)&&estimate>0&&estimate<=1440))}:{}),
     occurrenceMinutes:Object.fromEntries(Object.entries(task.occurrenceMinutes||{}).filter(([day,minutes])=>isDay(day)&&Number.isInteger(minutes)&&minutes>0&&minutes<=1440)),
     ...(calendarRhythm(task.bookingRhythm)!=='standard'?{bookingRhythm:calendarRhythm(task.bookingRhythm)}:{}),
     ...(task.occurrenceRhythms?{occurrenceRhythms:Object.fromEntries(Object.entries(task.occurrenceRhythms)
@@ -416,7 +424,7 @@ export function freshState() {
   return { settings: { focus:25, break:5, savesInlineDuration:true, taskBoardCollapsed:false, fitMinutes:20 }, appearance:loadAppearance(), gardenSchedule:loadGardenSchedule(), calendarEvents:[], subscriptions:[], calendars:loadCalendars(), hiddenCalendars:[], calendarTheme:'day', calendarDayTemplates:[], dailyRituals:{}, ritualSchedules:loadRitualSchedules(), studyCapacity:240, processedCaptures:[], sounds:loadSoundSettings(), notifications:false, routines:[], intention:'', tasks:[], taskTemplates:[], projects:[], plannerFilters:[], plannerLabels:[], taskActivity:[], gardenClearedDone:{}, activeTask:null, focusPins:null, notes:'', stickyNotes:[], history:[], spotify:'', youtube:'', mediaSource:'spotify', soundtracks:[], focusOvertime:false, focusMode:false,
     replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], calendarReadingTargets:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], planHistory:[], captureArchive:[], gardenReminderDismissals:[],contextReminders:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
-    taskBundles:[],activeBundle:null,weeklyDecision:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
+    taskBundles:[],activeBundle:null,weeklyDecision:null,weeklyTrials:[],weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
     taskTypeCatalog:[],todayPriorities:[],firstTaskPlans:[],dayPlanSnapshots:[],actualActivities:[],actualTimeTrims:[],intentionalActualOverlaps:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
 }
 export function routinePhases(value) {
@@ -529,6 +537,7 @@ export function loadState(storage) {
     base.taskBundles=loadTaskBundles(raw.taskBundles);
     base.weeklyReflections=loadWeeklyReflections(raw.weeklyReflections);
     base.weeklyDecision=loadWeeklyDecision(raw.weeklyDecision);
+    base.weeklyTrials=loadWeeklyTrials(raw.weeklyTrials);
     if(isDay(raw.activeBundle?.startedOn)&&base.taskBundles.some(bundle=>bundle.id===raw.activeBundle.id)){
       base.activeBundle={id:raw.activeBundle.id,startedOn:raw.activeBundle.startedOn,paused:raw.activeBundle.paused===true};
     }

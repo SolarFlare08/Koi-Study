@@ -142,6 +142,20 @@
 .weekly-next-edits form { padding: 10px; border: 1px solid var(--planner-line); border-radius: 8px; }
 .weekly-next-edits form h4 { margin: 0 0 8px; }
 .weekly-next-edits label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.weekly-trials details { margin-block: 10px 3px; }
+.weekly-trials summary { cursor: pointer; font-weight: 650; }
+.weekly-trials details form { margin-top: 8px; }
+.weekly-trial-result { padding: 12px; margin-block: 10px; border: 1px solid var(--planner-line); border-radius: 10px; }
+.weekly-trial-result header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.weekly-trial-result h4, .weekly-trial-result h5 { margin: 0; }
+.weekly-trial-result header span, .weekly-trial-result h5 span { color: var(--planner-muted); font-size: 12px; }
+.weekly-trial-fields, .weekly-trial-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.weekly-trial-fields label:first-child { grid-column: 1 / -1; }
+.weekly-trial-fields label { display: grid; align-content: start; }
+.weekly-trial-fields input, .weekly-trial-fields select { min-width: 0; width: 100%; padding: 6px 8px; }
+.weekly-trials form > button { margin-top: 8px; }
+.weekly-trial-comparison li { overflow-wrap: anywhere; }
+@media (max-width: 560px) { .weekly-trial-comparison { grid-template-columns: minmax(0, 1fr); } }
 .weekly-deferred > ul { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
 .weekly-deferred > ul > li { min-width: 0; padding: 9px 11px; border: 1px solid var(--planner-line); border-radius: 8px; }
 .weekly-deferred li header, .weekly-deferred-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
