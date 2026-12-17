@@ -1241,8 +1241,9 @@ export const helpTopics = [
     steps:['Open an unfinished book in Reading and choose Set a reading plan. Pick a finish date and tick the days you can read. Add the total page count in Edit library entry if the book is missing it.',
       'Read the dated page ranges under Reading plan. Use Earlier or Later to browse more targets. The shelf uses up to five recent bookmark sittings or page advances from annotation logs to estimate your pace.',
       'Choose Save page in the reading bookmark, end a sitting, or log your page in Annotate. Upcoming targets recalculate from your current page. If the deadline needs a faster pace, the plan shows the required pages per day and when your recent pace would finish.',
+      'Start and end a sitting from Reading bookmark. If you stop before the saved target, compare the previous and revised page ranges, then choose Carry to next sitting or Use recalculated plan. The next selected reading day shows how many pages were carried over.',
       'Use Edit reading plan to change days, choose a new deadline, or remove the plan. If the selected days run out, the shelf suggests catch-up dates using your next available days.'],
-    action:'reading', actionLabel:'Open Reading', related:['reading-shelf','reading-goal'], keywords:'finish date deadline weekly goal reading schedule reading days pages per sitting'
+    action:'reading', actionLabel:'Open Reading', related:['reading-shelf','reading-goal'], keywords:'finish date deadline weekly goal reading schedule reading days pages per sitting carry to next sitting carry over unfinished pages'
   },
   {
     id:'reading-shelf', group:'Reading & journal', title:'Build your Reading library',

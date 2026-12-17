@@ -374,3 +374,18 @@
 @media(max-height:800px) { .sky{--timer-size:clamp(62px,8vw,96px)} .sky .session-tools{max-height:190px}.focus-compass{margin:3px 0}.daily-focus-goal{padding:4px 0;margin-top:3px} }
 @media(max-width:600px) { #penguin-next{width:48px}.sky .session-tools{max-width:300px} }
 @media(prefers-reduced-motion:reduce) { #compass-progress{transition:none}.penguin-eyes,#penguin-next:hover .penguin-body{animation:none} }
+.reading-carry {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--surface-control-line);
+  border-radius: 9px;
+  background: var(--surface-field);
+}
+.reading-carry p, .reading-carry dl, .reading-carry dd { margin: 0; }
+.reading-carry dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(125px,1fr)); gap: 6px; }
+.reading-carry dl > div { padding: 7px; border-radius: 6px; background: var(--surface-raised); }
+.reading-carry dt, .reading-plan-targets small { color: var(--surface-muted); }
+.reading-carry dd { margin-top: 2px; font-weight: 650; }
+.reading-carry-actions { display: flex; flex-wrap: wrap; gap: 6px; }

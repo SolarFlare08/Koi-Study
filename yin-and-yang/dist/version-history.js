@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.1.41',date:'2026-12-16',title:'Carry unfinished pages into the next reading sitting',changes:[
+    'Reading remembers the target when you start a sitting. Stop early to preview the next reading day’s original and revised page ranges, then carry the unfinished pages forward or use the recalculated plan.',
+    'Reading backups include pending carry-over previews and saved targets.'
+  ]},
   {version:'7.1.40',date:'2026-12-16',title:'Save and compare your original day plan',changes:[
     'Save a snapshot from Today. Day review puts the original plan, the latest saved plan, and Actual time side by side, and marks bookings added after the snapshot.',
     'Backups include saved day plans in the Planner section. Older backups open without saved day plans.'

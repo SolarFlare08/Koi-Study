@@ -11,7 +11,7 @@ import {CROCHET_KEY,crochetSessionBlocks,crochetTimerChange,loadCrochet,logCroch
 import {JOURNAL_KEY,loadJournal} from '../dist/journal.js';
 import {boardMapProjection,loadNoteAreas} from '../dist/notes-board.js';
 import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readingForecast,readingShelf,saveLibraryBook} from '../dist/reading-shelf.js';
-import {loadReadingPlan,readingDay,readingWeekPlan,updatePageBookmark} from '../dist/reading-progress.js';
+import {loadReadingPlan,readingDay,readingWeekPlan,readingCarryOffer,updatePageBookmark} from '../dist/reading-progress.js';
 import {readingIndexKey,readingRoomLayout,updateReadingRoom} from '../dist/reading-rooms.js';
 import {youtubeContent,youtubeLinks} from '../dist/youtube-embed.js';
 import {dayKey,STORAGE_KEY,freshState,loadState,loadTaskTypeCatalog,taskPriority,taskStatus,taskTypeDefinition} from '../dist/state.js';
@@ -738,6 +738,51 @@ test('a Stitchbook stopwatch survives reload and makes one saved session across 
   assert.deepEqual([...yesterday,...today].map(({start,end,elapsed})=>[start,end,elapsed]),[[1439,1440,52000],[0,1,19000]]);
   assert.equal(yesterday[0].crochetSession.id,today[0].crochetSession.id);
   assert.equal(today[0].crochetSession.title,'Socks');
+});
+
+test('Reading carries the unfinished pages into the next saved target through a Reading-only restore',()=>{
+  const state=freshState(),now=new Date(),day=readingDay(now),tomorrow=readingDay(now,1);
+  const days=[now.getDay(),(now.getDay()+1)%7];
+  Object.assign(state,saveLibraryBook(state,null,{title:'Current book',totalPages:191}).changes);
+  const id=state.libraryBooks[0].id;
+  const edit=(action,fields)=>Object.assign(state,manageShelfBook(state,id,action,fields).changes);
+  edit('bookmark',{action:'position',page:139});
+  edit('reading-plan',{finishBy:tomorrow,days});
+  edit('bookmark',{action:'start',page:139});
+  assert.equal(state.libraryBooks[0].bookmark.active.target.to,165);
+  edit('bookmark',{action:'finish',page:153});
+
+  const storage=memoryStorage(),backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['reading'])));
+  const restored=loadState(storage),record=restored.libraryBooks[0];
+  const offer=readingCarryOffer(record.readingPlan,record.bookmark,{current:153,total:191},now);
+  assert.deepEqual(offer,{from:154,missedTo:165,next:{date:tomorrow,from:166,to:191},carry:{date:tomorrow,to:191,missedTo:165}});
+  const applied=manageShelfBook(restored,id,'carry-reading','apply').changes.libraryBooks[0];
+  assert.equal(applied.bookmark.last.target,undefined);
+  assert.deepEqual(readingWeekPlan(applied.readingPlan,{current:153,total:191},now).rows,[
+    {date:tomorrow,from:154,to:191,carried:12}
+  ]);
+  assert.equal(readingWeekPlan(applied.readingPlan,{current:160,total:191},now).rows[0].carried,5);
+  assert.equal(readingWeekPlan(applied.readingPlan,{current:191,total:191},now).sittings,0);
+  const keep=manageShelfBook(restored,id,'carry-reading','keep').changes.libraryBooks[0];
+  assert.equal(keep.readingPlan.carry,undefined);
+  assert.equal(keep.bookmark.last.target,undefined);
+  assert.equal(keep.readingPlan.startedOn,day);
+});
+
+test('Reading can carry the final missed target beyond the finish date',()=>{
+  const now=new Date(2026,11,16,20),date=readingDay(now);
+  const plan=loadReadingPlan({startedOn:date,finishBy:date,days:[3],startPage:10});
+  const target={date,from:11,to:30};
+  const active=updatePageBookmark({},'start',10,30,+now,target);
+  const stopped=updatePageBookmark(active,'finish',19,30,+now+60000);
+  const offer=readingCarryOffer(plan,stopped,{current:19,total:30},now);
+  assert.deepEqual(offer.carry,{date:'2026-12-23',to:30,missedTo:30});
+  assert.deepEqual(readingWeekPlan({...plan,carry:offer.carry},{current:19,total:30},now).rows,[
+    {date:'2026-12-23',from:20,to:30,carried:11}
+  ]);
+  const finished=updatePageBookmark(active,'finish',30,30,+now+60000);
+  assert.equal(readingCarryOffer(plan,finished,{current:30,total:30},now),null);
 });
 
 test('reading plans and bookmark pace survive a Reading-only backup and avoid counting the same log twice',()=>{
