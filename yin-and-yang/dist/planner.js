@@ -24,7 +24,7 @@ import {eventOccurrenceDay} from './calendar.js';
 import {projectVisitChanges,projectVisitSnapshot,readProjectVisit,saveProjectVisit} from './project-changes.js';
 import {weeklyOverruns} from './weekly-overruns.js';
 import {applyWeeklyEdit,deferredStepLimit,fixedDeferredDraft,nextDeferredBooking,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from './weekly-next-edits.js';
-import {loadWeeklyDecision,reviewWeeklyDecision} from './weekly-review-decision.js';
+import {loadWeeklyDecision,repairWeeklyDecision,reviewWeeklyDecision,weeklyDecisionChanges} from './weekly-review-decision.js';
 import {calendarMovesInReviewWeek,taskMovesInReviewWeek} from './plan-history.js';
 
 const views={search:'Search',inbox:'Inbox',today:'Today',upcoming:'Upcoming',review:'Weekly review',workload:'Workload',health:'Project health',bundles:'Task bundles',waiting:'Waiting for',filters:'Filters & Labels',reporting:'Reporting'};
@@ -690,9 +690,31 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       ${rows?'<p>Scope changes stay in your time history. Estimate suggestions, accuracy reports, and deadline forecasts leave those completions out.</p>':''}</section>`;
   }
 
+  function pendingDecisionChangesMarkup(saved,result){
+    const changes=weeklyDecisionChanges(saved,result);
+    if(!changes.length)return '';
+    const booking=slot=>slot?`${deferredPosition(slot)} · ${slot.minutes} min`:'No booking';
+    return `<section class="weekly-decision-changes" aria-label="Changes since saving">
+      <h4>Changed since you saved</h4><ul>${changes.map(item=>`<li><strong>${escape(item.label)}</strong>
+        ${item.day?`<span> · ${plainDate(item.day)}</span>`:''}
+        ${item.detail?`<span> · ${escape(item.detail)}</span>`:''}
+        ${Object.hasOwn(item,'before')?`<small>${escape(booking(item.before))} → ${escape(booking(item.after))}</small>`:''}</li>`).join('')}</ul></section>`;
+  }
+
+  function pendingDecisionRepairMarkup(decision,result){
+    if(!decision||decision.kind==='split'||!result.error&&!result.warnings.length)return '';
+    const alternate=repairWeeklyDecision(state(),decision,result);
+    if(!alternate)return decision.kind==='fix'?'<p>No opening fits in the week around the proposed date or the next eligible date.</p>':
+      '<p>No workable start time was found for the recurring preview.</p>';
+    const time=alternate.kind==='fix'?alternate.time:alternate.change==='time'?alternate.value:alternate.startTime;
+    return `<div class="weekly-decision-repair"><div><strong>Nearest workable option</strong>
+      <p>${plainDate(alternate.day||alternate.from)}${time?` · ${scheduledTime(time)}`:''}${alternate.kind==='series'?' · Applies to the recurring preview':''}</p></div>
+      <button type="button" data-use-week-repair>Use this option</button></div>`;
+  }
+
   function pendingDecisionDetails(decision,result){
     const {error,preview,warnings,gap,signature}=result;
-    if(error)return `<p><strong>Needs attention</strong> · ${escape(error)}</p>`;
+    if(error)return `<p><strong>Needs attention</strong> · ${escape(error)}</p>${pendingDecisionRepairMarkup(decision,result)}`;
     const changed=decision.signature!==signature;
     const untimed=decision.kind==='series'&&preview.plan.fields?.includes('estimate');
     const status=warnings.length?'Needs attention':untimed?'Ready to apply':changed?'Still fits · Preview updated':'Still fits';
@@ -700,7 +722,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       decision.kind==='fix'?`${preview.source?`<p>Current booking · ${escape(deferredPosition(preview.source.slot))}</p>`:''}${deferredSlotMarkup(preview)}`:
       gap?`<p>First open slot · ${plainDate(gap.date)} at ${timeLabel(gap.start)}. The step stays unbooked until you schedule it.</p>`:
         `<p>${escape(warnings[0])} You can still create the step as an unbooked task.</p>`;
-    return `<p><strong>${status}</strong>${untimed?' · This estimate updates an untimed task.':''}</p>${detail}`;
+    return `<p><strong>${status}</strong>${untimed?' · This estimate updates an untimed task.':''}</p>${detail}${pendingDecisionRepairMarkup(decision,result)}`;
   }
 
   function pendingDecisionMarkup(now){
@@ -714,9 +736,12 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       <header><div><h3 id="weekly-pending-title" tabindex="-1">Pending decision</h3>
         <p>${label} · ${escape(saved.title)} · Review week of ${plainDate(saved.week)}</p></div>
         <button type="button" data-discard-week-decision>Discard draft</button></header>
-      <form id="weekly-pending-form">
-        ${saved.kind==='series'?`<label>${estimate?'Focus estimate (min)':'Start time'}
-          <input name="value" ${estimate?'type="number" min="1" max="1440"':'type="time"'} value="${saved.value}" required></label>`:
+      ${pendingDecisionChangesMarkup(saved,result)}
+      <form id="weekly-pending-form" data-event-id="${escape(saved.eventId||'')}">
+        ${saved.kind==='series'?`<label>First affected date<input name="from" type="date" value="${saved.from}" required></label>
+          <label>${estimate?'Focus estimate (min)':'Start time'}
+          <input name="value" ${estimate?'type="number" min="1" max="1440"':'type="time"'} value="${saved.value}" required></label>
+          ${estimate&&!result.preview?.plan.fields?.includes('estimate')?`<label>New start time (optional)<input name="startTime" type="time" value="${saved.startTime||''}"></label>`:''}`:
           saved.kind==='fix'?`<label>Date<input name="day" type="date" value="${saved.day}" required></label>
             <label>Start<input name="time" type="time" value="${saved.time}" required></label>
             <label>Duration (min)<input name="minutes" type="number" min="1" max="1440" value="${saved.minutes}" required></label>`:
@@ -732,9 +757,10 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   function readPendingDecision(form){
     const saved=state().weeklyDecision;
     if(!saved)return null;
-    const {value,day,time,minutes,step}=form.elements;
+    const {value,day,time,minutes,step,from,startTime}=form.elements;
     return loadWeeklyDecision({...saved,
-      ...(saved.kind==='series'?{value:saved.change==='estimate'?value.valueAsNumber:value.value}:
+      ...(saved.kind==='series'?{from:from.value,eventId:form.dataset.eventId,startTime:startTime?.value,
+        value:saved.change==='estimate'?value.valueAsNumber:value.value}:
         saved.kind==='fix'?{day:day.value,time:time.value,minutes:minutes.valueAsNumber}:
           {step:step.value.trim(),minutes:minutes.valueAsNumber})});
   }
@@ -1923,6 +1949,26 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         if(record)latest.calendarImports.push(record);
         return Boolean(removed.length||record);
       },details.length?details:[{title:source,before:'Calendar imported',after:'Import removed'}]));
+    }
+    if(Object.hasOwn(data,'useWeekRepair')&&view==='review'){
+      const form=button.form,draft=readPendingDecision(form),now=new Date();
+      if(!draft)return;
+      const result=reviewWeeklyDecision(state(),draft,now);
+      const repaired=repairWeeklyDecision(state(),draft,result,now);
+      if(!repaired){updatePendingPreview(form,draft);return;}
+      const fields=form.elements;
+      if(repaired.kind==='fix'){
+        fields.day.value=repaired.day;
+        fields.time.value=repaired.time;
+      }else{
+        fields.from.value=repaired.from;
+        form.dataset.eventId=repaired.eventId||'';
+        if(repaired.change==='time')fields.value.value=repaired.value;
+        else if(fields.startTime)fields.startTime.value=repaired.startTime||'';
+      }
+      updatePendingPreview(form,readPendingDecision(form));
+      form.querySelector('[value="apply"]').focus();
+      return;
     }
     if(Object.hasOwn(data,'discardWeekDecision')&&view==='review'){
       const saved=state().weeklyDecision;

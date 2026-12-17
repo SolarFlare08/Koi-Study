@@ -1101,8 +1101,9 @@ export const helpTopics = [
     summary:'Save an estimate change, a reschedule, or a task split and check it against Calendar when you return.',
     steps:['In Weekly Review, open an estimate or time preview under Next week’s edits, or a fixed slot or first step under Repeatedly moved tasks. Choose Save for later. One pending decision is kept with its review week.',
       'Reopen Weekly Review to see Pending decision. The preview checks current bookings, buffers, availability, and deadlines where applicable. A split shows an open slot if one fits, and the step stays unbooked when you create it.',
+      'Changed since you saved lists new or cleared conflicts, changed bookings, and deadline changes that affect the draft. Choose Use this option to load the nearest workable time into the form. For recurring changes, the suggestion checks the occurrences shown in the preview.',
       'Adjust the proposal and choose Save draft changes to keep it for later, or Apply decision to act now. Review and confirm any conflicts before applying. Discard draft clears the proposal. Planner backups include the pending decision.'],
-    related:['weekly-next-edits','weekly-deferred'],keywords:'pending decision save for later draft still fits weekly review estimate reschedule task split'},
+    related:['weekly-next-edits','weekly-deferred'],keywords:'pending decision save for later draft still fits changed since you saved nearest workable option repair weekly review estimate reschedule task split'},
   {
     id:'weekly-visual-timeline',group:'Calendar & planning',title:'Read the Weekly Review timeline',
     summary:'Compare the time you booked with recorded focus, open gaps, and milestones.',

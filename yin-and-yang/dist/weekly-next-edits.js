@@ -30,6 +30,16 @@ function eventStart(events,id,from){
     .sort((a,b)=>a.day.localeCompare(b.day))[0];
 }
 
+export function nextWeeklyEditOccurrence(state,decision,from){
+  if(decision.type==='event'){
+    const next=eventStart(state.calendarEvents,decision.id,from);
+    return next?{from:next.day,eventId:next.event.id}:null;
+  }
+  const task=state.tasks.find(item=>item.id===decision.id);
+  const day=taskStart(task,from);
+  return day?{from:day}:null;
+}
+
 export function weeklyEditSuggestions(state,week,now=new Date(),overruns=weeklyOverruns(state,week,now)){
   const last=weekDays(week)[6],first=shiftDay(last,-27);
   const from=later(dayKey(shiftDay(last,1)),dayKey(shiftDay(now,1)));
@@ -91,7 +101,7 @@ function taskRevision(task,suggestion,value){
   if(kind==='estimate'&&value>1200)return null;
   const nextRule=task.seriesSchedules?.find(item=>item.from>from);
   const updated=followingTaskSchedule(task,{...rule,from,date:from,cadenceDate:rule.cadenceDate||rule.date,
-    time:kind==='time'?value:rule.time,
+    time:kind==='time'?value:suggestion.startTime||rule.time,
     minutes:kind==='estimate'?bookingLength(value):calendarTaskBlock(task,null,from)?.minutes,
     workEstimate:kind==='estimate'?value:rule.workEstimate},day=>`weekly-exception:${day}`);
   if(!updated)return null;
@@ -125,7 +135,7 @@ function proposedConflicts(state,suggestion,slot,day,now){
   return [...new Set(overlaps)];
 }
 export function previewWeeklyEdit(state,suggestion,value,now=new Date()){
-  if(!suggestion||suggestion.from<=dayKey(now)||value===suggestion.before)return null;
+  if(!suggestion||suggestion.from<=dayKey(now)||(value===suggestion.before&&!suggestion.startTime))return null;
   const {id,type,kind,from}=suggestion;
   if(kind==='estimate'&&(!Number.isInteger(value)||value<1||value>1440)||
       kind==='time'&&!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))return null;

@@ -7,7 +7,7 @@ import {actualDayEntries,actualOverlapPairs,distinctActualTime} from '../dist/ac
 import {replayBlocks,replaySessions} from '../dist/focus-replay.js';
 import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
 import {applyBackupRestore,createBackup,planBackupRestore,readBackup} from '../dist/backup.js';
-import {loadWeeklyDecision,reviewWeeklyDecision} from '../dist/weekly-review-decision.js';
+import {loadWeeklyDecision,repairWeeklyDecision,reviewWeeklyDecision,weeklyDecisionChanges} from '../dist/weekly-review-decision.js';
 import {freshState,loadState} from '../dist/state.js';
 import {loadGardenSchedule,scheduledAppearance} from '../dist/garden-appearance.js';
 import {applyWeeklyEdit,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from '../dist/weekly-next-edits.js';
@@ -30,7 +30,21 @@ test('a saved weekly estimate survives Planner restore and is checked against ne
   const updated=reviewWeeklyDecision(restored,restored.weeklyDecision,now);
   assert.notEqual(updated.signature,initial.signature);
   assert.deepEqual(updated.warnings,['New class']);
-  assert.ok(reviewWeeklyDecision(restored,restored.weeklyDecision,new Date('2026-12-08T12:00')).error);
+  assert.deepEqual(weeklyDecisionChanges(restored.weeklyDecision,updated),[{label:'New conflict',detail:'New class',day:from}]);
+  const repaired=repairWeeklyDecision(restored,restored.weeklyDecision,updated,now);
+  assert.equal(repaired.startTime,'09:36');
+  assert.equal(repaired.value,45);
+  const check=reviewWeeklyDecision(restored,repaired,now);
+  assert.deepEqual(check.warnings,[]);
+  const undo=applyWeeklyEdit(restored,check.preview);
+  assert.equal(calendarTaskBlock(restored.tasks[0],null,from).minutes,54);
+  assert.equal(undo(restored),true);
+  const later=new Date('2026-12-08T12:00');
+  const expired=reviewWeeklyDecision(restored,restored.weeklyDecision,later);
+  assert.ok(expired.error);
+  const restarted=repairWeeklyDecision(restored,restored.weeklyDecision,expired,later);
+  assert.equal(restarted.from,'2026-12-09');
+  assert.deepEqual(reviewWeeklyDecision(restored,restarted,later).warnings,[]);
   assert.equal(restored.tasks[0].estimate,30);
 });
 
@@ -40,6 +54,12 @@ test('saved fixed slots and first steps are checked against current constraints'
   const draft={id:'lab',title:'Lab',week:'2026-11-30',kind:'fix',day,time:'12:00',minutes:60};
   const fixed=reviewWeeklyDecision(state,loadWeeklyDecision(draft),now);
   assert.ok(fixed.warnings.includes('This slot ends after the task deadline'));
+  const repaired=repairWeeklyDecision(state,draft,fixed,now);
+  assert.equal(repaired.time,'11:30');
+  assert.equal(repaired.day,day);
+  const saved={...draft,signature:fixed.signature};
+  state.tasks[0].deadlineTime='12:15';
+  assert.ok(weeklyDecisionChanges(saved,reviewWeeklyDecision(state,saved,now)).some(change=>change.label==='Deadline changed'));
   const split=loadWeeklyDecision({...draft,kind:'split',step:'Read the rubric',minutes:15});
   assert.ok(reviewWeeklyDecision(state,split,now).gap);
   state.tasks[0].estimate=10;

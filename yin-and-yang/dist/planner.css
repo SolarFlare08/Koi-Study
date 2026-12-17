@@ -507,3 +507,15 @@ button.calendar-day-heading:hover { background: #365264; color: var(--planner-in
 .weekly-pending [data-pending-week-preview] ul { margin: 8px 0; padding-inline-start: 18px; }
 .weekly-pending [data-pending-week-preview] small { display: block; }
 .weekly-pending [data-discard-week-decision] { padding: 5px 8px; border: 1px solid var(--planner-line); border-radius: 7px; }
+
+.weekly-decision-changes, .weekly-decision-repair {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+.weekly-decision-changes { margin-block: 8px; }
+.weekly-decision-changes h4 { margin: 0; }
+.weekly-decision-changes ul { padding-inline-start: 18px; margin: 4px 0 0; }
+.weekly-decision-repair { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.weekly-decision-repair button { border: 1px solid var(--planner-line); border-radius: 7px; padding: 5px 8px; }

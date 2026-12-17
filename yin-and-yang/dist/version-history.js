@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.44',date:'2026-12-17',title:'Repair a saved Weekly Review decision',changes:[
+    'See what changed since saving a decision, including new conflicts and changed bookings. Load the nearest workable time into the saved draft and review it before applying.'
+  ]},
   {version:'7.1.43',date:'2026-12-17',title:'Make room for a missed block',changes:[
     'Replan today compares a shorter first step, a split booking, and moving an optional block when the original won’t fit. Preview the exact times and what stays unscheduled before choosing an option.'
   ]},
