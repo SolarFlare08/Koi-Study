@@ -13,9 +13,11 @@ const action=(name,label,extra='')=>`<button type="button" data-today-action="${
 const taskButton=task=>action('task',escape(task.text),`data-task-id="${escape(task.id)}" class="today-text"`);
 const list=(items,render,empty)=>items.length?`<ul class="today-list">${items.map(render).join('')}</ul>`:`<p class="today-quiet">${empty}</p>`;
 
+const priorityLabels={completed:'Completed',worked:'Worked on',open:'Left open',skipped:'Skipped',unavailable:'Task unavailable'};
+
 function prioritiesMarkup(items,choices){
   const planning=choices!==undefined,completed=items.filter(item=>item.status==='completed').length;
-  const labels={completed:'Completed',worked:'Worked on',open:planning?'Open':'Left open',skipped:'Skipped',unavailable:'Task unavailable'};
+  const labels={...priorityLabels,open:planning?'Open':'Left open'};
   const candidates=choices?.filter(task=>!items.some(item=>item.taskId===task.taskId))||[];
   if(!planning&&!items.length)return '';
   return `<section class="today-card today-priorities" aria-labelledby="today-priorities-title">
@@ -220,23 +222,73 @@ function reviewMarkup(model){
   </nav>`;
 }
 
-export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd,savePriority,saveFirstTaskNoRoom,saveOriginalPlan}){
+function wrapReviewMarkup(model,review,selected,draft){
+  const biggest=review.biggest;
+  const position=slot=>{
+    if(!slot)return 'No booking';
+    if(slot.allDay&&JSON.parse(biggest.key)[0]==='task'){
+      return slot.start===+shiftDay(model.date,0)?'Untimed':`${shortDate.format(slot.start)} · Untimed`;
+    }
+    return planPosition(slot,model.day);
+  };
+  const progress=model.priorities.filter(item=>item.status==='completed').length;
+  const visible=review.tomorrow.slice(0,3);
+  return `<div class="today-wrap-grid">
+    <section class="today-card"><header><h3>Today’s priorities</h3>
+      ${model.priorities.length?`<span>${progress}/${model.priorities.length} done</span>`:''}</header>
+      ${list(model.priorities,item=>`<li><div>
+        ${item.available?action('priority-task',escape(item.title),`class="today-text" data-task-id="${escape(item.taskId)}"`):escape(item.title)}
+        <small class="today-priority-status" data-priority-status="${item.status}">${priorityLabels[item.status]}${item.focus?` · ${duration(item.focus)} focused`:''}</small>
+      </div></li>`,'No priorities were pinned today.')}</section>
+    <section class="today-card"><header><h3>Biggest plan change</h3></header>
+      ${biggest?`<p><strong>${escape(biggest.title)}</strong><small>${biggest.label}</small></p>
+        <dl><div><dt>Original</dt><dd>${escape(position(biggest.before))}</dd></div>
+          <div><dt>Final</dt><dd>${escape(position(biggest.after))}</dd></div></dl>`:
+        `<p class="today-quiet">${review.hasSnapshot?'The schedule matches your saved plan.':'No original plan was saved today.'}</p>`}
+      ${review.hasSnapshot?'<button type="button" class="today-comparison-link" data-compare-original-plan>Compare plans</button>':''}</section>
+    <section class="today-card"><header><div><h3>Tomorrow</h3><p>${dateLabel.format(shiftDay(model.date,1))}</p></div></header>
+      ${review.firstTask?`<p><small>Pinned first task</small>${action('priority-task',escape(review.firstTask.text),
+        `class="today-text" data-task-id="${escape(review.firstTask.id)}"`)}</p>`:''}
+      ${list(visible,item=>`<li><div><strong>${escape(item.title)}</strong><small>${escape(item.time)}</small></div></li>`,'Nothing lined up yet.')}
+      ${review.tomorrow.length>visible.length?`<p class="today-quiet">${review.tomorrow.length-visible.length} more on the plan</p>`:''}
+      ${action('tomorrow-calendar','Open tomorrow','class="today-comparison-link"')}</section>
+  </div>
+  <section class="today-card today-wrap-next" aria-labelledby="today-wrap-next-title">
+    <h3 id="today-wrap-next-title">Leave a next step</h3>
+    ${selected?`<form data-today-next-step>
+      <label>Unfinished task<select name="task">
+        ${review.candidates.map(item=>`<option value="${escape(item.id)}" ${item.id===selected.id?'selected':''}>${escape(item.text)}</option>`).join('')}</select></label>
+      <p class="today-quiet" data-wrap-location ${selected.location?'':'hidden'}>${selected.location?'Stopped at '+escape(selected.location):''}</p>
+      <label>Next step<textarea name="note" rows="2" maxlength="500" required placeholder="What should you do when you pick this up?">${escape(draft??selected.note)}</textarea></label>
+      <button type="submit" class="today-primary">Save next step</button></form>`:
+      '<p class="today-quiet">No unfinished tasks from today to leave a next step for.</p>'}
+  </section>`;
+}
+
+export function installTodayDashboard({dialog,getOverview,getPlan,runAction,openQuickAdd,savePriority,saveFirstTaskNoRoom,saveOriginalPlan,getWrapReview,saveNextStep}){
   const heading=dialog.querySelector('h2'),body=dialog.querySelector('[data-today-body]');
   const dateInput=dialog.querySelector('[data-today-date]');
   const timerNotice=dialog.querySelector('.today-timer-notice');
   const saveStatus=dialog.querySelector('[data-today-save-status]');
-  let view='plan',day='',model,origin,restoreFocus;
+  let view='plan',day='',model,origin,restoreFocus,wrapReview,wrapSelected='';
+  const wrapDrafts=new Map();
+  const draftKey=id=>JSON.stringify([day,id]);
   function render(){
     const today=dayKey();
-    if(view==='plan')day=today;
+    if(view!=='review')day=today;
     model=getOverview(new Date(day+'T12:00:00'),view);
-    heading.textContent=view==='plan'?'Today':'Day review';
+    heading.textContent=view==='plan'?'Today':view==='wrap'?'End-of-day review':'Day review';
     dateInput.value=day;dateInput.max=today;
     dialog.querySelector('[data-today-next]').disabled=day>=today;
-    dialog.querySelector('.today-date-tools').hidden=view==='plan';
+    dialog.querySelector('.today-date-tools').hidden=view!=='review';
     dialog.querySelector('[data-today-date-label]').textContent=dateLabel.format(model.date);
     for(const button of dialog.querySelectorAll('.today-view-control [data-today-view]'))button.setAttribute('aria-pressed',String(button.dataset.todayView===view));
-    body.innerHTML=view==='plan'?planMarkup(model,getPlan()):reviewMarkup(model);
+    if(view==='wrap'){
+      wrapReview=getWrapReview(model);
+      const selected=wrapReview.candidates.find(item=>item.id===wrapSelected)||wrapReview.candidates[0];
+      wrapSelected=selected?.id||'';
+      body.innerHTML=wrapReviewMarkup(model,wrapReview,selected,wrapDrafts.get(draftKey(wrapSelected)));
+    }else body.innerHTML=view==='plan'?planMarkup(model,getPlan()):reviewMarkup(model);
     body.scrollTop=0;
     saveStatus.hidden=true;
   }
@@ -250,7 +302,38 @@ export function installTodayDashboard({dialog,getOverview,getPlan,runAction,open
     saveStatus.hidden=false;
     saveStatus.textContent=result.error||result.message;
   }
+  dialog.addEventListener('input',event=>{
+    const form=event.target.form;
+    if(form?.matches('[data-today-next-step]')&&event.target===form.elements.note){
+      wrapDrafts.set(draftKey(form.elements.task.value),form.elements.note.value);
+    }
+  });
+  dialog.addEventListener('change',event=>{
+    const form=event.target.form;
+    if(!form?.matches('[data-today-next-step]')||event.target!==form.elements.task)return;
+    const choice=wrapReview.candidates.find(item=>item.id===form.elements.task.value);
+    if(!choice)return;
+    wrapSelected=choice.id;
+    form.elements.note.value=wrapDrafts.get(draftKey(choice.id))??choice.note;
+    const location=form.querySelector('[data-wrap-location]');
+    location.hidden=!choice.location;
+    location.textContent=choice.location?'Stopped at '+choice.location:'';
+    saveStatus.hidden=true;
+  });
   dialog.addEventListener('submit',event=>{
+    if(event.target.matches('[data-today-next-step]')){
+      event.preventDefault();
+      const form=event.target,scrollTop=body.scrollTop;
+      const choice=wrapReview.candidates.find(item=>item.id===form.elements.task.value);
+      if(!choice)return;
+      const result=saveNextStep(model.day,choice.id,form.elements.note.value,choice.note);
+      if(!result.error){
+        wrapDrafts.delete(draftKey(choice.id));render();body.scrollTop=scrollTop;
+        body.querySelector('[data-today-next-step] textarea')?.focus({preventScroll:true});
+      }
+      saveStatus.hidden=false;saveStatus.textContent=result.error||result.message;
+      return;
+    }
     if(!event.target.matches('[data-today-priority-form]'))return;
     event.preventDefault();
     changePriority(event.target.elements.task.value,false);

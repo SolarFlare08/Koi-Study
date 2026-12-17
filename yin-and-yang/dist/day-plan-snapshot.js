@@ -40,6 +40,29 @@ function planSubject(key){
   }catch{return null;}
 }
 
+export function biggestDayPlanChange(original,final,date){
+  const start=+shiftDay(date,0),end=+shiftDay(date,1);
+  const before=new Map(original.rows.map(row=>[row.key,row]));
+  const after=new Map(final.map(row=>[row.key,row]));
+  const bounds=slot=>slot&&!(slot.allDay&&JSON.parse(slot.key)[0]==='task')?
+    [Math.max(start,slot.start),Math.min(end,slot.end)]:[0,0];
+  let biggest=null;
+  for(const key of new Set([...before.keys(),...after.keys()])){
+    const previous=before.get(key),current=after.get(key);
+    if(previous&&current&&previous.start===current.start&&previous.end===current.end&&previous.allDay===current.allDay)continue;
+    const [leftStart,leftEnd]=bounds(previous),[rightStart,rightEnd]=bounds(current);
+    const overlap=Math.max(0,Math.min(leftEnd,rightEnd)-Math.max(leftStart,rightStart));
+    const impact=Math.max(leftEnd-leftStart,rightEnd-rightStart)-overlap;
+    const distance=previous&&current?Math.abs(current.start-previous.start):0;
+    if(biggest&&(impact<biggest.impact||impact===biggest.impact&&distance<=biggest.distance))continue;
+    const label=!previous?'Added to the plan':!current?'Off today’s plan':
+      previous.allDay!==current.allDay?'Changed timing':previous.start!==current.start?'Moved':
+      current.end<previous.end?'Shortened':'Lengthened';
+    biggest={key,title:(current||previous).title,before:previous,after:current,impact,distance,label};
+  }
+  return biggest;
+}
+
 export function compareDayPlan(original,final,recorded,finished,date,trims){
   const before=new Map(original.rows.map(row=>[row.key,row]));
   const after=new Map(final.map(row=>[row.key,row]));

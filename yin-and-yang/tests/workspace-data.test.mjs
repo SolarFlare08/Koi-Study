@@ -238,8 +238,8 @@ test('course skies connect earned exams in date order and keep legacy and standa
   assert.doesNotMatch(gardenGrowthMarkup(history,{courses,through:'2026-10-01'}).stars,/<polyline /);
 });
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from '../dist/day-recap.js';
-import {todayOverview,todayReflection} from '../dist/today-overview.js';
-import {dayPlanRows} from '../dist/plan-history.js';
+import {endOfDayReview,todayOverview,todayReflection} from '../dist/today-overview.js';
+import {dayPlanRows,recordPlanChanges,snapshotPlan} from '../dist/plan-history.js';
 import {changeTodayPriorities,prioritiesOn} from '../dist/today-priorities.js';
 import {rememberFirstTaskPlans} from '../dist/first-task-plans.js';
 
@@ -296,6 +296,40 @@ test('Day review compares dated priorities with actual focus and all task comple
     ['Submit problem set','completed',0],['Read chapter','worked',20*60000],['Lab notes','open',0]
   ]);
   assert.deepEqual(overview.finished.map(item=>item.taskId),['other','a']);
+});
+
+test('Wrap up ranks changes from the original plan and lists tomorrow and unfinished priorities',()=>{
+  const state=freshState(),day='2026-12-17',tomorrow='2026-12-18';
+  const date=new Date(day+'T12:00:00');
+  state.tasks=[
+    {id:'brief',text:'Write brief',date:day,time:'09:00',estimate:60,resumeLocation:'Outline'},
+    {id:'moved',text:'Write report',date:day,time:'10:00',estimate:120},
+    {id:'priority',text:'Read chapter',date:day,resumeNote:'Start at page 14'},
+    {id:'finished',text:'Review notes',date:day,done:true}
+  ];
+  state.calendarEvents=[{id:'visit',title:'Campus visit',day:tomorrow,endDay:'2026-12-19'}];
+  state.tomorrowPin={day:tomorrow,taskId:'moved'};
+  const priorities=[{taskId:'priority',status:'worked'},{taskId:'finished',status:'completed'}];
+  const review=()=>endOfDayReview(state,date,state.tasks,state.calendarEvents,priorities);
+  assert.equal(review().hasSnapshot,false);
+  state.dayPlanSnapshots=[{day,at:+new Date(day+'T08:00:00'),rows:dayPlanRows(state,date)}];
+  const before=snapshotPlan(state);
+  state.tasks[0].text='Revise brief';
+  assert.equal(review().biggest,null);
+  state.tasks[0].time='09:10';
+  state.tasks[1].date=tomorrow;
+  state.tasks.push({id:'new',text:'Read messages',date:day,time:'15:00',estimate:30});
+  state.planHistory=recordPlanChanges([],before,snapshotPlan(state),+date);
+
+  const result=review();
+  assert.equal(result.biggest.title,'Write report');
+  assert.equal(result.biggest.label,'Moved off today’s plan');
+  assert.equal(result.biggest.after.start,+new Date(tomorrow+'T10:00:00'));
+  assert.equal(result.firstTask.id,'moved');
+  assert.deepEqual(result.tomorrow.map(item=>item.title),['Campus visit','Write report']);
+  assert.deepEqual(result.candidates.map(({id,note,location})=>[id,note,location]),[
+    ['priority','Start at page 14',''],['brief','','Outline'],['new','','']
+  ]);
 });
 
 test('Day review compares a saved baseline with later bookings and nonduplicated actual time',()=>{

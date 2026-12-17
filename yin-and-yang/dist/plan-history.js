@@ -108,10 +108,10 @@ export function dayPlanRows(state,date){
     .map(([key,slot])=>({key,...slot})).sort((a,b)=>Number(b.allDay)-Number(a.allDay)||a.start-b.start);
 }
 
-export function planChangesOn(history=[],date){
+export function planChangesOn(history=[],date,{includeKeys=false}={}){
   const from=+shiftDay(date,0),to=+shiftDay(date,1);
   return planPositionsChanged(history,[dayKey(date),dayKey(shiftDay(date,-1))],from,to)
-    .map(({key,...change})=>change);
+    .map(({key,...change})=>includeKeys?{key,...change}:change);
 }
 
 export function taskPlanBeforeDeadline(history,task,cutoff){

@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.49',date:'2026-12-17',title:'Wrap up the day in Today',changes:[
+    'See how your priorities went, the biggest change from your saved day plan, and what’s lined up tomorrow. Save a next step directly on an unfinished task.'
+  ]},
   {version:'7.1.48',date:'2026-12-17',title:'Take a reading target from Calendar to Garden',changes:[
     'Link a book and page range to a timed task block. Log your ending page beside the timer and preview carrying unfinished pages into the next linked block or Reading goal.',
     'Planner backups include Calendar reading targets. Reading backups include logged page progress.'

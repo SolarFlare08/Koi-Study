@@ -33,7 +33,7 @@ import {crochetCountChangeLabel,crochetResumeDetails,installCrochet,loadCrochet}
 import {installJournal,loadJournal} from './journal.js';
 import {journalWorkSessions} from './journal-work.js';
 import {installTodayDashboard} from './today-dashboard.js';
-import {todayOverview,todayReflection} from './today-overview.js';
+import {endOfDayReview,todayOverview,todayReflection} from './today-overview.js';
 import {changeTodayPriorities} from './today-priorities.js';
 import {rememberFirstTaskPlans} from './first-task-plans.js';
 import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratchNoteId,stickyPinIds} from './sticky-notes.js';
@@ -728,11 +728,30 @@ const journal=installJournal({root:$('#journal-workspace'),storage,storageEvent:
   onChange:()=>{if(inSchedule())renderCalendar();}
 });
 const todayDashboard=installTodayDashboard({dialog:$('#today-dashboard'),getPlan:todayPlan,runAction:runTodayAction,openQuickAdd:openCompactQuickAdd,
-  savePriority:saveTodayPriority,saveFirstTaskNoRoom,saveOriginalPlan,getOverview:todayOverviewFor});
+  savePriority:saveTodayPriority,saveFirstTaskNoRoom,saveOriginalPlan,getOverview:todayOverviewFor,
+  getWrapReview:todayWrapReview,saveNextStep:saveTodayNextStep});
 function todayOverviewFor(date,view){
   return todayOverview(state,{date,now:new Date(),tasks:gardenTasks(),includePlanChanges:view==='review',
     events:visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),crochet:crochet.sessionBlocks(date)});
 }
+function todayWrapReview(model){
+  return endOfDayReview(state,model.date,gardenTasks(),
+    visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars),model.priorities);
+}
+function saveTodayNextStep(day,id,note,expected){
+  if(day!==dayKey())return {error:'The date changed. Reopen Wrap up for the new day.'};
+  note=note.trim();
+  if(!note||note.length>500)return {error:'Write a next step of up to 500 characters.'};
+  const today=todayOverviewFor(new Date(day+'T12:00:00'),'wrap');
+  const choice=todayWrapReview(today).candidates.find(item=>item.id===id);
+  const task=state.tasks.find(item=>item.id===id);
+  if(!choice||!task)return {error:'This task is no longer open for today.'};
+  if(choice.note!==expected)return {error:'The next step changed in another view. Reopen Wrap up to see it.'};
+  if(!saveTaskHandoff(task,{resumeNote:note},currentHandoffSession(id)))return {error:'Could not save the next step.'};
+  render();
+  return {message:`Next step saved for ${task.text}.`};
+}
+
 function saveOriginalPlan(day){
   if(day!==dayKey())return {error:'Open Today to save the current day’s plan.'};
   const previous=state.dayPlanSnapshots;
@@ -1238,11 +1257,12 @@ function runTodayAction(action,fields,model,origin,restore){
     if(workspace==='journal')journal.openDigest(model.day,todayReflection(model),resume);
     return;
   }
-  if(['planned','actual','recorded-block'].includes(action)){
-    if(openSchedule('calendar',origin,model.date)){
-      const layer=action==='planned'?'planned':'actual';
+  if(['planned','tomorrow-calendar','actual','recorded-block'].includes(action)){
+    const date=action==='tomorrow-calendar'?shiftDay(model.date,1):model.date;
+    if(openSchedule('calendar',origin,date)){
+      const layer=action==='planned'||action==='tomorrow-calendar'?'planned':'actual';
       if(scheduleLayer!==layer)$('[data-calendar-activity="'+layer+'"]').click();
-      else if(!planner.calendarVisible())planner.setCalendarLayout('day',model.date);
+      else if(!planner.calendarVisible())planner.setCalendarLayout('day',date);
       if(action!=='planned')todayCalendarReturn={resume};
       if(action==='recorded-block')openTodayRecordedBlock(fields,model);
     }

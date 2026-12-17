@@ -1,14 +1,15 @@
 import {actualActivityBlocks} from './actual-activities.js';
-import {allDayEvents,calendarAllDayTasks,calendarBlocks,openFocusBlock,shiftDay} from './calendar.js';
+import {allDayEvents,calendarAllDayTasks,calendarBlocks,calendarBlockTimeLabel,openFocusBlock,shiftDay} from './calendar.js';
 import {attendanceBlocks} from './event-attendance.js';
 import {actualScheduleSessions,actualScheduleTotals,replayBlocks} from './focus-replay.js';
 import {journalWorkDuration,journalWorkSessions} from './journal-work.js';
 import {dayKey,taskStatus} from './state.js';
-import {compareDayPlan} from './day-plan-snapshot.js';
+import {biggestDayPlanChange,compareDayPlan} from './day-plan-snapshot.js';
 import {dayPlanRows,planChangesOn} from './plan-history.js';
 import {actualDayEntries,distinctActualTime} from './actual-overlaps.js';
 import {prioritiesOn} from './today-priorities.js';
 import {firstTaskOutcome,rememberFirstTaskPlans} from './first-task-plans.js';
+import {summarizeDay,unfinishedRecapItems} from './day-recap.js';
 
 // Count overlapping bookings once. Calendar can intentionally schedule two tasks together.
 function bookedMinutes(blocks){
@@ -89,6 +90,36 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[],includePla
     planChanges:includePlanChanges?planChangesOn(state.planHistory,date):[],
     focus:totals.focus,rest:totals.break,booked:bookedMinutes(planned)*60000,
     crochet:totalByKind('Crochet'),logged:totalByKind('Logged'),attended:totalByKind('Attended')};
+}
+
+export function endOfDayReview(state,date,tasks,events,priorities){
+  const day=dayKey(date);
+  const snapshot=state.dayPlanSnapshots?.find(item=>item.day===day);
+  const biggest=snapshot&&biggestDayPlanChange(snapshot,dayPlanRows(state,date),date);
+  if(biggest&&!biggest.after){
+    const lastMove=planChangesOn(state.planHistory,date,{includeKeys:true})
+      .findLast(change=>change.key===biggest.key&&change.at>=snapshot.at&&change.after);
+    if(lastMove){
+      const destination=dayPlanRows(state,new Date(lastMove.after.start)).find(item=>item.key===biggest.key);
+      if(destination){biggest.after=destination;biggest.label='Moved off today’s plan';}
+    }
+  }
+  const recap=summarizeDay({...state,calendarEvents:events},tasks,date);
+  const tomorrow=[
+    ...recap.allDay.map(event=>({title:event.title,time:'All day'})),
+    ...recap.blocks.map(block=>({title:block.event?.title||block.task.text,time:calendarBlockTimeLabel(block)})),
+    ...recap.due.map(task=>({title:task.text,time:task.deadline===recap.tomorrow?'Due tomorrow':'Planned for tomorrow'}))
+  ];
+  const pinnedOpen=priorities.filter(item=>['open','worked'].includes(item.status));
+  const byId=new Map(tasks.map(task=>[task.id,task]));
+  const openById=new Map();
+  for(const {taskId,occurrence} of pinnedOpen){
+    const task=byId.get(taskId);
+    if(task&&!['done','skipped'].includes(taskStatus(task,new Date((occurrence||day)+'T12:00:00'))))openById.set(task.id,task);
+  }
+  for(const {task} of unfinishedRecapItems(tasks,date))openById.set(task.id,task);
+  return {hasSnapshot:Boolean(snapshot),biggest,tomorrow,firstTask:recap.firstTask,
+    candidates:[...openById.values()].map(({id,text,resumeNote,resumeLocation})=>({id,text,note:resumeNote||'',location:resumeLocation||''}))};
 }
 
 export function todayReflection(overview){
