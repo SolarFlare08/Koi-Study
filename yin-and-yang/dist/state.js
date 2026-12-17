@@ -16,7 +16,7 @@ import {loadStickyNotes,stickyPinIds} from './sticky-notes.js';
 import {loadNoteAreas} from './notes-board.js';
 import {projectDecision,projectMilestone,taskTemplate,loadProjectResources,validCautiousEstimate} from './project-planning.js';
 import {loadGardenGrowth} from './garden-growth.js';
-import {addReplayEvent,loadFocusCorrections,loadReplay} from './focus-replay.js';
+import {addReplayEvent,loadFocusCorrections,loadReplay,stuckSwitchTaskId} from './focus-replay.js';
 import {loadActualActivities} from './actual-activities.js';
 import {loadTodayPriorities} from './today-priorities.js';
 import {loadDayPlanSnapshots} from './day-plan-snapshot.js';
@@ -648,7 +648,7 @@ function loadTimerSnapshot(t,state,parked=false){
   const taskPlan=loadTaskTiming(t?.taskPlan,state.tasks);
   const context=loadCourseContext(t?.courseContext);
   const replay=Array.isArray(t?.replay)?loadReplay(t.replay):null;
-  const maxTimer=parked||context||taskPlan||replay?.at(-1)?.booking||t?.taskBreak===true?86400000:10800000;
+  const maxTimer=parked||context||taskPlan||typeof t?.block?.taskId==='string'||replay?.at(-1)?.booking||t?.taskBreak===true?86400000:10800000;
   if(!t||!['focus','break'].includes(t.mode)||!['idle','running','paused','overtime'].includes(t.status)||
     !Number.isFinite(t.remaining)||t.remaining<0||t.remaining>maxTimer||!Number.isFinite(t.total)||t.total<=0||t.total>maxTimer||
     ['running','overtime'].includes(t.status)&&(!Number.isFinite(t.endAt)||typeof t.id!=='string'||!Number.isFinite(t.startedAt)))return null;
@@ -686,6 +686,26 @@ export function remaining(state, now=Date.now()) {
   if(status==='overtime')return 0;
   return status==='running'?Math.max(0,Math.min(left,endAt-now)):left;
 }
+export function stuckFocusAvailable(state,now=Date.now()){
+  const timer=state.timer;
+  if(timer.mode!=='focus'||!timer.id||!['running','paused'].includes(timer.status)||timer.mistakeId||
+    timer.taskPlan?.setupStepId||timer.replay?.at(-1)?.pairedTask||timedTaskBatch(state,timer))return 0;
+  return Math.max(0,remaining(state,now)-focusWrapUpDuration(state));
+}
+
+export function switchStuckFocus(state,task,now=Date.now()){
+  const timer=state.timer;
+  if(!stuckFocusAvailable(state,now)||!task?.id)return false;
+  if(!timer.replay?.length){
+    addReplayEvent(timer,'start',timer.startedAt??now);
+    if(timer.status==='paused')addReplayEvent(timer,'pause',now);
+  }
+  if(timer.replay.at(-1)?.taskId===task.id)return false;
+  addReplayEvent(timer,'switch',now,task);
+  timer.replay.at(-1).reason='stuck';
+  return true;
+}
+
 export function timerProgress(state,now=Date.now()){
   const {pacing,total}=state.timer,left=remaining(state,now);
   const progress=pacing?1-left/pacing.left*(1-pacing.progress):1-left/total;
@@ -976,7 +996,8 @@ function queueFocusCompletion(state,session,timer){
   if(!task||task.done||task.batchTaskIds?.length)return;
   const date=dayKey(new Date(session.finishedAt));
   const soloBooking=session.replay?.at(-1)?.booking;
-  const taskDay=soloBooking?.taskDay||soloBooking?.occurrence||session.calendarBlock?.taskDay||session.calendarBlock?.occurrence||timer.courseContext?.taskDay;
+  const otherBooking=stuckSwitchTaskId(session)&&taskId!==session.taskId?null:session.calendarBlock;
+  const taskDay=soloBooking?.taskDay||soloBooking?.occurrence||otherBooking?.taskDay||otherBooking?.occurrence||timer.courseContext?.taskDay;
   const selectedAt=session.replay?.findLast(event=>event.taskId===taskId&&(event.action==='start'||event.action==='switch'))?.at;
   const startDay=dayKey(new Date(selectedAt??timer.startedAt??session.finishedAt));
   const candidates=taskDay?[taskDay]:[startDay,date];
@@ -998,7 +1019,7 @@ export function pendingTaskCompletion(state){
 export function settle(state, now=Date.now()) {
   if(state.timer.status!=='running' || remaining(state,now)>0) return null;
   const timer=state.timer;
-  if(state.focusOvertime&&timer.mode==='focus'&&!timer.block&&!timer.sequence&&!timer.mistakeId&&!timer.taskPlan?.setupStepId&&!timer.commitmentStopAt){
+  if(state.focusOvertime&&timer.mode==='focus'&&!timer.block&&!timer.sequence&&!timer.mistakeId&&!timer.taskPlan?.setupStepId&&!timer.commitmentStopAt&&!stuckSwitchTaskId(timer)){
     addReplayEvent(timer,'overtime',timer.endAt);
     timer.status='overtime';timer.remaining=0;
     return null;

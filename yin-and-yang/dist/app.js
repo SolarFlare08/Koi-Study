@@ -5,7 +5,7 @@ import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, applyReplanAlternative, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, taskCheckoffBooking, changesPinnedSchedule, releaseTentativeTaskBooking, setTentativeTaskBooking, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue} from './calendar.js';
 import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
-import {actualScheduleSessions,checkedOffSessions,checkoffCreditLabels,editCheckedOffTime,setCheckedOffCredit,addReplayEvent,finishPairedFocusTask,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
+import {actualScheduleSessions,checkedOffSessions,checkoffCreditLabels,editCheckedOffTime,setCheckedOffCredit,addReplayEvent,finishPairedFocusTask,stuckSwitchTaskId,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
 import {actualDayEntries,actualOverlapPairs,distinctActualTime} from './actual-overlaps.js';
 import {captureActualDay,loadActualDayDraft,previewActualDay} from './actual-day-draft.js';
@@ -60,6 +60,7 @@ import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from './calendar-day-canv
 import {installBatchMove} from './calendar-batch.js';
 import {installBrush} from './calendar-brush.js';
 import {installOfficeHours,meetingItems,officeHoursQuestion,officeRetryOutcome,recordOfficeRetry} from './office-hours.js';
+import {stuckFocusAvailable,switchStuckFocus} from './state.js';
 import {openSemesterReplay} from './semester-replay.js';
 import {installPostcardViewpoints} from './postcard-viewpoints.js';
 import {dailyRitualMarkup,loadRitualSchedules,ritualComplete,rituals,scheduledRituals} from './daily-rituals.js';
@@ -797,6 +798,7 @@ const openPostcardViewpoints=installPostcardViewpoints({
   download:savePostcard,dayKey
 });
 const officeHours=installOfficeHours({getState:()=>state,focusedTask,notify:toast,switchTask:()=>currentTaskButton.click(),
+  switchPlan:stuckFocusPlan,applySwitch:applyStuckFocusSwitch,
   startRetry:startOfficeRetry,
   save:saveOfficeQuestions});
 $('#stuck-now').onclick=$('#focus-stuck').onclick=officeHours.captureFocused;
@@ -1649,6 +1651,9 @@ const taskDisplayColor=task=>resolveTaskColor(task,state.taskTypeCatalog);
 function taskIndex(){return new Map(state.tasks.map(task=>[task.id,task]));}
 function waitingOn(task){return task?.prerequisiteIds?.length?unfinishedPrerequisites(task,taskIndex()):[];}
 function focusedTask(date=new Date()){
+  const switchedId=state.timer.mode==='focus'&&stuckSwitchTaskId(state.timer);
+  const switched=switchedId&&state.tasks.find(task=>task.id===switchedId);
+  if(switched)return switched;
   const last=state.timer.replay?.at(-1);
   const solo=last?.booking&&state.tasks.find(task=>task.id===last.taskId&&!task.waitingFor&&
     taskStatus(task,new Date((last.booking.taskDay||last.booking.occurrence)+'T12:00:00'))!=='done');
@@ -2720,6 +2725,48 @@ function savePromptQuestion(question){
   if(!saveOfficeQuestions([...state.studyQuestions,entry]))return 'Could not save the question on this device.';
   return `Question saved for ${task.text} on the ${project?.name||'General'} office-hours sheet.`;
 }
+function stuckFocusPlan(taskId,now=Date.now()){
+  const timer=state.timer,left=stuckFocusAvailable(state,now),task=focusedTask(new Date(now));
+  if(!left||!taskId||task?.id!==taskId)return null;
+  const date=new Date(now),day=dayKey(date),minutes=Math.floor(left/60000);
+  const choices=gardenFocusQueue(date).filter(item=>item.id!==taskId&&!item.batchTaskIds?.length).flatMap(item=>{
+    const estimate=taskScheduleOn(item,day).workEstimate||item.estimate;
+    const logged=focusSpentOnTask(item,state.history,now,item.repeat&&item.repeat!=='none'?day:null,timer);
+    const effort=estimate?Math.max(0,estimate-Math.floor(logged/60000)):null;
+    if(effort===0)return [];
+    const fit=taskTimeFit({...item,estimate:effort},minutes);
+    if(!fit)return [];
+    return [{task:item,minutes:fit.minutes,partial:fit.partial,step:fit.partial?nextFocusSubtask(item)?.text:''}];
+  }).slice(0,6);
+  return {sessionId:timer.id,minutes,paused:timer.status==='paused',choices};
+}
+
+function applyStuckFocusSwitch({sourceId,sessionId,targetId,question,location,note,course}){
+  checkCompletion();
+  const now=Date.now(),plan=stuckFocusPlan(sourceId,now);
+  const target=plan?.choices.find(({task})=>task.id===targetId)?.task;
+  const source=state.tasks.find(task=>task.id===sourceId);
+  if(!source||plan?.sessionId!==sessionId||!target)return 'The focus timer or available tasks changed. Review the time left and choose again.';
+  const {timer,activeTask,activeTaskDay,activeBundle,studyQuestions}=state;
+  state.timer={...timer,taskHandoffs:sessionTaskHandoffs(timer)};
+  const handoff={resumeLocation:(location||source.resumeLocation||'').slice(0,240),
+    resumeNote:(note||question||source.resumeNote||'').slice(0,500)};
+  const restoreHandoff=stageTaskHandoff(source,handoff,sessionId);
+  const rollback=()=>{
+    restoreHandoff();
+    Object.assign(state,{timer,activeTask,activeTaskDay,activeBundle,studyQuestions});
+  };
+  if(!switchStuckFocus(state,target,now)){rollback();return 'This session can no longer switch tasks.';}
+  state.activeTask=target.id;state.activeTaskDay=dayKey(new Date(now));
+  pauseBundleForTask(target.id);
+  if(question)state.studyQuestions=[...studyQuestions,officeHoursQuestion(question,{projectId:course,task:source,ref:location})];
+  if(!persist()){rollback();return 'Could not save the switch on this device.';}
+  refreshTasks();wake();
+  toast(`Switched to ${target.text}. Stopping point saved.`);
+  announce(`Switched to ${target.text}. ${plan.paused?'The timer is paused.':'The timer and break stay on schedule.'}`);
+  return '';
+}
+
 function saveOfficeQuestions(questions){
   const previous=state.studyQuestions;
   state.studyQuestions=questions;
@@ -7662,7 +7709,8 @@ function focusBundleMarkup(){
 
 function finishTaskOccurrence(task,date,timer=state.timer){
   const last=timer.replay?.at(-1);
-  const block=(last?.taskId===task.id&&last.booking)||timer.block||timer.calendarBlock;
+  const original=stuckSwitchTaskId(timer)&&timer.taskSnapshot?.id!==task.id?null:timer.block||timer.calendarBlock;
+  const block=(last?.taskId===task.id&&last.booking)||original;
   const resumed=timer.courseContext?.taskId===task.id?timer.courseContext.taskDay:null;
   const scheduled=focusCalendarBlock(task,date);
   const started=Number.isFinite(timer.startedAt)&&new Date(timer.startedAt);
@@ -9478,7 +9526,7 @@ function focusReplayMarkup(){
     ${session.overtimeMs?`<p>Overtime · ${formatDuration(session.overtimeMs)}</p>`:''}
     ${session.estimated?`<p>Estimated original range ${replayClock(session.finishedAt-(session.recordedFocusMs??durationMs))}–${replayClock(session.finishedAt)}. This session only saved its duration and finish time.</p>`:
       `<ol class="replay-events">${session.events.map(item=>`<li><time datetime="${new Date(item.at).toISOString()}">${escape(replayClock(item.at))}</time>
-        <span>${replayLabels[item.action]}${item.action==='pair-finish'?` · ${escape(item.title)} (finished ${escape(item.finishedTask||'one task')})`:item.action==='pair'&&item.pairedTask?` · ${escape(item.pairedTask.title)}`:!rest&&(item.action==='switch'||item.action==='start'&&item.title)?` · ${escape(item.title||'Unassigned focus')}`:''}${item.note?`<small class="replay-pause-note">${escape(item.note)}</small>`:''}</span></li>`).join('')}</ol>`}
+        <span>${item.reason==='stuck'?'Switched after getting stuck':replayLabels[item.action]}${item.action==='pair-finish'?` · ${escape(item.title)} (finished ${escape(item.finishedTask||'one task')})`:item.action==='pair'&&item.pairedTask?` · ${escape(item.pairedTask.title)}`:!rest&&(item.action==='switch'||item.action==='start'&&item.title)?` · ${escape(item.title||'Unassigned focus')}`:''}${item.note?`<small class="replay-pause-note">${escape(item.note)}</small>`:''}</span></li>`).join('')}</ol>`}
     ${session.taskHandoffs?.length?`<section class="replay-handoffs"><h3>Task handoffs</h3>${sessionTaskHandoffs(session).map(({title,handoff})=>
       `<div><h4>${escape(title||'Focus task')}</h4>${handoffDetails(handoff,true)}</div>`).join('')}</section>`:''}
     ${session.goal?`<p>Outcome · ${escape(session.goal)}</p>`:''}
@@ -9518,7 +9566,7 @@ function actualBlockMarkup(block,columnDay){
   const editable=session.checkedOff&&scheduleLayer==='actual'&&!adjusted;
   const handles=editable?`${start===0&&dayKey(new Date(segment.at))!==columnDay?'':'<span data-checkoff-edge="start" aria-hidden="true"></span>'}
     ${end===1440&&dayKey(new Date(segment.end-1))!==columnDay?'':'<span data-checkoff-edge="end" aria-hidden="true"></span>'}`:'';
-  const note=session.checkedOff?'Checked off':session.previewCorrection?'Preview':segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
+  const note=session.checkedOff?'Checked off':session.previewCorrection?'Preview':segment.reason==='stuck'?'Switched focus':segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
   const from=block.actualEntry?.from??segment.at,to=block.actualEntry?.to??segment.end;
   const label=`${title}, ${replayClock(from)} to ${replayClock(to)}, ${note}`;
   return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"

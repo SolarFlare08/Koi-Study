@@ -71,6 +71,7 @@ export function loadReplay(value){
       }}:{}),
       ...(booking?{booking}:{}),
       ...(item.action==='pair-finish'&&typeof item.finishedTask==='string'?{finishedTask:item.finishedTask.slice(0,300)}:{}),
+      ...(item.action==='switch'&&item.reason==='stuck'?{reason:'stuck'}:{}),
       ...(item.action==='pause'&&typeof item.note==='string'&&item.note.trim()?{note:item.note.trim().slice(0,240)}:{})});
   }
   return events;
@@ -131,6 +132,11 @@ export function finishPairedFocusTask(timer,task,now){
     delete timer.courseContext;
   }
   return true;
+}
+
+export function stuckSwitchTaskId(timer){
+  const latest=timer?.replay?.findLast(event=>event.action==='switch'||event.action==='pair-finish');
+  return latest?.reason==='stuck'?latest.taskId:null;
 }
 
 export function replayTaskSwitch(timer,task,now){

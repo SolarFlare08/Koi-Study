@@ -389,3 +389,16 @@
 .reading-carry dt, .reading-plan-targets small { color: var(--surface-muted); }
 .reading-carry dd { margin-top: 2px; font-weight: 650; }
 .reading-carry-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.stuck-switch {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 10px;
+  border: 1px solid var(--surface-line);
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.stuck-switch[hidden] { display: none; }
+.stuck-switch :is(h3,p) { margin: 0; }
+.stuck-switch [role="alert"] { color: var(--surface-danger); }

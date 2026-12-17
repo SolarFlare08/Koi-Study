@@ -32,7 +32,7 @@ export function meetingItems(state,projectId){
   return [...questions,...mistakes.map(m=>({id:'mistake:'+m.id,mistakeId:m.id,taskId:m.taskId,projectId,
     question:m.mistake,ref:m.source,taskTitle:state.tasks.find(t=>t.id===m.taskId)?.text||'Exam mistake',createdAt:m.createdAt,answered:false,answer:''}))];
 }
-export function installOfficeHours({getState,save,focusedTask,switchTask,startRetry,notify}){
+export function installOfficeHours({getState,save,focusedTask,switchTask,switchPlan,applySwitch,startRetry,notify}){
   const dialog=document.createElement('dialog');dialog.className='workspace-dialog study-companion';dialog.setAttribute('aria-labelledby','office-title');
   document.body.append(dialog);
   const header=title=>`<header><h2 id="office-title">${title}</h2><button type="button" data-close aria-label="Close">×</button></header>`;
@@ -41,17 +41,66 @@ export function installOfficeHours({getState,save,focusedTask,switchTask,startRe
   const answerDrafts=new Map();
   function capture(initialCourse,task){
     const state=getState();
+    const initialSwitch=task?.id&&switchPlan(task.id);
     const recent=task?.id?state.studyQuestions.filter(q=>q.taskId===task.id).slice(-3).reverse():[];
     dialog.innerHTML=header(task?'Where are you stuck?':'Capture a question')+`<form id="office-capture">
       <label>Question<textarea required name="question" maxlength="2000" placeholder="What do you need to understand?"></textarea></label>
       <label>Page, problem, or file<input name="ref" maxlength="300" placeholder="e.g. Chapter 3, page 42"></label>
       <label>Question sheet<select name="course"><option value="">General</option>${state.projects.map(p=>`<option value="${esc(p.id)}" ${p.id===initialCourse?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
-      <div class="companion-actions">${task?`<button value="continue">Try another approach</button><button value="switch" ${state.timer.block||state.timer.sequence||state.timer.mistakeId?'disabled':''}>Switch task</button>`:''}<button class="workspace-primary" value="sheet">Save for office hours</button></div></form>
+      <div class="companion-actions">${task?`<button value="continue">Try another approach</button>${initialSwitch?'<button type="button" data-open-stuck-switch aria-expanded="false">Switch within this block</button>':
+        `<button value="switch" ${state.timer.id||state.timer.block||state.timer.sequence||state.timer.mistakeId?'disabled':''}>Switch task</button>`}`:''}<button class="workspace-primary" value="sheet">Save for office hours</button></div>
+      ${initialSwitch?`<section class="stuck-switch" data-stuck-switch hidden aria-labelledby="stuck-switch-title">
+        <h3 id="stuck-switch-title">Switch within this block</h3>
+        <p data-stuck-switch-time></p>
+        <label>Stopping point<textarea name="stoppingPoint" maxlength="500" placeholder="What should you do when you come back?"></textarea></label>
+        <p class="panel-subtle">You can also use the page, problem, or question above as your stopping point.</p>
+        <label>Switch to<select name="focusReplacement"></select></label>
+        <p data-stuck-switch-error role="alert" hidden></p>
+        <div class="companion-actions"><button type="button" data-refresh-stuck-switch>Refresh choices</button>
+        <button class="workspace-primary" value="focus-switch" formnovalidate>Save and switch</button></div>
+      </section>`:''}</form>
       <button type="button" data-browse>View questions</button>
       ${recent.length?`<section class="office-recent"><h3>Recent questions for this task</h3>${recent.map(q=>`<button type="button" data-question="${esc(q.id)}">${esc(q.question)}</button>`).join('')}</section>`:''}`;
     course=initialCourse;show();dialog.querySelector('textarea').focus();
-    dialog.querySelector('form').onsubmit=e=>{
-      e.preventDefault();const fields=e.target.elements,question=fields.question.value.trim();if(!question)return;
+    const captureForm=dialog.querySelector('form');
+    const refreshChoices=()=>{
+      const plan=switchPlan(task.id),field=captureForm.elements.focusReplacement,selected=field.value;
+      const sameSession=plan?.sessionId===initialSwitch.sessionId;
+      const choices=sameSession?plan.choices:[];
+      field.innerHTML=choices.length?`<option value="">Choose a task</option>`+choices.map(({task,minutes,partial,step})=>
+        `<option value="${esc(task.id)}">${esc(task.text)} · ${minutes} min${partial?' first step':''}${step?' · '+esc(step):''}</option>`).join(''):
+        '<option value="">No ready task fits</option>';
+      if(choices.some(item=>item.task.id===selected))field.value=selected;
+      field.disabled=!choices.length;
+      captureForm.querySelector('[value="focus-switch"]').disabled=!choices.length;
+      captureForm.querySelector('[data-stuck-switch-time]').textContent=sameSession?
+        `${plan.minutes?plan.minutes+' min available before wrap-up':'Less than a minute available before wrap-up'}.${plan.paused?' The timer stays paused.':' The countdown and break stay on schedule.'}`:
+        'This focus phase has ended or changed.';
+    };
+    const showSwitch=captureForm.querySelector('[data-open-stuck-switch]');
+    if(showSwitch){
+      showSwitch.onclick=()=>{
+        captureForm.querySelector('[data-stuck-switch]').hidden=false;
+        showSwitch.setAttribute('aria-expanded','true');
+        refreshChoices();captureForm.elements.stoppingPoint.focus();
+      };
+      captureForm.querySelector('[data-refresh-stuck-switch]').onclick=()=>{
+        captureForm.querySelector('[data-stuck-switch-error]').hidden=true;
+        refreshChoices();
+      };
+    }
+    captureForm.onsubmit=e=>{
+      e.preventDefault();
+      const fields=e.target.elements,question=fields.question.value.trim();
+      if(e.submitter?.value==='focus-switch'){
+        const error=captureForm.querySelector('[data-stuck-switch-error]'),note=fields.stoppingPoint.value.trim(),
+          location=fields.ref.value.trim(),targetId=fields.focusReplacement.value;
+        const message=!targetId?'Choose a task that fits.':!question&&!note&&!location?'Add a stopping point, page, or question before switching.':
+          applySwitch({sourceId:task.id,sessionId:initialSwitch.sessionId,targetId,question,note,location,course:fields.course.value});
+        if(message){refreshChoices();error.textContent=message;error.hidden=false;return;}
+        dialog.close();return;
+      }
+      if(!question)return;
       course=fields.course.value;
       const entry=officeHoursQuestion(question,{projectId:course,task,ref:fields.ref.value.trim()});
       if(!save([...getState().studyQuestions,entry]))return;

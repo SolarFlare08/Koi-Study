@@ -1,11 +1,53 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, applyReplanAlternative, blockFocusTiming, calendarAgendaWindow, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusPlanAgendaRange, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
-import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus} from '../dist/state.js';
+import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus, startPause, stuckFocusAvailable, switchStuckFocus} from '../dist/state.js';
+import {actualScheduleSessions,stuckSwitchTaskId} from '../dist/focus-replay.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {loadRitualSchedules,ritualComplete} from '../dist/daily-rituals.js';
 import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
+
+test('a stuck switch keeps the booked focus and break, and records separate Actual spans after reload',()=>{
+  const state=freshState(),day='2026-12-17',start=+new Date(day+'T10:00:00'),minute=60000;
+  const task=(id,extra={})=>({id,text:id,date:day,done:false,repeat:'none',...extra});
+  state.tasks=[task('Draft',{time:'10:00',estimate:60}),task('Read',{estimate:15})];
+  startBlockFocus(state,'Draft',60*minute,'ratio',start,day);
+  const switchedAt=start+20*minute,focusEnd=state.timer.endAt;
+  assert.equal(stuckFocusAvailable(state,switchedAt),27*minute);
+  assert.equal(switchStuckFocus(state,state.tasks[1],switchedAt),true);
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  assert.equal(stuckSwitchTaskId(restored.timer),'Read');
+  assert.equal(restored.timer.endAt,focusEnd);
+  assert.equal(restored.timer.block.taskId,'Draft');
+  assert.equal(settle(restored,focusEnd).completionDay,day);
+  assert.equal(restored.timer.mode,'break');
+  assert.equal(restored.timer.total,10*minute);
+  assert.equal(restored.timer.endAt,start+60*minute);
+  const [session]=actualScheduleSessions(restored.history,restored.timer,focusEnd,restored.taskActivity).filter(item=>item.mode==='focus');
+  assert.deepEqual(session.segments.map(({at,end,title,reason})=>[at,end,title,reason]),[
+    [start,switchedAt,'Draft',undefined],[switchedAt,focusEnd,'Read','stuck']
+  ]);
+  assert.equal(calendarFocusTotals(restored.history,restored.tasks).get(calendarFocusKey('Draft',day,null)),20*minute);
+  assert.equal(restored.tasks[0].time,'10:00');
+  assert.equal(restored.tasks[0].done,false);
+});
+
+test('switching during a paused countdown keeps the pause and suppresses overtime at the scheduled end',()=>{
+  const state=freshState(),start=+new Date('2026-12-17T10:00:00');
+  state.tasks=[{id:'a',text:'A'},{id:'b',text:'B'}];
+  state.focusOvertime=true;
+  startPause(state,start,'a');startPause(state,start+60000,'a');
+  const left=state.timer.remaining;
+  assert.equal(switchStuckFocus(state,state.tasks[1],start+120000),true);
+  assert.equal(state.timer.status,'paused');
+  assert.equal(state.timer.remaining,left);
+  startPause(state,start+180000,'b');
+  const end=state.timer.endAt;
+  assert.ok(settle(state,end));
+  assert.equal(state.timer.mode,'break');
+  assert.equal(state.timer.status,'idle');
+});
 
 test('Start after persists alongside the deadline and gates focus and suggested moves by local date',()=>{
   const state=freshState(),today='2026-12-13',tomorrow='2026-12-14',later='2026-12-15';

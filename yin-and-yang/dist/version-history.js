@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.46',date:'2026-12-17',title:'Switch tasks when you get stuck',changes:[
+    'Choose ready work that fits the remaining focus time and save where you stopped. The existing timer and break stay on schedule, and Calendar’s Actual time records the switch and the handoff.'
+  ]},
   {version:'7.1.45',date:'2026-12-17',title:'Forecast when blocked tasks can start',changes:[
     'Planner and the task editor use unfinished prerequisites’ bookings to estimate when a blocked task could start. See what is still missing and flag deadlines with too little room for the remaining work.'
   ]},
