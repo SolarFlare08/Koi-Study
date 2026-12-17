@@ -24,6 +24,7 @@ import {eventOccurrenceDay} from './calendar.js';
 import {projectVisitChanges,projectVisitSnapshot,readProjectVisit,saveProjectVisit} from './project-changes.js';
 import {weeklyOverruns} from './weekly-overruns.js';
 import {applyWeeklyEdit,deferredStepLimit,fixedDeferredDraft,nextDeferredBooking,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from './weekly-next-edits.js';
+import {loadWeeklyDecision,reviewWeeklyDecision} from './weekly-review-decision.js';
 import {calendarMovesInReviewWeek,taskMovesInReviewWeek} from './plan-history.js';
 
 const views={search:'Search',inbox:'Inbox',today:'Today',upcoming:'Upcoming',review:'Weekly review',workload:'Workload',health:'Project health',bundles:'Task bundles',waiting:'Waiting for',filters:'Filters & Labels',reporting:'Reporting'};
@@ -68,7 +69,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   let parkedPlanner=null, calendarLayout='calendar', calendarProject='all';
   let reviewWeek=new Date();
   let weeklyEditSelection='',weeklyEditChoices=new Map(),weeklyEditBaseline;
-  let deferredEdit=null,deferredSlotSignature;
+  let deferredEdit=null,deferredSlotSignature,weeklyDecisionSignature;
   let reviewTimeKind='';
   const rhythmFilters={type:null,length:'all'};
   let reviewVisualPoints=new Map(),reviewVisualSelection='';
@@ -103,12 +104,14 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     view=next; selection=value; query=''; quick=quickDrafts.get(layoutKey())||null;
     selectLayout(layouts.get(layoutKey())||defaultLayout(),false);
     if (view==='today'||view==='upcoming') date=new Date();
+    if(view==='review'&&state().weeklyDecision)reviewWeek=parseDay(state().weeklyDecision.week);
     root.classList.remove('planner-sidebar-open');
     syncSidebar();
     content.scrollLeft=0;
     content.scrollTop=0;
     render();
-    if (view==='search') $('#planner-search')?.focus();
+    if(view==='review'&&state().weeklyDecision)$('#weekly-pending-title')?.focus();
+    else if (view==='search') $('#planner-search')?.focus();
     else if(!focusQuickDraft())$('#planner-heading').focus({preventScroll:true});
   }
 
@@ -687,6 +690,75 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       ${rows?'<p>Scope changes stay in your time history. Estimate suggestions, accuracy reports, and deadline forecasts leave those completions out.</p>':''}</section>`;
   }
 
+  function pendingDecisionDetails(decision,result){
+    const {error,preview,warnings,gap,signature}=result;
+    if(error)return `<p><strong>Needs attention</strong> · ${escape(error)}</p>`;
+    const changed=decision.signature!==signature;
+    const untimed=decision.kind==='series'&&preview.plan.fields?.includes('estimate');
+    const status=warnings.length?'Needs attention':untimed?'Ready to apply':changed?'Still fits · Preview updated':'Still fits';
+    const detail=decision.kind==='series'?weeklyEditPreviewMarkup(preview):
+      decision.kind==='fix'?`${preview.source?`<p>Current booking · ${escape(deferredPosition(preview.source.slot))}</p>`:''}${deferredSlotMarkup(preview)}`:
+      gap?`<p>First open slot · ${plainDate(gap.date)} at ${timeLabel(gap.start)}. The step stays unbooked until you schedule it.</p>`:
+        `<p>${escape(warnings[0])} You can still create the step as an unbooked task.</p>`;
+    return `<p><strong>${status}</strong>${untimed?' · This estimate updates an untimed task.':''}</p>${detail}`;
+  }
+
+  function pendingDecisionMarkup(now){
+    const saved=state().weeklyDecision;
+    if(!saved)return '';
+    const result=reviewWeeklyDecision(state(),saved,now);
+    weeklyDecisionSignature=result.signature;
+    const estimate=saved.kind==='series'&&saved.change==='estimate';
+    const label=saved.kind==='split'?'Task split':estimate?'Estimate change':'Reschedule';
+    return `<section class="weekly-time weekly-pending" aria-labelledby="weekly-pending-title">
+      <header><div><h3 id="weekly-pending-title" tabindex="-1">Pending decision</h3>
+        <p>${label} · ${escape(saved.title)} · Review week of ${plainDate(saved.week)}</p></div>
+        <button type="button" data-discard-week-decision>Discard draft</button></header>
+      <form id="weekly-pending-form">
+        ${saved.kind==='series'?`<label>${estimate?'Focus estimate (min)':'Start time'}
+          <input name="value" ${estimate?'type="number" min="1" max="1440"':'type="time"'} value="${saved.value}" required></label>`:
+          saved.kind==='fix'?`<label>Date<input name="day" type="date" value="${saved.day}" required></label>
+            <label>Start<input name="time" type="time" value="${saved.time}" required></label>
+            <label>Duration (min)<input name="minutes" type="number" min="1" max="1440" value="${saved.minutes}" required></label>`:
+            `<label>First step<input name="step" maxlength="160" value="${escape(saved.step)}" required></label>
+              <label>Estimate (min)<input name="minutes" type="number" min="1" max="1440" value="${saved.minutes}" required></label>`}
+        <div data-pending-week-preview aria-live="polite">${pendingDecisionDetails(saved,result)}</div>
+        <p data-pending-week-error role="alert" hidden></p>
+        <div class="weekly-deferred-actions"><button type="submit" value="apply" class="planner-primary" ${result.error?'disabled':''}>Apply decision</button>
+          <button type="submit" value="save" ${result.error?'disabled':''}>Save draft changes</button></div>
+      </form></section>`;
+  }
+
+  function readPendingDecision(form){
+    const saved=state().weeklyDecision;
+    if(!saved)return null;
+    const {value,day,time,minutes,step}=form.elements;
+    return loadWeeklyDecision({...saved,
+      ...(saved.kind==='series'?{value:saved.change==='estimate'?value.valueAsNumber:value.value}:
+        saved.kind==='fix'?{day:day.value,time:time.value,minutes:minutes.valueAsNumber}:
+          {step:step.value.trim(),minutes:minutes.valueAsNumber})});
+  }
+
+  function updatePendingPreview(form,decision){
+    const result=decision?reviewWeeklyDecision(state(),decision):{error:'Complete the draft fields to check the decision.'};
+    weeklyDecisionSignature=result.signature;
+    form.querySelector('[data-pending-week-preview]').innerHTML=pendingDecisionDetails(decision,result);
+    form.querySelector('[data-pending-week-error]').hidden=true;
+    for(const button of form.querySelectorAll('[type="submit"]'))button.disabled=Boolean(result.error);
+  }
+
+  function savePendingDecision(draft,fail){
+    const decision=loadWeeklyDecision({week:dayKey(weekDays(reviewWeek)[0]),...draft});
+    if(!decision)return fail('Complete the proposal before saving it.');
+    const result=reviewWeeklyDecision(state(),decision);
+    if(result.error)return fail(result.error);
+    const previous=state().weeklyDecision;
+    state().weeklyDecision={...decision,signature:result.signature};
+    if(!commit()){state().weeklyDecision=previous;renderContent();return;}
+    weeklyEditSelection='';deferredEdit=null;renderContent();$('#weekly-pending-title')?.focus();
+    notify('Decision saved for later.');
+  }
+
   function weeklyNextEditsMarkup(choices){
     weeklyEditChoices=new Map(choices.map(item=>[item.key,item]));
     const selected=weeklyEditChoices.get(weeklyEditSelection),seen=selected&&previewWeeklyEdit(state(),selected,selected.proposed);
@@ -706,7 +778,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         <div data-week-edit-preview aria-live="polite">${weeklyEditPreviewMarkup(seen)}</div>
         <p data-week-edit-error role="alert" hidden></p>
         <div class="planner-filter-actions"><button type="button" data-cancel-week-edit>Cancel</button>
-          <button type="submit" class="planner-primary" ${seen?'':'disabled'}>Apply to future occurrences</button></div>
+          <button type="submit" class="planner-primary" ${seen?'':'disabled'}>Apply to future occurrences</button>
+          <button type="submit" value="later">${state().weeklyDecision?'Replace saved decision':'Save for later'}</button></div>
       </form>`:''}
     </section>`;
   }
@@ -826,7 +899,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         <div data-deferred-slot-preview aria-live="polite">${deferredSlotMarkup(preview)}</div>`}
       <p data-deferred-error role="alert" hidden></p>
       <div class="weekly-deferred-actions"><button type="button" data-week-deferred-action="cancel">Cancel</button>
-        <button type="submit" class="planner-primary" ${split||preview?'':'disabled'}>${split?'Create first step':'Save fixed slot'}</button></div>
+        <button type="submit" class="planner-primary" ${split||preview?'':'disabled'}>${split?'Create first step':'Save fixed slot'}</button>
+        <button type="submit" value="later">${state().weeklyDecision?'Replace saved decision':'Save for later'}</button></div>
     </form>`;
   }
 
@@ -929,7 +1003,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     const overruns=weeklyOverruns(state(),reviewWeek);
     const moves=calendarMovesInReviewWeek(state(),reviewWeek);
     const rows=(items,canCarry=false)=>items.map(({task,key})=>`<div class="week-task"><div>${card(task,key)}</div>${canCarry?`<button type="button" data-review-carry="${escape(task.id)}">Move to today</button>`:''}</div>`).join('')||'<p class="planner-empty workspace-empty">Nothing here.</p>';
-    return header+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${actual.focusCount}</dd></div><div><dt>Focus time</dt><dd>${hours(actual.focusMs/60000)}</dd></div><div><dt>Actual time</dt><dd>${hours(actual.actualMs/60000)}</dd></div></dl>
+    return header+pendingDecisionMarkup(new Date())+`<dl class="planner-report-stats"><div><dt>Tasks completed</dt><dd>${completions}</dd></div><div><dt>Focus sessions</dt><dd>${actual.focusCount}</dd></div><div><dt>Focus time</dt><dd>${hours(actual.focusMs/60000)}</dd></div><div><dt>Actual time</dt><dd>${hours(actual.actualMs/60000)}</dd></div></dl>
       ${weeklyMissedDeadlineMarkup(weeklyMissedDeadlines(state(),tasks,reviewWeek))}
       ${weeklyVisualMarkup(weeklyVisualTimeline(state(),tasks,reviewWeek))}
       ${weeklyTimeMarkup(weeklyPlannedTime(state(),tasks,reviewWeek))}
@@ -1850,6 +1924,12 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         return Boolean(removed.length||record);
       },details.length?details:[{title:source,before:'Calendar imported',after:'Import removed'}]));
     }
+    if(Object.hasOwn(data,'discardWeekDecision')&&view==='review'){
+      const saved=state().weeklyDecision;
+      state().weeklyDecision=null;
+      if(!commit()){state().weeklyDecision=saved;renderContent();return;}
+      renderContent();$('#planner-heading').focus({preventScroll:true});notify('Saved decision discarded.');return;
+    }
     if(data.reviewStep){
       reviewVisualSelection='';
       weeklyEditSelection='';
@@ -1987,12 +2067,39 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
 
   root.addEventListener('submit',event=>{
     const form=event.target;
+    if(form.id==='weekly-pending-form'){
+      event.preventDefault();
+      const decision=readPendingDecision(form);
+      const fail=message=>{const error=form.querySelector('[data-pending-week-error]');error.hidden=false;error.textContent=message;};
+      if(!decision)return fail('Complete the draft fields before continuing.');
+      if(event.submitter?.value==='save')return savePendingDecision(decision,fail);
+      const result=reviewWeeklyDecision(state(),decision);
+      if(result.error||result.signature!==weeklyDecisionSignature){
+        updatePendingPreview(form,decision);
+        return fail(result.error||'The Calendar changed. Review the updated preview before applying.');
+      }
+      if(decision.kind!=='split'&&result.warnings.length&&!form.elements.allowOverlap?.checked)
+        return fail('Adjust the proposal or confirm the listed conflicts.');
+      const undo=decision.kind==='series'?applyWeeklyEdit(state(),result.preview):
+        decision.kind==='fix'?pinDeferredSlot(result.task,result.preview).undo:
+          splitDeferredStep(state(),result.task,decision.step,decision.minutes)?.undo;
+      if(!undo)return fail('This decision can no longer be applied.');
+      const previous=state().weeklyDecision;
+      state().weeklyDecision=null;
+      if(!commit()){undo(state());state().weeklyDecision=previous;renderContent();return;}
+      renderContent();$('#planner-heading').focus({preventScroll:true});notify('Saved decision applied.',undo);return;
+    }
     if(form.id==='weekly-deferred-form'){
       event.preventDefault();
       const id=deferredEdit?.id,kind=deferredEdit?.kind,task=state().tasks.find(item=>item.id===id);
       const top=content.scrollTop;
       const fail=message=>{const error=form.querySelector('[data-deferred-error]');error.textContent=message;error.hidden=false;};
       if(!task||task.done||task.skipped)return fail('This task is no longer open.');
+      if(event.submitter?.value==='later'){
+        const fields=form.elements;
+        return savePendingDecision({id,kind,title:task.text,minutes:fields.minutes.valueAsNumber,
+          ...(kind==='split'?{step:fields.title.value.trim()}:{day:fields.day.value,time:fields.time.value})},fail);
+      }
       if(kind==='split'){
         const timer=state().timer;
         if(timer.id&&(timer.block?.taskId||timer.taskSnapshot?.id)===id)return fail('Finish the current focus session before splitting this task.');
@@ -2018,6 +2125,11 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       const choice=weeklyEditSuggestions(state(),reviewWeek).find(item=>item.key===weeklyEditSelection);
       const preview=choice&&currentWeeklyEdit(form,choice);
       const fail=message=>{const error=form.querySelector('[data-week-edit-error]');error.hidden=false;error.textContent=message;};
+      if(event.submitter?.value==='later'&&choice){
+        const {id,title,type,eventId,from,kind}=choice;
+        return savePendingDecision({id,title,type,eventId,from,kind:'series',change:kind,
+          value:kind==='estimate'?form.elements.value.valueAsNumber:form.elements.value.value},fail);
+      }
       if(!preview||weeklyEditSignature(preview)!==weeklyEditBaseline){
         updateWeeklyEditPreview(form,preview||null);
         fail('The schedule changed. Review the updated preview before applying.');return;
@@ -2049,6 +2161,9 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
 
   root.addEventListener('input',event=>{
     const form=event.target.form;
+    if(form?.id==='weekly-pending-form'&&event.target.name!=='allowOverlap'){
+      updatePendingPreview(form,readPendingDecision(form));return;
+    }
     if(form?.id==='weekly-deferred-form'&&form.elements.day&&['day','time','minutes'].includes(event.target.name)){
       updateDeferredSlot(form);return;
     }

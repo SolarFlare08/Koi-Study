@@ -34,6 +34,7 @@ import {loadMistakes} from './mistake-notebook.js';
 import {loadTaskBundles,taskBatchIds} from './task-bundles.js';
 import {loadContextReminders} from './reminders.js';
 import {blockFlexibility,waitingForRecord} from './task-readiness.js';
+import {loadWeeklyDecision} from './weekly-review-decision.js';
 import {loadWeeklyReflections} from './journal-patterns.js';
 import {loadSubscriptions} from './subscriptions.js';
 
@@ -414,7 +415,7 @@ export function freshState() {
   return { settings: { focus:25, break:5, savesInlineDuration:true, taskBoardCollapsed:false, fitMinutes:20 }, appearance:loadAppearance(), gardenSchedule:loadGardenSchedule(), calendarEvents:[], subscriptions:[], calendars:loadCalendars(), hiddenCalendars:[], calendarTheme:'day', calendarDayTemplates:[], dailyRituals:{}, ritualSchedules:loadRitualSchedules(), studyCapacity:240, processedCaptures:[], sounds:loadSoundSettings(), notifications:false, routines:[], intention:'', tasks:[], taskTemplates:[], projects:[], plannerFilters:[], plannerLabels:[], taskActivity:[], gardenClearedDone:{}, activeTask:null, focusPins:null, notes:'', stickyNotes:[], history:[], spotify:'', youtube:'', mediaSource:'spotify', soundtracks:[], focusOvertime:false, focusMode:false,
     replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], planHistory:[], captureArchive:[], gardenReminderDismissals:[],contextReminders:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
-    taskBundles:[],activeBundle:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
+    taskBundles:[],activeBundle:null,weeklyDecision:null,weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
     taskTypeCatalog:[],todayPriorities:[],firstTaskPlans:[],dayPlanSnapshots:[],actualActivities:[],actualTimeTrims:[],intentionalActualOverlaps:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
 }
 export function routinePhases(value) {
@@ -525,6 +526,7 @@ export function loadState(storage) {
         ?[[idea.id,{id:idea.id,minutes:idea.minutes,text:idea.text.trim().slice(0,160)}]]:[])).values()];
     base.taskBundles=loadTaskBundles(raw.taskBundles);
     base.weeklyReflections=loadWeeklyReflections(raw.weeklyReflections);
+    base.weeklyDecision=loadWeeklyDecision(raw.weeklyDecision);
     if(isDay(raw.activeBundle?.startedOn)&&base.taskBundles.some(bundle=>bundle.id===raw.activeBundle.id)){
       base.activeBundle={id:raw.activeBundle.id,startedOn:raw.activeBundle.startedOn,paused:raw.activeBundle.paused===true};
     }

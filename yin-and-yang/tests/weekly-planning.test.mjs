@@ -6,10 +6,47 @@ import {summarizeWeek,weeklyActualTime,weeklyMissedDeadlines,weeklyPlannedTime,w
 import {actualDayEntries,actualOverlapPairs,distinctActualTime} from '../dist/actual-overlaps.js';
 import {replayBlocks,replaySessions} from '../dist/focus-replay.js';
 import {calendarCatalog,importFreshness} from '../dist/calendar-layers.js';
+import {applyBackupRestore,createBackup,planBackupRestore,readBackup} from '../dist/backup.js';
+import {loadWeeklyDecision,reviewWeeklyDecision} from '../dist/weekly-review-decision.js';
 import {freshState,loadState} from '../dist/state.js';
 import {loadGardenSchedule,scheduledAppearance} from '../dist/garden-appearance.js';
 import {applyWeeklyEdit,pinDeferredSlot,previewFixedDeferredSlot,previewWeeklyEdit,splitDeferredStep,weeklyEditSuggestions} from '../dist/weekly-next-edits.js';
 import {calendarMovesInReviewWeek,recordPlanChanges,snapshotPlan,taskMovesInReviewWeek} from '../dist/plan-history.js';
+
+test('a saved weekly estimate survives Planner restore and is checked against new commitments',()=>{
+  const state=freshState(),now=new Date('2026-12-05T14:00'),from='2026-12-07';
+  state.tasks=[{id:'set',text:'Problem set',repeat:'daily',date:'2026-11-30',time:'10:00',estimate:30,done:false}];
+  const draft=loadWeeklyDecision({id:'set',title:'Problem set',week:'2026-11-30',kind:'series',type:'task',change:'estimate',from,value:45});
+  const initial=reviewWeeklyDecision(state,draft,now);
+  assert.deepEqual(initial.warnings,[]);
+  state.weeklyDecision={...draft,signature:initial.signature};
+  const data=new Map();
+  const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+  const backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['planner'])));
+  const restored=loadState(storage);
+  assert.deepEqual(restored.weeklyDecision,state.weeklyDecision);
+  restored.calendarEvents.push({id:'class',title:'New class',start:+new Date(from+'T10:35:00'),end:+new Date(from+'T11:00:00')});
+  const updated=reviewWeeklyDecision(restored,restored.weeklyDecision,now);
+  assert.notEqual(updated.signature,initial.signature);
+  assert.deepEqual(updated.warnings,['New class']);
+  assert.ok(reviewWeeklyDecision(restored,restored.weeklyDecision,new Date('2026-12-08T12:00')).error);
+  assert.equal(restored.tasks[0].estimate,30);
+});
+
+test('saved fixed slots and first steps are checked against current constraints',()=>{
+  const state=freshState(),now=new Date('2026-12-05T14:00'),day='2026-12-07';
+  state.tasks=[{id:'lab',text:'Lab',date:day,time:'10:00',estimate:60,done:false,deadline:day,deadlineTime:'12:30'}];
+  const draft={id:'lab',title:'Lab',week:'2026-11-30',kind:'fix',day,time:'12:00',minutes:60};
+  const fixed=reviewWeeklyDecision(state,loadWeeklyDecision(draft),now);
+  assert.ok(fixed.warnings.includes('This slot ends after the task deadline'));
+  const split=loadWeeklyDecision({...draft,kind:'split',step:'Read the rubric',minutes:15});
+  assert.ok(reviewWeeklyDecision(state,split,now).gap);
+  state.tasks[0].estimate=10;
+  assert.match(reviewWeeklyDecision(state,split,now).error,/shorter/);
+  state.tasks[0].done=true;
+  assert.match(reviewWeeklyDecision(state,split,now).error,/no longer open/);
+});
 
 test('rhythm finish rates count elapsed bookings once and attribute checkoffs to one block',()=>{
   const state=freshState(),now=new Date('2026-12-13T14:00'),m=60000;

@@ -497,3 +497,13 @@ button.calendar-day-heading:hover { background: #365264; color: var(--planner-in
   #calendar-layout-controls { margin-right: auto; }
   #calendar-toolbar { flex-wrap: wrap; }
 }
+
+.weekly-pending { border-color: var(--planner-accent); }
+.weekly-pending header p { margin: 4px 0; }
+.weekly-pending form { display: grid; gap: 9px; }
+.weekly-pending form label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.weekly-pending [data-pending-week-preview] { padding: 8px 10px; border: 1px solid var(--planner-line); border-radius: 8px; }
+.weekly-pending [data-pending-week-preview] p { margin: 5px 0; }
+.weekly-pending [data-pending-week-preview] ul { margin: 8px 0; padding-inline-start: 18px; }
+.weekly-pending [data-pending-week-preview] small { display: block; }
+.weekly-pending [data-discard-week-decision] { padding: 5px 8px; border: 1px solid var(--planner-line); border-radius: 7px; }

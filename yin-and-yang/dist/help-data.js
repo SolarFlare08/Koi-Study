@@ -1088,14 +1088,20 @@ export const helpTopics = [
       'Choose `Split first step` to create a smaller task with its own estimate. The original task waits until the first step is complete.',
       'Choose `Give it a fixed slot` to preview and pin the next booking, or to create a booking if there isn’t one. Review the date, time, duration, and overlaps before saving.',
       'Choose `Mark optional` when the task can be deferred. Undo is available after each change.'],
-    related:['weekly-next-edits','task-dependencies','calendar'],keywords:'moved tasks repeatedly deferred fixed slot pin split first step optional'
+    related:['weekly-next-edits','weekly-pending-decision','task-dependencies','calendar'],keywords:'moved tasks repeatedly deferred fixed slot pin split first step optional'
   },
   {id:'weekly-next-edits',group:'Calendar & planning',title:'Apply next week’s edits from Weekly Review',
     summary:'Preview better estimates and times for recurring work.',
     steps:['In Planner → Weekly Review, open Next week’s edits. Suggestions appear when recent recorded focus exceeds a recurring task’s estimate at least twice, or when distinct occurrences of a recurring task or editable event move at least twice.',
       'Choose Preview estimate or Preview time. Adjust the estimate or start time and check the upcoming dates and any listed conflicts. A timed estimate includes room in the booking for the standard Calendar breaks.',
       'Choose Apply to future occurrences. Past dates, one-off exceptions, and pins stay in place. A later schedule already saved for the task still takes effect. Use Undo to reverse the edit.'],
-    related:['weekly-review','resize-calendar'],keywords:'weekly review preview estimate moves recurring future occurrences conflicts'},
+    related:['weekly-review','weekly-pending-decision','resize-calendar'],keywords:'weekly review preview estimate moves recurring future occurrences conflicts'},
+  {id:'weekly-pending-decision',group:'Calendar & planning',title:'Resume a saved Weekly Review decision',
+    summary:'Save an estimate change, a reschedule, or a task split and check it against Calendar when you return.',
+    steps:['In Weekly Review, open an estimate or time preview under Next week’s edits, or a fixed slot or first step under Repeatedly moved tasks. Choose Save for later. One pending decision is kept with its review week.',
+      'Reopen Weekly Review to see Pending decision. The preview checks current bookings, buffers, availability, and deadlines where applicable. A split shows an open slot if one fits, and the step stays unbooked when you create it.',
+      'Adjust the proposal and choose Save draft changes to keep it for later, or Apply decision to act now. Review and confirm any conflicts before applying. Discard draft clears the proposal. Planner backups include the pending decision.'],
+    related:['weekly-next-edits','weekly-deferred'],keywords:'pending decision save for later draft still fits weekly review estimate reschedule task split'},
   {
     id:'weekly-visual-timeline',group:'Calendar & planning',title:'Read the Weekly Review timeline',
     summary:'Compare the time you booked with recorded focus, open gaps, and milestones.',

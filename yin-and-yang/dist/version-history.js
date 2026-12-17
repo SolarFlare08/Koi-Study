@@ -1,4 +1,8 @@
 export const releases = [
+  {version:'7.1.42',date:'2026-12-17',title:'Pick up a pending decision in Weekly Review',changes:[
+    'Save an estimate change, a new time, a fixed slot, or a first-step split. Reopening Weekly Review restores the saved week and checks the draft against the current Calendar before you apply it.',
+    'Planner backups include the saved decision.'
+  ]},
   {version:'7.1.41',date:'2026-12-16',title:'Carry unfinished pages into the next reading sitting',changes:[
     'Reading remembers the target when you start a sitting. Stop early to preview the next reading day’s original and revised page ranges, then carry the unfinished pages forward or use the recalculated plan.',
     'Reading backups include pending carry-over previews and saved targets.'

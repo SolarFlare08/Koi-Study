@@ -188,7 +188,7 @@ export function planBackupRestore(storage,current,incoming,sections){
       details.push({label:'Active task bundle',added:local?0:1,replaced:changes.length,unchanged:local&&!changes.length?1:0,changes});
       if(apply)state.activeBundle=run;
     }
-    for(const [key,label] of [['tomorrowPlan','First focus reservation'],['tomorrowPin','Pinned first task'],['focusPins','Pinned focus order'],['recapOpen','Daily recap decisions']]){
+    for(const [key,label] of [['tomorrowPlan','First focus reservation'],['tomorrowPin','Pinned first task'],['focusPins','Pinned focus order'],['recapOpen','Daily recap decisions'],['weeklyDecision','Saved Weekly Review decision']]){
       const local=current[key], backup=incoming.state[key];
       if(!backup||local?.day>backup.day)continue;
       const changed=comparable(local)!==comparable(backup);
@@ -296,7 +296,7 @@ export function applyBackupRestore(storage,plan){writeBackupChanges(storage,plan
 const plainRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const rehearsalSections={
   planner:{lists:['tasks','projects','taskTemplates','taskTypeCatalog','plannerFilters','plannerLabels','taskActivity','scheduleMoves','mistakes','studyQuestions','taskBundles','todayPriorities','firstTaskPlans','dayPlanSnapshots'],
-    fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone']},
+    fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone','weeklyDecision']},
   calendar:{lists:['calendars','hiddenCalendars','calendarEvents','actualActivities','eventAttendance','subscriptions','calendarDayTemplates','availability','calendarOpenings','calendarImports','planHistory','actualTimeTrims','intentionalActualOverlaps'],fields:['calendarTheme','ritualSchedules','actualTomorrowDraft']},
   notes:{lists:['stickyNotes','captureArchive','processedCaptures','notePins','noteAreas'],fields:['notes']},
   reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections'],fields:['readingShelfRows'],ritual:'annotate'},
