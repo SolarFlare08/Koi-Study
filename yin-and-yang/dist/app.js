@@ -83,7 +83,7 @@ import {capacityTaskFit,reviewDayCapacity} from './day-capacity.js';
 import {nextTaskDate,overdueTaskDate} from './planner-data.js';
 import {loadAvailability,protectedGap,protectedGapsOn,unavailableRanges} from './availability.js';
 import {calendarRelatedTasks,calendarTaskLinks,taskTemplate,projectResource,validCautiousEstimate} from './project-planning.js';
-import {validTemplateDay,loadDayTemplates,captureCalendarDay,previewCalendarDay,copyCalendarDay} from './calendar-day-templates.js';
+import {validTemplateDay,loadDayTemplates,captureCalendarDay,previewCalendarDay,copyCalendarDay,calendarDuplicateSource,calendarDuplicatePlacement,createCalendarDuplicate} from './calendar-day-templates.js';
 import {deadlinePace,estimateSamples,estimateSummary,suggestTaskEstimate,taskSplitSuggestion} from './planner-report.js';
 import {blockSplitPreview,loadRoutinePhase,routinePhases} from './state.js';
 import {taskReminderHeld,tasksWithinTime,taskTimeFit} from './calendar.js';
@@ -8434,6 +8434,7 @@ function panelContent(id){
   if(id==='crochet-session')return crochetSessionMarkup();
   if(id==='event-attendance')return eventAttendanceMarkup();
   if(id==='duplicate-task')return duplicateTaskMarkup();
+  if(id==='duplicate-block')return duplicateBlockMarkup();
   if(id==='course-sessions')return courseSessionsMarkup();
   if(id==='catch-up')return catchUpMarkup();
   if(id==='calendar-reflow')return calendarReflowMarkup();
@@ -9032,6 +9033,7 @@ function openPanel(id,anchor,landmarkIndex=null){
   if(id==='waiting-reply')panel.classList.add('task-editor','event-editor','waiting-reply-panel');
   if(id==='reminder-slot')panel.classList.add('task-editor','event-editor','reminder-slot-panel');
   if(id==='schedule-drop')panel.classList.add('calendar-move-panel');
+  if(id==='duplicate-block'){panel.classList.add('task-editor','event-editor');duplicateBlockPreview(panel.querySelector('#duplicate-block-form'));}
   if(id==='actual-activity')panel.classList.add('task-editor','event-editor','actual-activity-panel');
   if(id==='actual-day-draft')panel.classList.add('task-editor','event-editor','actual-day-draft-panel');
   if(id==='event-attendance')panel.classList.add('task-editor','event-editor','attendance-panel');
@@ -10914,6 +10916,113 @@ function taskButton(id){
   return taskSidebar.querySelector(`[data-task="${CSS.escape(id)}"] .task-more`);
 }
 
+
+let duplicateBlockDraft;
+function calendarDuplicateFromAnchor(anchor){
+  const data=anchor.dataset;
+  return data.calendarEvent?{eventId:data.calendarEvent,occurrence:data.eventDay}:
+    {taskId:data.task,blockId:data.block||null,occurrence:data.occurrence};
+}
+function openDuplicateBlock(anchor){
+  const identity=calendarDuplicateFromAnchor(anchor),source=calendarDuplicateSource(state,identity);
+  if(!source){toast('This booking is no longer available.');return;}
+  duplicateBlockDraft={identity,source:structuredClone(source),day:dayKey(shiftDay(new Date(source.day+'T12:00:00'),1)),
+    time:source.time,mode:source.canLink?'linked':'separate'};
+  openPanel('duplicate-block',anchor);
+  $('#duplicate-block-form [name="date"]')?.focus();
+}
+function duplicateBlockMarkup(){
+  const {source,day,time,mode}=duplicateBlockDraft;
+  const color=source.type==='task'?taskColorAttributes(source.color):eventColorAttributes(source.color);
+  const settings=source.type==='task'?[
+    calendarRhythms[calendarRhythm(source.slot.rhythm)].label,source.slot.pinned?'Pinned':'',source.slot.tentative?'Tentative':'',
+    source.slot.flexibility?source.slot.flexibility.mode+' scheduling':'',source.reading?readingPageRange(source.reading.from,source.reading.to):''
+  ]:[source.event.bufferBefore?`${source.event.bufferBefore} min before`:'',source.event.bufferAfter?`${source.event.bufferAfter} min after`:'',
+    source.event.tentative?'Tentative':'',source.event.flexibility?source.event.flexibility.mode+' scheduling':''];
+  return `${header('CALENDAR','Duplicate block')}
+    <article class="duplicate-block-source" ${color}>
+      <strong>${escape(source.title)}</strong>
+      <small>${shortScheduleDate(source.day)} · ${source.allDay?`${source.duration} ${source.duration===1?'day':'days'}`:
+        `${timeLabel(timeMinutes(source.time))} · ${durationWords(source.duration)}`}</small>
+      ${settings.filter(Boolean).length?`<small>${escape(settings.filter(Boolean).join(' · '))}</small>`:''}
+    </article>
+    <form id="duplicate-block-form" class="workspace-editor-form">
+      <div class="task-editor-grid"><label>New date<input type="date" name="date" value="${day}" required></label>
+        ${source.allDay?'':`<label>Start time<input type="time" name="time" value="${time}" required></label>`}</div>
+      ${source.type==='task'?`<label>Copy as<select name="mode">
+        <option value="linked" ${source.canLink?'':'disabled'} ${mode==='linked'?'selected':''}>Another block for this task</option>
+        <option value="separate" ${mode==='separate'?'selected':''}>Separate task with fresh progress</option>
+      </select></label>`:'<p class="panel-subtle">Creates one event with the same duration and planning settings.</p>'}
+      ${source.type==='event'&&!source.event.manual?'<p class="panel-subtle">Imported copies go to Personal with the original displayed color.</p>':''}
+      <div class="schedule-preview" data-duplicate-block-preview aria-live="polite"></div>
+      <p class="event-error" role="alert" hidden></p>
+      <div class="panel-actions"><button type="button" class="text-button close-panel">Cancel</button>
+        <button type="submit" class="panel-primary">Duplicate</button></div>
+    </form>`;
+}
+function scheduledTimeForDuplicate(at){
+  const date=new Date(at);
+  return `${shortScheduleDate(dayKey(date))} · ${clockFormat.format(date)}`;
+}
+function duplicateBlockPreview(form){
+  const {source}=duplicateBlockDraft;
+  const fields=form.elements,date=fields.date.value,time=fields.time?.value||'',mode=fields.mode?.value||'separate';
+  Object.assign(duplicateBlockDraft,{day:date,time,mode});
+  const placement=calendarDuplicatePlacement(source,date,time);
+  const region=form.querySelector('[data-duplicate-block-preview]');
+  const submit=form.querySelector('[type="submit"]');
+  submit.disabled=!placement;
+  form.querySelector('[role="alert"]').hidden=true;
+  if(!placement){region.textContent='Choose a valid date and time.';return;}
+  if(source.allDay){
+    const last=dayKey(shiftDay(new Date(placement.endDay+'T12:00:00'),-1));
+    region.textContent=source.duration===1?shortScheduleDate(date):`${shortScheduleDate(date)} – ${shortScheduleDate(last)}`;
+    return;
+  }
+  const minutes=Math.round(source.duration/60000);
+  const impact=minutes<=1440?schedulePreview({date,start:timeMinutes(time),minutes},mode==='linked'?source.task:null):null;
+  region.innerHTML=`<p><strong>${escape(scheduledTimeForDuplicate(placement.start))} – ${escape(scheduledTimeForDuplicate(placement.end))}</strong></p>
+    ${impact?.markup||''}`;
+}
+function saveDuplicateBlock(form){
+  const {source,identity}=duplicateBlockDraft;
+  const current=calendarDuplicateSource(state,identity);
+  const fail=message=>{
+    const error=form.querySelector('[role="alert"]');error.hidden=false;error.textContent=message;
+  };
+  if(!current||JSON.stringify(current)!==JSON.stringify(source))return fail('The source booking changed. Reopen Duplicate block to see its latest settings.');
+  const fields=form.elements;
+  const result=createCalendarDuplicate(state,current,fields.date.value,fields.time?.value||'',fields.mode?.value||'separate');
+  if(!result)return fail('Choose a valid time and copy type.');
+  const {changes,destination,target,addedTask}=result;
+  if(!confirmBookingDisplacement(changes)){duplicateBlockPreview(form);return;}
+  const previous=Object.fromEntries(Object.keys(changes).map(key=>[key,state[key]]));
+  const revert=addedTask?captureAddedTask(addedTask,state.tasks.length):captureCalendarChange(state,{...state,...changes});
+  if(!revert)return fail('Could not create a copy of this booking.');
+  Object.assign(state,changes);
+  if(!persist()){Object.assign(state,previous);return fail('Could not save the copy on this device.');}
+  const undo=latest=>{
+    if(target&&!latest.calendarReadingTargets.some(item=>JSON.stringify(item)===JSON.stringify(target)))return false;
+    if(destination.eventId&&latest.eventAttendance.some(item=>item.eventId===destination.eventId))return false;
+    const usesCopy=session=>{
+      const bookings=[session.calendarBlock,session.block,...(session.replay||[]).map(item=>item.booking)].filter(Boolean);
+      if(addedTask)return session.taskId===addedTask.id||session.taskSnapshot?.id===addedTask.id||
+        session.replay?.some(item=>item.taskId===addedTask.id||item.pairedTask?.id===addedTask.id);
+      return destination.blockId&&bookings.some(item=>item.blockId===destination.blockId);
+    };
+    if(destination.taskId&&(latest.history.some(usesCopy)||usesCopy(latest.timer)||
+        latest.courseSessions.some(item=>usesCopy(item.timer))||
+        latest.taskActivity.some(item=>addedTask?item.taskId===addedTask.id:item.bookedTime?.blockId===destination.blockId)))return false;
+    if(!revert(latest))return false;
+    if(target)latest.calendarReadingTargets=latest.calendarReadingTargets.filter(item=>item.id!==target.id);
+    return true;
+  };
+  undo.previewSchedule=revert.previewSchedule;
+  withUndoDetails(undo,revert.details);
+  finishCalendarEdit();
+  confirmChange('Calendar block duplicated.',undo,`Duplicated ${source.title}`,destination);
+}
+
 function duplicateTaskMarkup(){
   const task=state.tasks.find(item=>item.id===duplicateTaskId);
   if(!task)return header('PLANNER','Task unavailable');
@@ -10995,6 +11104,9 @@ function openTaskMenu(id,anchor,x,y){
   }
   const status=taskStatus(task,taskOccurrence(anchor));
   const actions=[['edit','Edit task'],['copy-title','Copy task title'],['color','Change color…'],['priority',task.priority?'Remove priority':'Prioritize'],['schedule','Add a block…']];
+  if(workspace==='calendar'&&scheduleLayer!=='actual'&&
+    (anchor.classList.contains('calendar-block')||anchor.hasAttribute('data-open-time'))&&
+    calendarDuplicateSource(state,calendarDuplicateFromAnchor(anchor)))actions.push(['duplicate-block','Duplicate block…']);
   actions.push(['duplicate','Duplicate task…']);
   if(anchor.classList.contains('calendar-block'))actions.unshift(['block-focus','Start focus…']);
   if(anchor.dataset.block)actions.push(['edit-block','Edit block'],['remove-block','Remove block']);
@@ -11474,6 +11586,7 @@ taskMenu.addEventListener('click',async event=>{
   const action=event.target.closest('[data-task-action]')?.dataset.taskAction;
   const task=state.tasks.find(item=>item.id===menuTaskId);
   if(action==='skip-date'&&menuAnchor){const anchor=menuAnchor;closeTaskMenu(false);skipCalendarDate(task,anchor);return;}
+  if(action==='duplicate-block'&&menuAnchor){const anchor=menuAnchor;closeTaskMenu(false);openDuplicateBlock(anchor);return;}
   if(!action||!task)return;
   if(action==='skip-task'||action==='restore-skipped'){
     closeTaskMenu(false);
@@ -11554,10 +11667,13 @@ for(const surface of [taskSidebar,calendarPanel]){
     const calendarItem=event.target.closest('[data-calendar-event][data-event-day]');
     if(calendarItem){
       const item=state.calendarEvents.find(e=>e.id===calendarItem.dataset.calendarEvent);
-      if(item&&(item.manual||item.source)){
+      if(item){
         event.preventDefault();closeTaskMenu(false);menuAnchor=calendarItem;
         const keyboard=event.clientX===0&&event.clientY===0;
-        showTaskMenu([['skip-date',item.manual&&!repeats(item)?'Skip event':'Skip this date']],calendarItem,keyboard?undefined:event.clientX,keyboard?undefined:event.clientY);
+        const actions=[['skip-date',item.manual&&!repeats(item)?'Skip event':'Skip this date']];
+        if(workspace==='calendar'&&scheduleLayer!=='actual'&&calendarDuplicateSource(state,calendarDuplicateFromAnchor(calendarItem)))
+          actions.unshift(['duplicate-block','Duplicate block…']);
+        showTaskMenu(actions,calendarItem,keyboard?undefined:event.clientX,keyboard?undefined:event.clientY);
       }
       return;
     }
@@ -15190,6 +15306,7 @@ root.addEventListener('keydown',event=>{
   visiblePanel()?.querySelector('[data-home-tool]:not([hidden])')?.click();
 });
 root.addEventListener('input',e=>{
+  if(e.target.form?.id==='duplicate-block-form'){duplicateBlockPreview(e.target.form);return;}
   if(e.target.form?.id==='task-batch-form'){updateTaskBatchForm(e.target.form,e.target.name);return;}
   if(e.target.form?.id==='checked-off-credit-form'){previewCheckedOffCredit(e.target.form);return;}
   if(e.target.form?.id==='focus-correction-form'){invalidateFocusCorrection(e.target.form,e.target);return;}
@@ -15481,6 +15598,7 @@ root.addEventListener('submit',e=>{
   if(e.target.id==='actual-activity-form')return saveActualActivity(e.target);
   if(e.target.id==='task-reminder-form')return saveTaskReminder(e.target);
   if(e.target.id==='duplicate-task-form')return saveDuplicateTask(e.target);
+  if(e.target.id==='duplicate-block-form')return saveDuplicateBlock(e.target);
   if(e.target.id==='course-session-form')return manageCourseSession(e.target,e.submitter);
   if(e.target.id==='focus-first-step-form')return saveFirstStep(e.target);
   if(e.target.id==='switch-focus-form'||e.target.id==='finish-focus-form'){

@@ -981,6 +981,13 @@ export const helpTopics = [
       'Week drafts and deadline plans protect the longer of the event buffer and the regular cooldown on each side. The event retains its original calendar times.'],
     action:'calendar', actionLabel:'Open Calendar', related:['calendar-import','tomorrow','workload']
   },
+  {id:'duplicate-calendar-block',group:'Calendar & planning',title:'Duplicate a Calendar block',
+    summary:'Copy a booking to another time with its duration, color and planning settings.',
+    steps:['Right-click a timed task or event in Planned Calendar and choose Duplicate block. All-day events can be duplicated from the all-day row or month view.',
+      'Choose the new date and start time. The preview shows the copied end time and timed overlaps for normal-length bookings.',
+      'For tasks, choose Another block for this task to keep the original task and occurrence, or Separate task with fresh progress to create an independent task. The copy keeps the booking rhythm, pin, tentative status, flexibility, and reading target if present.',
+      'Event copies are one-time events with the original duration, buffers, and color. Copies of imported events go into Personal with their displayed color. Choose Duplicate to save, or Undo from the confirmation.'],
+    action:'calendar',actionLabel:'Open Calendar',related:['calendar','events','duplicate-task'],keywords:'right click duplicate block copy booking duration color settings linked separate event repeat pin tentative'},
   {
     id:'task-tradeoffs', group:'Calendar & planning', title:'Make room for a task today',
     summary:'Compare open time, a split session, and moves that make room for your task.',

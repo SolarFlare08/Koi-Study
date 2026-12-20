@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.53',date:'2026-12-20',title:'Duplicate Calendar blocks directly',changes:[
+    'Right-click a Calendar booking and choose Duplicate block to preview a new date and time with its original duration, color and booking settings. Task blocks can remain linked or become separate tasks; event copies are single occurrences.'
+  ]},
   {version:'7.1.52',date:'2026-12-17',title:'See how you used time freed by finishing early',changes:[
     'Day review shows the rest, other tasks, and unrecorded time inside the opening from an early finish. It calls out rest beyond what the original booking allowed.',
     'Opening details travel with focus sessions in Garden & focus backups.'

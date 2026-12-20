@@ -1197,6 +1197,10 @@ button.project-context-item:hover { color: var(--planner-accent); }
 :is(.task-important,.task-optional) { padding: 6px 8px; border: 1px solid var(--surface-line); border-radius: 7px; cursor: pointer; }
 :is(.task-important,.task-optional):has(:checked) { border-color: var(--surface-accent); background: var(--surface-raised); }
 .task-calendar-color select { width: auto; padding: 5px 7px; }
+.duplicate-block-source { display: grid; gap: 4px; padding: 10px 12px; margin: 8px 0 14px;
+  border: 1px solid var(--surface-line); border-inline-start: 4px solid var(--task-color,var(--event-color,var(--surface-accent)));
+  border-radius: 8px; background: var(--surface-raised); color: var(--surface-ink); overflow-wrap: anywhere; }
+.duplicate-block-source small { color: var(--surface-muted); }
 .task-color-swatch { width: 10px; height: 10px; border: 1px solid var(--surface-line); border-radius: 50%; background: var(--task-color,var(--surface-paper)); }
 [data-task-color="jade"] { --task-color:#79ab92; }
 [data-task-color="lake"] { --task-color:#72a5cc; }
