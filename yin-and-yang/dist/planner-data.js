@@ -1,8 +1,14 @@
-import {dayKey,taskColorAttributes,taskDroppedOn,taskOccursOn,taskPriority,taskStatus,taskType,taskTypeDefinition} from './state.js';
+import {dayKey,taskAlmostFinished,taskColorAttributes,taskDroppedOn,taskOccursOn,taskPriority,taskStatus,taskType,taskTypeDefinition} from './state.js';
 import {openFocusBlock, scheduledTaskTime, shiftDay, timeValue, weekDays} from './calendar.js';
 import {taskReference} from './focus-reference.js';
 import {rubricPoints} from './rubric.js';
 import {handoffLink} from './session-handoff.js';
+
+export function almostFinishedBadge(task,day,compact=false){
+  if(!taskAlmostFinished(task,day))return '';
+  return compact?'<span class="task-almost-finished-mark" aria-hidden="true">◕</span>':
+    '<span class="task-almost-finished-badge"><span aria-hidden="true">◕</span> Almost finished</span>';
+}
 
 export function taskTypeBadge(task,catalog){
   const type=taskTypeDefinition(task.type,catalog);
@@ -234,6 +240,7 @@ export function matchesPlannerQuery(task, query, projects, now = new Date()) {
     if (/^p[1-4]$/.test(value)) return taskPriority(task)===Number(value[1]);
     if (value==='overdue') return Boolean(date&&date<today&&taskStatus(task,now)!=='done');
     if (value==='completed') return taskStatus(task,now)==='done';
+    if (value==='almost-finished'||value==='almost finished') return taskAlmostFinished(task,date||today);
     if (value==='undated') return !date;
     if (value==='recurring') return Boolean(task.repeat&&task.repeat!=='none');
     const estimate=value.match(/^estimate<=(\d+)$/);

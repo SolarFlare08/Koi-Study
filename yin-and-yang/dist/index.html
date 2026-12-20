@@ -60,6 +60,11 @@
           </div>
           <output id="duration-finish-preview" for="typed-duration typed-finish-time" aria-live="off" hidden></output>
         </form>
+        <div id="timer-quick-adjust" role="group" aria-label="Quick countdown adjustment">
+          <button type="button" data-adjust-countdown="-5" aria-label="Remove 5 minutes" title="Remove 5 minutes">−5 min</button>
+          <button type="button" data-adjust-countdown="5" aria-label="Add 5 minutes" title="Add 5 minutes">+5 min</button>
+          <button type="button" data-adjust-countdown="10" aria-label="Add 10 minutes" title="Add 10 minutes">+10 min</button>
+        </div>
         <div id="timer-save-status"></div>
       </div>
       <div class="mode-tabs" aria-label="Timer mode"><button data-mode="focus" aria-pressed="true">Focus</button><button data-mode="break" aria-pressed="false">Rest</button></div>
@@ -69,7 +74,7 @@
         <div class="sky-task">
           <button id="current-task" type="button" aria-haspopup="dialog" aria-expanded="false">
             <span data-icon="target" class="current-task-icon"></span>
-            <span class="current-task-copy"><span class="current-task-label">Current task</span><span id="current-task-name">Choose a task</span></span>
+            <span class="current-task-copy"><span class="current-task-label">Current task</span><span id="current-task-name">Choose a task</span><small id="current-task-almost-finished" class="task-almost-finished-badge" hidden>◕ Almost finished</small></span>
             <span data-icon="down" class="current-task-chevron"></span>
           </button>
           <button id="brief-current-action" class="brief-action" type="button" hidden>Start</button>

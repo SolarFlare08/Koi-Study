@@ -759,6 +759,26 @@ export function timerProgress(state,now=Date.now()){
   return Math.max(0,Math.min(1,progress));
 }
 
+
+export function canAdjustCountdown(state,ms,now=Date.now()){
+  const t=state.timer,left=remaining(state,now);
+  const limit=t.taskPlan||t.taskBreak||t.block||t.courseContext||t.replay?.at(-1)?.booking?86400000:10800000;
+  return Number.isInteger(ms)&&ms!==0&&['idle','running','paused'].includes(t.status)&&left>0&&
+    left+ms>=1000&&t.total+ms+(t.block?.left||0)<=limit;
+}
+
+export function adjustCountdown(state,ms,now=Date.now()){
+  if(!canAdjustCountdown(state,ms,now))return false;
+  const t=state.timer,left=remaining(state,now)+ms;
+  const next={...t,total:t.total+ms,remaining:left,endAt:t.status==='running'?now+left:null};
+  if(t.status!=='idle')next.pacing={left,progress:timerProgress(state,now)};
+  else delete next.pacing;
+  if(t.taskBreak)next.baseTotal=t.baseTotal||t.total;
+  if(ms>0&&next.commitmentStopAt&&now+left+(t.block?.left||0)>next.commitmentStopAt)delete next.commitmentStopAt;
+  state.timer=next;
+  return true;
+}
+
 export function canExtendTimer(state,ms,now=Date.now()){
   const t=state.timer,limit=t.taskPlan||t.taskBreak?86400000:10800000;
   return Number.isInteger(ms)&&ms>0&&t.total+ms<=limit&&

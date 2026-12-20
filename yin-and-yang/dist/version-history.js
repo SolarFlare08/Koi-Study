@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.57',date:'2026-12-20',title:'Adjust your countdown in one click',changes:[
+    'Use −5 min, +5 min, and +10 min beneath the timer to adjust a ready, running, or paused countdown while retaining its recorded elapsed time. Adding time previews overlaps with upcoming commitments; the controls change the current phase.'
+  ]},
   {version:'7.1.56',date:'2026-12-20',title:'Mark tasks as almost finished',changes:[
     'Mark unfinished tasks Almost finished from the task editor, task menu, or Calendar block details. Garden, Planner, and Calendar highlight them, and completing the task clears the marker for that occurrence.'
   ]},

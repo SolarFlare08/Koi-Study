@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyQuickTimerLength,extendTimer,freshState,startPause,reset,loadState,remaining,settle,startTaskTiming,STORAGE_KEY,dayKey} from '../dist/state.js';
+import {adjustCountdown,canAdjustCountdown,applyQuickTimerLength,extendTimer,freshState,startPause,reset,loadState,remaining,settle,startTaskTiming,startBlockFocus,STORAGE_KEY,dayKey} from '../dist/state.js';
 import {focusCompass,focusWeek} from '../dist/focus-compass.js';
 import {createBackup,readBackup,saveRestorePoint,loadRestorePoints} from '../dist/backup.js';
 import {installAutomaticBackup,rotateAutomaticPoints} from '../dist/automatic-backup.js';
@@ -149,6 +149,42 @@ test('quick times set the default or change one task phase without discarding it
   state.timer.block={taskId:'task',left:60000};
   assert.equal(extendTimer(state,60000,now),false);
 });
+test('quick countdown adjustments preserve elapsed time and pause state',()=>{
+  const state=freshState(),minute=60000,now=+new Date('2026-12-20T13:00');
+  assert.equal(adjustCountdown(state,5*minute,now),true);
+  assert.equal(state.timer.remaining,30*minute);
+  assert.equal(state.settings.focus,25);
+  startPause(state,now);
+  const id=state.timer.id,time=now+6*minute;
+  assert.equal(adjustCountdown(state,10*minute,time),true);
+  assert.equal(remaining(state,time),34*minute);
+  assert.equal(adjustCountdown(state,-5*minute,time),true);
+  assert.equal(state.timer.total-remaining(state,time),6*minute);
+  assert.equal(state.timer.id,id);
+  startPause(state,time);
+  assert.equal(adjustCountdown(state,5*minute,time+minute),true);
+  assert.equal(state.timer.status,'paused');
+  assert.equal(state.timer.endAt,null);
+  const restored=loadState({getItem:key=>key===STORAGE_KEY?JSON.stringify(state):null});
+  assert.equal(restored.timer.id,id);
+  assert.equal(restored.timer.total-restored.timer.remaining,6*minute);
+  reset(state,'break');
+  assert.equal(canAdjustCountdown(state,-5*minute,now),false);
+});
+
+test('a booked countdown adjustment affects the current phase and preserves later rest',()=>{
+  const state=freshState(),minute=60000,now=+new Date('2026-12-20T13:00'),day=dayKey(new Date(now));
+  state.tasks=[{id:'task',text:'Practice',time:'13:00',date:day,estimate:60,repeat:'none',done:false}];
+  startBlockFocus(state,'task',60*minute,'ratio',now,day);
+  assert.equal(state.timer.total,50*minute);
+  assert.equal(adjustCountdown(state,5*minute,now+10*minute),true);
+  assert.equal(remaining(state,now+10*minute),45*minute);
+  assert.equal(state.timer.block.left,10*minute);
+  assert.equal(state.tasks[0].estimate,60);
+  assert.equal(adjustCountdown(state,-5*minute,now+10*minute),true);
+  assert.equal(state.timer.total,50*minute);
+});
+
 test('focus week spans seven local dates and distinguishes skipped sessions from goal progress',()=>{
   const state=freshState(),now=new Date(2026,10,3,10);
   state.settings.dailyFocusGoal=30;

@@ -48,7 +48,7 @@ import {installBackup,loadRestorePoints,restoreBackup} from './backup.js';
 import {adminSandboxStorage,adminSandboxUrl,isAdminSandbox,workspaceStorageEvent} from './admin-sandbox.js';
 import {installAutomaticBackup} from './automatic-backup.js';
 import {installFocusCompass,focusCompass,focusWeek} from './focus-compass.js';
-import {timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,stopTimerAtCommitment,wrapUpMinutes} from './state.js';
+import {adjustCountdown,canAdjustCountdown,timerProgress,extendTimer,canExtendTimer,canExtendCalendarTimer,extendCalendarTimer,focusWrapUp,focusWrapUpDuration,stopTimerAtCommitment,wrapUpMinutes} from './state.js';
 import {calendarBlockDurationChange,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots,timerCommitmentOverrun,timerExtensionConflicts} from './calendar.js';
 import {almostFinishedBadge,cleanTaskCopy,focusPlanWork,likelyTaskMatches,quickTask,taskCompletionDate,taskTitleShorthand,taskTypeBadge} from './planner-data.js';
 import {incompleteFocusSessions,loadFocusSetups,loadPromptAliases,loadNamedPromptHistory} from './state.js';
@@ -3375,6 +3375,9 @@ function render(){
   syncCurrentCalendarBlocks(clock.getTime());
   if(activePanel==='calendar-block')updateBlockPreview(clock.getTime());
   $('#extend-running-block').hidden=workspace!=='focus'||!canExtendCalendarTimer(state,blockExtensionMinutes*60000,clock.getTime());
+  for(const button of $('#timer-quick-adjust').querySelectorAll('button')){
+    button.disabled=!canAdjustCountdown(state,Number(button.dataset.adjustCountdown)*60000,+clock);
+  }
   const running=t.status==='running';
   const waitingForBundle=t.mode==='focus'&&!t.id&&bundleWaiting;
   timerButton.disabled=Boolean(waitingForBundle);
@@ -4365,6 +4368,47 @@ $('#focus-overtime').onclick=()=>action(()=>{
   state.focusOvertime=!state.focusOvertime;
   announce(state.focusOvertime?'Overtime enabled.':'Overtime off.');
 });
+
+function quickCountdownConflicts(ms,now){
+  const timer=state.timer;
+  if(ms<=0||timer.status==='idle')return [];
+  const end=now+remaining(state,now)+(timer.block?.left||0);
+  const active=timer.block||timer.calendarBlock&&{...timer.calendarBlock,taskId:timer.taskSnapshot?.id};
+  const conflicts=timerExtensionConflicts(state,[[end,end+ms]],active).map(item=>({
+    key:JSON.stringify([item.title,item.type,item.start,item.end]),
+    text:`${item.title}${item.type==='Event buffer'?' (buffer)':''} · ${durationWords(item.overlapMs)} overlap`
+  }));
+  if(timer.commitmentStopAt&&end+ms>timer.commitmentStopAt)
+    conflicts.push({key:'cutoff:'+timer.commitmentStopAt,text:'Passes your saved commitment cutoff at '+clockFormat.format(timer.commitmentStopAt)});
+  return conflicts;
+}
+function adjustQuickCountdown(minutes){
+  const phase=state.timer;
+  checkCompletion();
+  const samePhase=()=>state.timer.id===phase.id&&state.timer.mode===phase.mode&&state.timer.status===phase.status;
+  const ms=minutes*60000;
+  let now=Date.now();
+  if(!samePhase()||!canAdjustCountdown(state,ms,now))return;
+  const conflicts=quickCountdownConflicts(ms,now);
+  if(conflicts.length){
+    if(!window.confirm(`Add ${minutes} minutes to this countdown?\n\n${conflicts.map(item=>item.text).join('\n')}\n\nContinue?`))return;
+    checkCompletion();
+    now=Date.now();
+    const reviewed=new Set(conflicts.map(item=>item.key));
+    if(!samePhase()||quickCountdownConflicts(ms,now).some(item=>!reviewed.has(item.key))){
+      toast('The timer or overlap changed. Try the adjustment again.');return;
+    }
+  }
+  const prior=state.timer;
+  if(!adjustCountdown(state,ms,now))return;
+  if(!persist()){state.timer=prior;render();return;}
+  render();wake();
+  announce(`${minutes>0?'Added':'Removed'} ${Math.abs(minutes)} minutes. ${formatDuration(remaining(state,now))} remaining.`);
+}
+for(const button of document.querySelectorAll('[data-adjust-countdown]')){
+  button.onclick=()=>adjustQuickCountdown(Number(button.dataset.adjustCountdown));
+}
+
 $('#reset-timer').onclick=()=>action(()=>{
   if(state.timer.id){
     const session=record(state,'skipped');

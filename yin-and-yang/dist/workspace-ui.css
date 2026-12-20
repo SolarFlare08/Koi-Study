@@ -563,6 +563,17 @@
   border-color: var(--scene-ink);
 }
 #app .sky .start-button:hover { background: var(--scene-muted); }
+#app #timer-quick-adjust {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px; margin: 2px 0 1px;
+  border-radius: 9px; border: 1px solid var(--scene-line); background: var(--scene-paper); color: var(--scene-ink);
+}
+#app #timer-quick-adjust button {
+  min-height: 27px; min-width: 55px; padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: inherit;
+}
+#app #timer-quick-adjust button:enabled:hover { background: color-mix(in srgb,currentColor 10%,transparent); }
+#app #timer-quick-adjust button:disabled { opacity: .43; cursor: default; }
+#app #duration-form:not([hidden]) ~ #timer-quick-adjust { display: none; }
 #app .sky .timer-actions > .icon-button { border: 1px solid var(--scene-line); }
 #app .sky .timer-actions > .icon-button:hover { background: color-mix(in srgb,var(--scene-ink) 12%,var(--scene-paper)); }
 #app .sky #skip-timer[data-end-break] { width: auto; gap: 5px; padding-inline: 8px; font-size: 11px; white-space: nowrap; }
