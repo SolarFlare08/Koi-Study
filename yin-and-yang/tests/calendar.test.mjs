@@ -1,12 +1,35 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, applyReplanAlternative, blockFocusTiming, calendarAgendaWindow, calendarBlockProgress, calendarBlocks, calendarEventFromFields, calendarFocusTotals, nextCalendarWorkDay, planningEventRanges, focusPlanAgendaRange, focusTaskQueue, replanToday, reserveTomorrowFocus, scheduleTask, tomorrowFocusSlot, weekDays} from '../dist/calendar.js';
-import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, settle, startBlockFocus, startPause, stuckFocusAvailable, switchStuckFocus} from '../dist/state.js';
+import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTaskCompletion, reset, setTaskAlmostFinished, taskAlmostFinished, settle, startBlockFocus, startPause, stuckFocusAvailable, switchStuckFocus} from '../dist/state.js';
 import {actualScheduleSessions,stuckSwitchTaskId} from '../dist/focus-replay.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {loadRitualSchedules,ritualComplete} from '../dist/daily-rituals.js';
 import {calendarCurrentAt,calendarCurrentAttributes,calendarCurrentRange,calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
+
+test('almost finished markers persist, apply to a single recurring occurrence, and clear on completion with Undo',()=>{
+  const day='2026-12-20',tomorrow='2026-12-21',date=new Date(day+'T12:00');
+  const state=freshState();
+  const task={id:'read',text:'Read',repeat:'daily',date:day,done:false};
+  state.tasks=[task];
+  assert.equal(setTaskAlmostFinished(task,day,true),true);
+  assert.equal(taskAlmostFinished(task,tomorrow),false);
+  const restored=loadState({getItem:()=>JSON.stringify(state)});
+  assert.equal(taskAlmostFinished(restored.tasks[0],day),true);
+  const undo=recordTaskCompletion(state,task,true,date,+date);
+  assert.equal(taskAlmostFinished(task,day),false);
+  assert.deepEqual(task.almostFinishedOccurrences,[]);
+  assert.equal(undo(state),true);
+  assert.equal(taskAlmostFinished(task,day),true);
+  assert.equal(setTaskAlmostFinished(task,day,false),true);
+  const once={id:'once',text:'Write',date:day,repeat:'none',done:false};
+  assert.equal(setTaskAlmostFinished(once,day,true),true);
+  state.tasks=[once];
+  recordTaskCompletion(state,once,true,date,+date);
+  assert.equal(taskAlmostFinished(once,day),false);
+  assert.equal(setTaskAlmostFinished(once,day,true),false);
+});
 
 test('the calendar glow follows exact boundaries and only the visible portion of overnight bookings',()=>{
   const date=new Date('2026-12-20T12:00'),tomorrow=new Date('2026-12-21T12:00');

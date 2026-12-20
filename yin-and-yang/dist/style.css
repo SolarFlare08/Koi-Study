@@ -171,7 +171,19 @@ button:focus-visible,a:focus-visible{outline-color:#8b6d4e}.bottom-bar{color:#31
   font-size: 11px;
 }
 #close-task-sidebar { width: 29px; height: 29px; }
-.task-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.task-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.task-columns[data-completed-expanded="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.task-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: 9px 7px; }
+.task-list-heading h3 { margin: 0; color: var(--scene-muted,#55726c); font-size: 11px; font-weight: 600; }
+.task-list-heading h3 span { margin-left: 3px; }
+#garden-toggle-completed {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 7px; border: 1px solid var(--scene-line);
+  border-radius: 6px; color: var(--scene-ink); font-size: 11px; white-space: nowrap;
+}
+#garden-toggle-completed svg { width: 12px; height: 12px; }
+#garden-toggle-completed[aria-expanded="false"] svg { rotate: -90deg; }
+#garden-toggle-completed:hover { background: color-mix(in srgb,currentColor 9%,transparent); }
+#garden-toggle-completed:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 .task-column { min-width: 0; }
 .task-column h3, .task-upcoming summary {
   margin: 0 0 7px;

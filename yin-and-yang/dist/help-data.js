@@ -782,6 +782,13 @@ export const helpTopics = [
     tip:'Finishing from a task editor records completion immediately. Use Save task separately for any changes to its fields. To finish a running focus session and choose what comes next, use Finish beside the Garden timer.',
     action:'planner', actionLabel:'Open Planner', related:['reporting','focus-queue']
   },
+  {id:'almost-finished',group:'Tasks & projects',title:'Mark a task as almost finished',
+    summary:'Identify work that only needs a little more time.',
+    steps:['Open an unfinished task in Planner or Garden and choose Mark almost finished. You can also use the task’s right-click menu or the Calendar block details.',
+      'Look for the partly filled circle and Almost finished badge in Garden and Planner. Calendar shows the circle and a gold edge on the corresponding booking. Use the same button or menu action to clear the mark.',
+      'For repeating work, the marker applies to the selected occurrence. Completing a task clears the marker, and Undo restores it if you completed the task by mistake.',
+      'Use almost-finished as a Planner filter query to find marked work.'],
+    related:['completion','filters','calendar'],keywords:'almost finished almost-finished partly filled circle mark task nearly done finishing work'},
   {id:'recent-undo',group:'Tasks & projects',title:'Preview and undo a recent change',
     summary:'Compare the before and after for moves, deletions, and grouped Calendar edits.',
     steps:['Open `Recent undo` next to Help when you have changes to undo. The list keeps the latest five reversible confirmations from this session, newest first.',

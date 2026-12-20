@@ -127,10 +127,38 @@ export function taskStatus(task, date = new Date()) {
   return task.completedOn === today || task.completions?.includes(today) ? 'done' : 'todo';
 }
 
+
+export function canMarkAlmostFinished(task,day=dayKey()){
+  if(!task||task.done||task.skipped||task.batchClosedChecklist||taskDroppedOn(task,day))return false;
+  if(!isDay(day)||dayKey(new Date(day+'T12:00:00'))!==day)return false;
+  return !task.repeat||task.repeat==='none'||taskStatus(task,new Date(day+'T12:00:00'))==='todo';
+}
+
+export function taskAlmostFinished(task,day=dayKey()){
+  if(!task)return false;
+  const marked=task.repeat&&task.repeat!=='none'?task.almostFinishedOccurrences?.includes(day)===true:task.almostFinished===true;
+  return marked&&canMarkAlmostFinished(task,day);
+}
+
+export function setTaskAlmostFinished(task,day,marked){
+  if(!task||marked&&!canMarkAlmostFinished(task,day))return false;
+  if(task.repeat&&task.repeat!=='none'){
+    const days=new Set(task.almostFinishedOccurrences||[]);
+    if(marked===days.has(day))return false;
+    if(marked)days.add(day);else days.delete(day);
+    task.almostFinishedOccurrences=[...days].sort();
+  }else{
+    if(marked===(task.almostFinished===true))return false;
+    task.almostFinished=marked;
+  }
+  return true;
+}
+
 export const taskStartsLater=(task,day)=>Boolean(task?.startAfter&&task.startAfter>day);
 
 export function completeTask(task, checked, date = new Date()) {
   const day = dayKey(date);
+  if(checked)setTaskAlmostFinished(task,day,false);
   if (!task.repeat || task.repeat === 'none') {
     task.done = checked;
     task.completedOn = checked ? day : '';
@@ -151,7 +179,7 @@ export function taskCompletionId(task, occurrence) {
 export function recordTaskCompletion(state, task, checked, occurrence = new Date(), now = Date.now(), bookedTime) {
   const recurring = task.repeat && task.repeat !== 'none';
   const id = taskCompletionId(task,occurrence);
-  const finishUndo=captureTaskChange(task,['done','completedOn','completions']);
+  const finishUndo=captureTaskChange(task,['done','completedOn','completions','almostFinished','almostFinishedOccurrences']);
   const prior=state.taskActivity.find(event=>event.id===id);
   completeTask(task, checked, recurring ? occurrence : new Date(now));
   state.taskActivity = state.taskActivity.filter(event => event.id !== id);
@@ -332,6 +360,8 @@ function loadTask(task) {
     energy:Object.hasOwn(taskEnergyLevels,task.energy)?task.energy:'',
     repeat,
     priority:task.priority === true,
+    almostFinished:repeat==='none'&&task.almostFinished===true&&!task.done,
+    ...(repeat!=='none'&&Array.isArray(task.almostFinishedOccurrences)?{almostFinishedOccurrences:[...new Set(task.almostFinishedOccurrences.filter(day=>isDay(day)&&dayKey(new Date(day+'T12:00:00'))===day&&!(Array.isArray(task.completions)&&task.completions.includes(day))&&task.completedOn!==day))].sort()}:{}),
     optional:task.optional === true,
     optionalCutoff:task.optional===true&&isDay(task.optionalCutoff)?task.optionalCutoff:'',
     ...(isDay(task.optionalDroppedFrom)?{optionalDroppedFrom:task.optionalDroppedFrom}:{}),

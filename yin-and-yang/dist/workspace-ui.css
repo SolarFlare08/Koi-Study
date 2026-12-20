@@ -689,6 +689,27 @@
 #app #calendar-panel .calendar-completed-symbol { border: 1px dashed var(--surface-control-line); }
 
 /* The wall-clock marker leaves the booking's fill, priority and focus outline visible. */
+#app .task-almost-finished-badge {
+  display: inline-flex; align-items: center; gap: 4px; width: fit-content; max-width: 100%;
+  padding: 2px 6px; margin-block: 2px; border: 1px solid color-mix(in srgb,#b68a3f 75%,var(--surface-line));
+  border-radius: 5px; color: inherit; background: color-mix(in srgb,#b68a3f 17%,transparent);
+  font-size: 11px; font-weight: 650; line-height: 1.35;
+}
+#app .task-almost-finished-badge[hidden] { display: none; }
+#app .task-almost-finished-mark { display: inline; color: inherit; margin-inline-end: 4px; font-size: .95em; }
+#app :is(#calendar-panel,#mini-calendar) [data-almost-finished] {
+  border-inline-end: 3px solid #b68a3f;
+}
+#app .task-almost-finished-toggle {
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; width: fit-content;
+  padding: 6px 9px; border: 1px solid var(--surface-control-line); border-radius: 8px;
+  color: var(--surface-ink); background: var(--surface-field); font-size: 12px;
+}
+#app .task-almost-finished-toggle[hidden] { display: none; }
+#app .task-almost-finished-toggle[aria-pressed="true"] { border-color: #b68a3f; background: color-mix(in srgb,#b68a3f 18%,var(--surface-field)); }
+#app .task-almost-finished-toggle small { color: var(--surface-muted); }
+#app .task-almost-finished-toggle:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+
 #app :is(#calendar-panel,#mini-calendar) [data-calendar-current],
 #app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-block[data-calendar-current] {
   --current-block-glow: color-mix(in srgb, var(--ui-accent) 35%, transparent);

@@ -5,13 +5,13 @@ import {calendarCatalog,importFreshness} from './calendar-layers.js';
 import {summarizeWeek,weeklyActualTime,weeklyMissedDeadlines,weeklyPlannedTime,weeklyProjectProgress,weeklyRhythmFinishRates,weeklyRhythmLengths,weeklyTaskTypeTime,weeklyVisualTimeline} from './weekly-planning.js';
 import {crochetSessionBlocks,loadCrochet} from './crochet.js';
 import {installWeeklyReviewPrint} from './weekly-review-print.js';
-import {dayCapacityModes,dayKey,overrunReasons,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStartsLater,taskStatus,unfinishedPrerequisites} from './state.js';
+import {dayCapacityModes,dayKey,taskAlmostFinished,overrunReasons,optionalCutoffPassed,taskDroppedOn,taskPriority,taskColorAttributes,taskDisplayColor,taskTypeOptions,taskScheduleOn,taskStartsLater,taskStatus,unfinishedPrerequisites} from './state.js';
 import {reviewDayCapacity} from './day-capacity.js';
 import {projectSessionTimeline} from './focus-replay.js';
 import {handoffLink,nextFocusSubtask} from './session-handoff.js';
 import {captureTaskChange,groupScheduleUndos,undoEventTime,withUndoDetails} from './task-undo.js';
 import {preserveTaskCheckFocus} from './task-list-focus.js';
-import {importTodoistProject,matchesPlannerQuery,nextTaskDate,overdueTaskDate as overdueDate,quickTask,taskTypeBadge} from './planner-data.js';
+import {almostFinishedBadge,importTodoistProject,matchesPlannerQuery,nextTaskDate,overdueTaskDate as overdueDate,quickTask,taskTypeBadge} from './planner-data.js';
 import {activityLabels,estimateAccuracy,estimateCsv,estimateReportDays,estimateSummary,courseEstimateAccuracy,courseEstimateCsv,reportCsv,reportEvents,reportExportFilename,reportMetrics,suggestTaskEstimate} from './planner-report.js';
 import {calendarTaskLinks,milestoneProgress,projectDecision,projectMilestone} from './project-planning.js';
 import {milestoneDependencies,projectMilestoneMap} from './milestone-dependencies.js';
@@ -222,6 +222,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         <div class="planner-task-meta">
           ${task.skipped?'<span class="task-skip-badge">Skipped</span>':''}
           ${dropped?'<span class="task-skip-badge">Dropped</span>':task.optional?`<span class="task-optional-badge">${optionalCutoffPassed(task,dayKey())?'Review optional cutoff':'Optional'}</span>`:''}
+          ${almostFinishedBadge(task,current)}
           ${taskTypeBadge(task,state().taskTypeCatalog)}
           ${dateLabel?`<span class="planner-task-date${dateLabel<dayKey()&&!complete?' is-overdue':''}">${icon('today')} ${dateLabel===dayKey()?'Today':dateLabel===dayKey(shiftDay(new Date(),1))?'Tomorrow':plainDate(dateLabel)}${time&&dateLabel>=dayKey()&&(recurring||task.date===dateLabel)?` ${scheduledTime(time)}`:''}${recurring?' ↻':''}</span>`:''}
           ${view==='inbox'?'':`<span class="planner-task-project">${project?icon('project'):icon('inbox')} ${escape(project?.name||'Inbox')}</span>`}
@@ -270,14 +271,15 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       const actual=blockProgress(block);
       const {status,finishedEarly,overrunMs}=actual;
       const slot=calendarTaskBlock(block.task,block.blockId,block.occurrence);
+      const almost=taskAlmostFinished(block.task,slot?.taskDay||block.occurrence);
       const time=calendarBlockTimeLabel(block,slot);
       const late=slot&&finishesAfterDeadline(block.task,slot.end);
       const tentative=slot?.tentative===true;
       const done=!openFocusBlock(block);
       const progress=calendarProgressLabel(actual);
       const links=taskLinks?.get(block.task.id);
-      const label=`${escape(block.task.text)}${taskPriority(block.task)===1?', important':''}, ${time}${links?.size?', linked work':''}${late?', ends after deadline':''}${tentative?', tentative':''}`;
-      return `<button type="button" class="planner-event${done?' calendar-done':''}" ${tentative?'data-tentative':''} data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}"${calendarCurrentAttributes(calendarCurrentRange(slot,parseDay(day)),status)} data-block-label="${label}" ${finishedEarly?'data-finished-early':''} ${overrunMs?'data-focus-overrun':''} data-priority="${taskPriority(block.task)}" ${taskColorAttributes(taskDisplayColor(block.task,state().taskTypeCatalog))} data-important="${taskPriority(block.task)===1}" aria-label="${[label,progress].filter(Boolean).join(', ')}" ${links?.size?`title="${escape([...links].join(' · '))}"`:''}><time>${time}</time><span>${tentative?'<i class="calendar-tentative-badge" aria-hidden="true">Tentative</i>':''}${late?'<i class="calendar-deadline-flag" aria-hidden="true">!</i>':''}${links?.size?'<i class="calendar-linked-indicator" aria-hidden="true">↳</i>':''}${escape(block.task.text)}</span><small class="calendar-block-state" ${progress?'':'hidden'}>${progress}</small></button>`;
+      const label=`${escape(block.task.text)}${almost?', almost finished':''}${taskPriority(block.task)===1?', important':''}, ${time}${links?.size?', linked work':''}${late?', ends after deadline':''}${tentative?', tentative':''}`;
+      return `<button type="button" class="planner-event${done?' calendar-done':''}" ${tentative?'data-tentative':''} data-open-time data-task="${escape(block.task.id)}" data-block="${escape(block.blockId)}" data-occurrence="${block.occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${status}" ${almost?'data-almost-finished':''}${calendarCurrentAttributes(calendarCurrentRange(slot,parseDay(day)),status)} data-block-label="${label}" ${finishedEarly?'data-finished-early':''} ${overrunMs?'data-focus-overrun':''} data-priority="${taskPriority(block.task)}" ${taskColorAttributes(taskDisplayColor(block.task,state().taskTypeCatalog))} data-important="${taskPriority(block.task)===1}" aria-label="${[label,progress].filter(Boolean).join(', ')}" ${links?.size?`title="${escape([...links].join(' · '))}"`:''}><time>${time}</time><span>${tentative?'<i class="calendar-tentative-badge" aria-hidden="true">Tentative</i>':''}${late?'<i class="calendar-deadline-flag" aria-hidden="true">!</i>':''}${links?.size?'<i class="calendar-linked-indicator" aria-hidden="true">↳</i>':''} ${almostFinishedBadge(block.task,slot?.taskDay||block.occurrence,true)}${escape(block.task.text)}</span><small class="calendar-block-state" ${progress?'':'hidden'}>${progress}</small></button>`;
     };
     const now=new Date(), minute=now.getHours()*60+now.getMinutes();
     const past=splitPast?blocks.filter(block=>block.end<=minute):[];
@@ -491,8 +493,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
         ${view==='calendar'?(state().hiddenCalendars.includes('tasks')?'':monthRituals(day)):dailyRituals(key)}
         ${view==='calendar'?renewalMarkup(day):''}
         ${allDay.map(task=>{
-          const links=taskLinks?.get(task.id);
-          return `<button type="button" class="planner-month-task${taskStatus(task,day)==='done'?' all-day-done':''}" data-month-task ${taskColorAttributes(taskDisplayColor(task,state().taskTypeCatalog))} ${task.optional?'data-optional':''} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${task.optional?', optional':''}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,task.optional?'Optional':'',...(links||[])].filter(Boolean).join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${escape(task.text)}</button>`;
+          const links=taskLinks?.get(task.id),almost=taskAlmostFinished(task,key);
+          return `<button type="button" class="planner-month-task${taskStatus(task,day)==='done'?' all-day-done':''}" data-month-task ${taskColorAttributes(taskDisplayColor(task,state().taskTypeCatalog))} ${task.optional?'data-optional':''} ${almost?'data-almost-finished':''} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${almost?', almost finished':''}${task.optional?', optional':''}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,almost?'Almost finished':'',task.optional?'Optional':'',...(links||[])].filter(Boolean).join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${almostFinishedBadge(task,key,true)}${escape(task.text)}</button>`;
         }).join('')}
         ${allDayEvents(events,day).map(event=>`<button type="button" class="planner-month-event" ${eventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}
         ${calendarBlocks([],day,events).map(block=>{

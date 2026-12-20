@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.56',date:'2026-12-20',title:'Mark tasks as almost finished',changes:[
+    'Mark unfinished tasks Almost finished from the task editor, task menu, or Calendar block details. Garden, Planner, and Calendar highlight them, and completing the task clears the marker for that occurrence.'
+  ]},
   {version:'7.1.55',date:'2026-12-20',title:'Collapse completed tasks by default',changes:[
     'Garden starts with the Done column collapsed so open tasks use the full sidebar width. See the completed count and reveal or hide the list in one click. Planner has a direct Show completed button.'
   ]},
