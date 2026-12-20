@@ -1473,6 +1473,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
           <button type="button" data-manage="calendar-export">Export .ics</button>
         </div></details>`);
     }else actions.innerHTML=addTask+settings+replan+'<button type="button" data-plan-tomorrow aria-haspopup="dialog">Plan tomorrow</button><button type="button" data-plan-deadline aria-haspopup="dialog">Plan to deadline</button>';
+    if(!standalone&&(!sectionView||view==='search'))actions.insertAdjacentHTML('afterbegin',
+      `<button type="button" data-planner-toggle-completed aria-pressed="${completed.checked}" aria-controls="${calendar?'planner-calendar-view':'planner-content'}">${completed.checked?'Hide':'Show'} completed</button>`);
     if(!standalone)$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-build-week aria-haspopup="dialog">Build my week</button>');
     if(view==='today')$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-catch-up aria-haspopup="dialog">Catch-up plan</button><button type="button" data-day-recap aria-haspopup="dialog">End-of-day recap</button>');
     if(!standalone)$('#planner-heading-actions').insertAdjacentHTML('beforeend','<button type="button" data-open-availability aria-haspopup="dialog">Availability</button>');
@@ -2030,6 +2032,12 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     if (!button) return;
     if(handleTaskCaptureClick(button))return;
     const data=button.dataset;
+    if('plannerToggleCompleted' in data){
+      completed.checked=!completed.checked;
+      render();
+      $('[data-planner-toggle-completed]')?.focus({preventScroll:true});
+      return;
+    }
     if(data.workloadCapacity){
       if(setDayCapacity(data.workloadCapacity)){
         renderContent();

@@ -172,6 +172,7 @@ const taskMenu=$('#task-menu');
 const builtinRoutines=[{id:'classic',name:'Classic',focus:25*60000,rest:5*60000},{id:'deep',name:'Deep work',focus:50*60000,rest:10*60000}];
 const desktopTasks=matchMedia('(min-width: 981px)');
 let editingTaskId=null,editingBlockId=null,renderedTaskDay='',agendaMinute=-1,agendaOffset=0,agendaMarkup='';
+let gardenDoneExpanded=false;
 const taskEditorUnsaved=$('#task-editor-unsaved'),taskEditorConflict=$('#task-editor-conflict');
 let taskEditorBaseline,taskEditorLeave,taskEditorOriginal,reviewedTaskEdit,resubmitTaskEdit;
 let eventEditorBaseline,internalWorkspaceVisit=false;
@@ -5398,18 +5399,31 @@ function renderTasks(date=new Date()){
       const key=JSON.stringify([id,activity.get(id)??task.completedOn??'']);
       if(state.gardenClearedDone[task.id]===key){hasClearedDone=true;continue;}
       visibleDone.push([task.id,key]);
+      if(!gardenDoneExpanded)continue;
     }
     groups[status].push(taskCard(task,status,date,currentId,status==='done'?[]:unfinishedPrerequisites(task,tasksById)));
   }
   const list=group=>group.length?`<ul>${group.join('')}</ul>`:'';
-  taskBoard.innerHTML=`<div class="task-columns">
-    <section class="task-column" data-task-column="todo"><h3>To do <span>${groups.todo.length}</span></h3>${list(groups.todo)||'<p class="task-empty">Nothing due.</p>'}</section>
-    <section class="task-column" data-task-column="done"><div class="task-done-heading"><h3 id="garden-done-heading" tabindex="-1">Done <span>${groups.done.length}</span></h3>${visibleDone.length?'<button type="button" id="garden-clear-done">Clear done</button>':''}</div>
-      ${list(groups.done)||`<p class="task-empty">${hasClearedDone?'Cleared tasks are in Planner.':'No completed tasks.'}</p>`}</section>
+  taskBoard.innerHTML=`<div class="task-list-heading">
+    <h3 id="garden-todo-heading">To do <span>${groups.todo.length}</span></h3>
+    <button type="button" id="garden-toggle-completed" aria-controls="garden-completed-tasks" aria-expanded="${gardenDoneExpanded}">
+      ${icon('down')} ${gardenDoneExpanded?'Hide':'Show'} completed (${visibleDone.length})
+    </button>
+  </div><div class="task-columns" data-completed-expanded="${gardenDoneExpanded}">
+    <section class="task-column" data-task-column="todo" aria-labelledby="garden-todo-heading">${list(groups.todo)||'<p class="task-empty">Nothing due.</p>'}</section>
+    <section class="task-column" data-task-column="done" id="garden-completed-tasks" aria-labelledby="garden-done-heading" ${gardenDoneExpanded?'':'hidden'}>
+      <div class="task-done-heading"><h3 id="garden-done-heading" tabindex="-1">Done <span>${visibleDone.length}</span></h3>
+        ${visibleDone.length?'<button type="button" id="garden-clear-done">Clear done</button>':''}</div>
+      ${gardenDoneExpanded?(list(groups.done)||`<p class="task-empty">${hasClearedDone?'Cleared tasks are in Planner.':'No completed tasks.'}</p>`):''}</section>
   </div>${groups.upcoming.length?`<details class="task-upcoming" ${upcomingOpen?'open':''}><summary>Upcoming <span>${groups.upcoming.length}</span></summary>${list(groups.upcoming)}</details>`:''}`;
   $('#task-board-count').textContent=`${groups.todo.length} to do`;
   syncTaskBoard();
   renderedTaskDay=dayKey(date);
+  $('#garden-toggle-completed').onclick=()=>{
+    gardenDoneExpanded=!gardenDoneExpanded;
+    renderTasks();
+    $('#garden-toggle-completed').focus({preventScroll:true});
+  };
   const clear=$('#garden-clear-done');
   if(clear)clear.onclick=()=>clearGardenDone(visibleDone);
 }

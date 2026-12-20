@@ -688,6 +688,18 @@
 #app #calendar-panel :is(.calendar-create-preview,.calendar-cursor) { border-color: var(--ui-accent); }
 #app #calendar-panel .calendar-completed-symbol { border: 1px dashed var(--surface-control-line); }
 
+/* The wall-clock marker leaves the booking's fill, priority and focus outline visible. */
+#app :is(#calendar-panel,#mini-calendar) [data-calendar-current],
+#app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-block[data-calendar-current] {
+  --current-block-glow: color-mix(in srgb, var(--ui-accent) 35%, transparent);
+  border-block-color: var(--ui-accent);
+  border-inline-end-color: var(--ui-accent);
+  box-shadow: inset 0 0 0 1px var(--current-block-glow), 0 0 6px var(--current-block-glow);
+}
+@media (forced-colors: active) {
+  #app :is(#calendar-panel,#mini-calendar) [data-calendar-current] { border-color: Highlight; }
+}
+
 @media (forced-colors: active) {
   #app :is(#workspace-tabs,#calendar-panel,#today-dashboard,.panel,.sky) :is(button,input,select,textarea,summary):focus-visible { outline-color: Highlight; }
   #app :is(#workspace-tabs,#calendar-panel,#today-dashboard,.sky) button[aria-pressed="true"] { border: 2px solid Highlight; }

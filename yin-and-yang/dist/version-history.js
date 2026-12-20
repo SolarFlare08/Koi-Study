@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.55',date:'2026-12-20',title:'Collapse completed tasks by default',changes:[
+    'Garden starts with the Done column collapsed so open tasks use the full sidebar width. See the completed count and reveal or hide the list in one click. Planner has a direct Show completed button.'
+  ]},
   {version:'7.1.54',date:'2026-12-20',title:'Highlight the current Calendar block',changes:[
     'Timed bookings now get a soft, theme-aware border while their scheduled time is in progress. The highlight follows the clock across Calendar and Garden and marks live sessions in Actual time.'
   ]},
