@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.54',date:'2026-12-20',title:'Highlight the current Calendar block',changes:[
+    'Timed bookings now get a soft, theme-aware border while their scheduled time is in progress. The highlight follows the clock across Calendar and Garden and marks live sessions in Actual time.'
+  ]},
   {version:'7.1.53',date:'2026-12-20',title:'Duplicate Calendar blocks directly',changes:[
     'Right-click a Calendar booking and choose Duplicate block to preview a new date and time with its original duration, color and booking settings. Task blocks can remain linked or become separate tasks; event copies are single occurrences.'
   ]},

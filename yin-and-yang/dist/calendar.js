@@ -380,6 +380,28 @@ export function timerExtensionConflicts(state,ranges,activeBlock){
 export function calendarFocusKey(taskId,occurrence,blockId){
   return JSON.stringify([taskId,occurrence,blockId||null]);
 }
+
+export function calendarCurrentRange(slot,date,fromMinute=0,toMinute=1440){
+  if(!slot)return null;
+  const from=shiftDay(date,0),to=shiftDay(date,0);
+  from.setMinutes(fromMinute);to.setMinutes(toMinute);
+  const start=Math.max(+slot.start,+from),end=Math.min(+slot.end,+to);
+  return Number.isFinite(start)&&Number.isFinite(end)&&start<end?{start,end}:null;
+}
+
+export function calendarCurrentAt(range,now,status='',live=true){
+  return Boolean(range&&live&&!['done','skipped','closed','missed-attendance','ended-early'].includes(status)&&
+    now>=range.start&&now<range.end);
+}
+
+export function calendarCurrentAttributes(range,status='',{now=Date.now(),liveId=''}={}){
+  if(!range)return '';
+  const safeId=String(liveId).replace(/[&"<>]/g,char=>({'&':'&amp;','"':'&quot;','<':'&lt;','>':'&gt;'}[char]));
+  const live=liveId?` data-calendar-current-live="${safeId}"`:'';
+  const marker=calendarCurrentAt(range,now,status)?' data-calendar-current aria-current="time"':'';
+  return ` data-calendar-current-from="${range.start}" data-calendar-current-to="${range.end}"${live}${marker}`;
+}
+
 export const blockProgressLabels={done:'Done',focused:'Focused',partial:'Partly done',missed:'Missed',skipped:'Skipped',closed:'Batch closed'};
 
 export function calendarProgressLabel({status,finishedEarly,overrunMs}){

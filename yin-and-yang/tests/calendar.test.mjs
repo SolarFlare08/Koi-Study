@@ -5,8 +5,27 @@ import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTask
 import {actualScheduleSessions,stuckSwitchTaskId} from '../dist/focus-replay.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {loadRitualSchedules,ritualComplete} from '../dist/daily-rituals.js';
-import {calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
+import {calendarCurrentAt,calendarCurrentAttributes,calendarCurrentRange,calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
+
+test('the calendar glow follows exact boundaries and only the visible portion of overnight bookings',()=>{
+  const date=new Date('2026-12-20T12:00'),tomorrow=new Date('2026-12-21T12:00');
+  const start=+new Date('2026-12-20T23:30'),end=+new Date('2026-12-21T00:15');
+  const slot={start,end};
+  const first=calendarCurrentRange(slot,date),second=calendarCurrentRange(slot,tomorrow);
+  const combined=calendarCurrentRange(slot,date,0,1500);
+  assert.equal(calendarCurrentAt(first,start-1),false);
+  assert.equal(calendarCurrentAt(first,start),true);
+  assert.equal(calendarCurrentAt(first,second.start),false);
+  assert.equal(calendarCurrentAt(second,second.start),true);
+  assert.equal(calendarCurrentAt(combined,second.start),true);
+  assert.equal(calendarCurrentAt(second,end),false);
+  assert.equal(calendarCurrentAt(second,second.start,'done'),false);
+  assert.equal(calendarCurrentAt(second,second.start,'skipped'),false);
+  assert.equal(calendarCurrentAt(second,second.start,'',false),false);
+  assert.match(calendarCurrentAttributes(second,'',{now:second.start}),/aria-current="time"/);
+  assert.doesNotMatch(calendarCurrentAttributes(first,'',{now:end}),/aria-current="time"/);
+});
 
 test('a stuck switch keeps the booked focus and break, and records separate Actual spans after reload',()=>{
   const state=freshState(),day='2026-12-17',start=+new Date(day+'T10:00:00'),minute=60000;

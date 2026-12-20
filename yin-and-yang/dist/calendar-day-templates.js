@@ -1,6 +1,9 @@
-import {allDayEvents,calendarBlocks,calendarTaskBlock,calendarEventFromFields,shiftDay,timeValue} from './calendar.js';
-import {personalCalendarId,calendarColor} from './calendar-layers.js';
-import {dayKey,taskOccursOn,taskPriority,taskCalendarColor,taskType} from './state.js';
+import {allDayEvents,calendarBlocks,calendarTaskBlock,calendarEventFromFields,calendarEventOccurrences,eventOccurrenceDay,openFocusBlock,shiftDay,timeMinutes,timeValue} from './calendar.js';
+import {personalCalendarId,calendarColor,eventCalendarColor,eventCalendarId} from './calendar-layers.js';
+import {dayKey,taskOccursOn,taskPriority,taskCalendarColor,taskType,taskDisplayColor,taskEstimateOn} from './state.js';
+
+import {cleanTaskCopy} from './planner-data.js';
+import {calendarReadingTarget,readingTargetForBooking} from './calendar-reading.js';
 
 const dateFor=day=>new Date(day+'T12:00:00');
 export const validTemplateDay=day=>typeof day==='string'&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day)&&dayKey(dateFor(day))===day;
@@ -99,4 +102,82 @@ export function copyCalendarDay(template,day,indices,{tasks,projects,calendarEve
     if(task.blocks.length)task.time=task.blocks.shift().time;
   }
   return {tasks:tasksAdded,events,count:preview.length};
+}
+
+export function calendarDuplicateSource(state,{taskId,eventId,blockId,occurrence}){
+  if(!validTemplateDay(occurrence))return null;
+  if(eventId){
+    const source=state.calendarEvents.find(item=>item.id===eventId);
+    const event=source&&calendarEventOccurrences([source],dateFor(occurrence))
+      .find(item=>eventOccurrenceDay(item)===occurrence);
+    if(!event)return null;
+    const allDay=Boolean(event.day);
+    return {type:'event',title:event.title,event,allDay,day:occurrence,
+      time:allDay?'':timeValue(minute(new Date(event.start))),
+      duration:allDay?dayDistance(event.day,event.endDay):Math.max(60000,event.end-event.start),
+      color:eventCalendarColor(event,state.calendars)};
+  }
+  const task=state.tasks.find(item=>item.id===taskId);
+  const slot=task&&calendarTaskBlock(task,blockId,occurrence);
+  if(!slot)return null;
+  return {type:'task',title:task.text,task,slot,allDay:false,day:occurrence,
+    time:timeValue(minute(slot.start)),duration:slot.minutes*60000,
+    canLink:openFocusBlock({task,occurrence,taskDay:slot.taskDay}),
+    reading:readingTargetForBooking(state.calendarReadingTargets||[],task,blockId,occurrence),
+    color:taskDisplayColor(task,state.taskTypeCatalog)};
+}
+
+export function calendarDuplicatePlacement(source,day,time){
+  if(!source||!validTemplateDay(day)||!Number.isFinite(source.duration)||source.duration<=0)return null;
+  if(source.allDay)return {day,endDay:dayKey(shiftDay(dateFor(day),source.duration))};
+  if(typeof time!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))return null;
+  const start=+new Date(day+'T'+time);
+  if(!Number.isFinite(start)||timeValue(minute(new Date(start)))!==time)return null;
+  let end=start+source.duration;
+  if(source.type==='task'){
+    const finish=new Date(day+'T00:00');
+    finish.setMinutes(timeMinutes(time)+source.slot.minutes);
+    end=+finish;
+  }
+  return end>start?{day,start,end,time}:null;
+}
+
+export function createCalendarDuplicate(state,source,day,time,mode,makeId=()=>crypto.randomUUID()){
+  const placement=calendarDuplicatePlacement(source,day,time);
+  if(!placement)return null;
+  if(source.type==='event'){
+    const {title,description,location,bufferBefore,bufferAfter,flexibility,tentative,pinned}=source.event;
+    const event={id:'manual:'+makeId(),manual:true,title,description:description||'',
+      calendarId:source.event.manual?eventCalendarId(source.event,state.calendars):personalCalendarId,
+      color:source.event.manual?calendarColor(source.event.color):source.color,
+      ...(location?{location}:{}),...(bufferBefore?{bufferBefore}:{}),...(bufferAfter?{bufferAfter}:{}),
+      ...(flexibility?{flexibility:structuredClone(flexibility)}:{}),...(tentative?{tentative:true}:{}),
+      ...(pinned?{pinned:true}:{}),
+      ...(source.allDay?{day:placement.day,endDay:placement.endDay}:{start:placement.start,end:placement.end})};
+    return {changes:{calendarEvents:[...state.calendarEvents,event]},destination:{eventId:event.id,date:day}};
+  }
+  const {task,slot,reading}=source;
+  const carry=slot.flexibility?{flexibility:structuredClone(slot.flexibility)}:{};
+  let copy,blockId;
+  if(mode==='linked'){
+    if(!source.canLink)return null;
+    blockId=makeId();
+    const block={id:blockId,date:day,time,minutes:slot.minutes,...carry,
+      ...(slot.rhythm?{rhythm:slot.rhythm}:{}),...(slot.pinned?{pinned:true}:{}),
+      ...(slot.tentative?{tentative:true}:{}),...(task.repeat&&task.repeat!=='none'?{taskDay:slot.taskDay}:{})};
+    copy={...task,blocks:[...(task.blocks||[]),block]};
+  }else if(mode==='separate'){
+    copy=cleanTaskCopy(task,{title:task.text,subtasks:true,labels:true,references:true},makeId);
+    Object.assign(copy,{date:day,time,estimate:taskEstimateOn(task,slot.taskDay)||slot.minutes,
+      occurrenceMinutes:{[day]:slot.minutes},...carry,
+      ...(slot.rhythm?{bookingRhythm:slot.rhythm}:{}),...(slot.pinned?{pinnedOccurrences:[day]}:{}),
+      ...(slot.tentative?{tentativeOccurrences:[day]}:{})});
+    if(state.projects.some(project=>project.id===copy.projectId&&project.archived)){
+      copy.projectId='';copy.sectionId='';
+    }
+  }else return null;
+  const changes={tasks:mode==='linked'?state.tasks.map(item=>item===task?copy:item):[...state.tasks,copy]};
+  const target=reading&&calendarReadingTarget({...reading,taskId:copy.id,blockId:blockId||null,day:''});
+  if(target)changes.calendarReadingTargets=[...(state.calendarReadingTargets||[]),target];
+  return {changes,destination:{taskId:copy.id,blockId:blockId||null,date:day},target,addedTask:mode==='separate'?copy:null};
 }

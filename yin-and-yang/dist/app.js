@@ -90,7 +90,7 @@ import {taskReminderHeld,tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
 import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
 import {taskEstimateOn,taskScheduleOn} from './state.js';
-import {calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences,focusPlanAgendaRange} from './calendar.js';
+import {calendarCurrentAt,calendarCurrentAttributes,calendarCurrentRange,calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences,focusPlanAgendaRange} from './calendar.js';
 import {calendarRestBands,overlappingBlockGroups,setCalendarBookingRhythm} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,recordWaitingReply,waitingForRecord} from './task-readiness.js';
@@ -3369,6 +3369,7 @@ function render(){
   }
   if(calendarHistory!==state.history||calendarHistoryLength!==state.history.length)syncCalendarProgress(clock.getTime());
   if(workspace==='calendar'&&scheduleLayer!=='planned')updateActualCalendar(clock);
+  syncCurrentCalendarBlocks(clock.getTime());
   if(activePanel==='calendar-block')updateBlockPreview(clock.getTime());
   $('#extend-running-block').hidden=workspace!=='focus'||!canExtendCalendarTimer(state,blockExtensionMinutes*60000,clock.getTime());
   const running=t.status==='running';
@@ -9278,6 +9279,21 @@ function syncCalendarProgress(now){
     }
   }
 }
+let calendarHighlightSecond=-1;
+function syncCurrentCalendarBlocks(now){
+  const second=Math.floor(now/1000);
+  if(second===calendarHighlightSecond)return;
+  calendarHighlightSecond=second;
+  for(const block of app.querySelectorAll('[data-calendar-current-from]')){
+    const {calendarCurrentFrom,calendarCurrentTo,calendarCurrentLive,blockStatus,attendanceStatus}=block.dataset;
+    const status=attendanceStatus==='missed'?'missed-attendance':attendanceStatus==='early'?'ended-early':blockStatus;
+    const live=!calendarCurrentLive||state.timer.id===calendarCurrentLive&&['running','overtime'].includes(state.timer.status);
+    const current=calendarCurrentAt({start:Number(calendarCurrentFrom),end:Number(calendarCurrentTo)},now,status,live);
+    if(block.hasAttribute('data-calendar-current')===current)continue;
+    block.toggleAttribute('data-calendar-current',current);
+    if(current)block.setAttribute('aria-current','time');else block.removeAttribute('aria-current');
+  }
+}
 function shownCalendarEvents(){
   return workspace==='calendar'?visibleCalendarEvents(state.calendarEvents,state.calendars,state.hiddenCalendars):state.calendarEvents;
 }
@@ -9350,8 +9366,17 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const length=visibleEnd-visibleStart;
   const timeline=!mini&&workspace==='calendar';
   const placement=`--start:${visibleStart};--length:${visibleEnd-visibleStart};--lane:${lane};--lanes:${lanes};`;
-  if(block.ritual)return `<div class="calendar-block calendar-ritual-block" ${block.overlapping?'data-overlap':''} style="${placement}">${renderDailyRituals(dayKey(date),[block.ritual],false)}</div>`;
+  if(block.ritual){
+    const day=dayKey(date),start=shiftDay(date,0),end=shiftDay(date,0);
+    start.setMinutes(block.start);end.setMinutes(block.end);
+    const done=ritualComplete(block.ritual,state.dailyRituals[day]?.[block.ritual],journal.completedAt(day));
+    const current=done?'':calendarCurrentAttributes(calendarCurrentRange({start,end},date));
+    return `<div class="calendar-block calendar-ritual-block" ${block.overlapping?'data-overlap':''}${current} style="${placement}">${renderDailyRituals(day,[block.ritual],false)}</div>`;
+  }
   const slot=block.event||calendarTaskBlock(task,blockId,occurrence);
+  const fromMinute=mini?block.start+clipOffset:Math.max(0,visibleStart-(block.nextDay?1440:0));
+  const toMinute=mini?fromMinute+length:block.nextDay?visibleEnd-1440:Math.max(1440,visibleEnd);
+  const currentRange=calendarCurrentRange(slot,date,fromMinute,toMinute);
   const time=calendarBlockTimeLabel(block,slot);
   const name=block.event?block.event.title:task.text;
   const endsTomorrow=task&&slot&&slot.end>shiftDay(date,1);
@@ -9391,7 +9416,7 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
     const status=state.eventAttendance.find(item=>item.id===attendanceId(block.event.id,day))?.status;
     const detail=[time,tentativeLabel,status&&attendanceStatuses[status]].filter(Boolean).join(' · ');
     const eventDensity=timeline?timelineBlockAttributes(length,name,detail,block.overlapping):density;
-    return `<button type="button" class="calendar-block ${block.event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(block.event,placement)} data-calendar-event="${escape(block.event.id)}" data-event-day="${day}"${nextDayAttrs}${eventDensity}${group}${tentative?' data-tentative':''}${status?` data-attendance-status="${status}"`:''} aria-haspopup="dialog" title="${escape(name)} · ${escape(detail)}${overlap}" aria-label="${escape(name)}, ${escape(detail)}, ${block.event.manual?'event':'imported event'}${overlap}"><strong>${tentative?tentativeBadge():''}${escape(name)}</strong><span class="calendar-block-time">${escape(detail)}</span>${handles}</button>`;
+    return `<button type="button" class="calendar-block ${block.event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(block.event,placement)} data-calendar-event="${escape(block.event.id)}" data-event-day="${day}"${calendarCurrentAttributes(currentRange,status==='missed'?'missed-attendance':status==='early'?'ended-early':'')}${nextDayAttrs}${eventDensity}${group}${tentative?' data-tentative':''}${status?` data-attendance-status="${status}"`:''} aria-haspopup="dialog" title="${escape(name)} · ${escape(detail)}${overlap}" aria-label="${escape(name)}, ${escape(detail)}, ${block.event.manual?'event':'imported event'}${overlap}"><strong>${tentative?tentativeBadge():''}${escape(name)}</strong><span class="calendar-block-time">${escape(detail)}</span>${handles}</button>`;
   }
   const title=[task.text,tentativeLabel,task.optional?'Optional':'',date.toLocaleDateString([],{weekday:'long'}),time,midnightHint].filter(Boolean).join(', ');
   const done=!openFocusBlock(block);
@@ -9405,7 +9430,7 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const shade=`--focus-fill-minutes:${fill};--focus-fill:${100*fill/length}%;`;
   const hover=[name,tentativeLabel,task.optional?'Optional':'',time,deadlineStatus,rhythm,midnightHint,slot?.pinned?'Pinned':'',overlap?'Overlap':'',...(links||[])].filter(Boolean).join(' · ');
   const hoverText=[hover,focusText,progress.finishedEarly||progress.overrunMs?progressLabel:'',timingText].filter(Boolean).join(' · ');
-  return `<button type="button" draggable="${!pinned&&!block.nextDay}"${overnightAttrs}${nextDayAttrs} class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(taskDisplayColor(task),placement+shade)}${density}${group} ${tentative?'data-tentative':''} ${late?'data-deadline-late':''} ${pinned?'data-study-pinned':''} ${task.optional?'data-optional':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}" data-block-label="${label}" data-block-hover="${escape(hover)}" ${timingText?`data-block-timing="${timingText}"`:''} data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText),timingText].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
+  return `<button type="button" draggable="${!pinned&&!block.nextDay}"${overnightAttrs}${nextDayAttrs} class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(taskDisplayColor(task),placement+shade)}${density}${group} ${tentative?'data-tentative':''} ${late?'data-deadline-late':''} ${pinned?'data-study-pinned':''} ${task.optional?'data-optional':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}"${calendarCurrentAttributes(currentRange,progress.status)} data-block-label="${label}" data-block-hover="${escape(hover)}" ${timingText?`data-block-timing="${timingText}"`:''} data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText),timingText].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
     <i class="calendar-focus-fill" aria-hidden="true"></i>${restBands}${late?'<i class="calendar-deadline-edge" aria-hidden="true"></i>':''}<strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${late?'<span class="calendar-deadline-flag" aria-hidden="true">!</span>':''}${tentative?tentativeBadge():''}${continuation}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span>${timingBadge}<span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
 }
 
@@ -9843,7 +9868,13 @@ function actualBlockMarkup(block,columnDay){
   const note=session.checkedOff?'Checked off':session.manuallyLogged?'Logged task':session.previewCorrection?'Preview':segment.reason==='stuck'?'Switched focus':segment.action==='overtime'?'Overtime':session.estimated?'Estimated':session.live==='running'?'In progress':session.live==='paused'?'Paused':session.outcome==='skipped'?(rest?'Ended early':'Skipped'):rest?'Rest':'Focus';
   const from=block.actualEntry?.from??segment.at,to=block.actualEntry?.to??segment.end;
   const label=`${title}, ${replayClock(from)} to ${replayClock(to)}, ${note}`;
-  return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"
+  const active=['running','overtime'].includes(session.live)&&segment.end===session.finishedAt&&
+    to===segment.end&&state.timer.id===session.id;
+  // Only the live segment at the current date can follow the clock in Actual time.
+  const liveDate=new Date(columnDay+'T12:00:00');
+  const liveDay=start>=1440?shiftDay(liveDate,1):liveDate;
+  const liveRange=active&&calendarCurrentRange({start:from,end:+shiftDay(liveDay,1)},liveDay);
+  return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"${calendarCurrentAttributes(liveRange,'',{liveId:session.id})}
     ${calendarOverlapAttributes(block.overlapGroup,title)}
     ${session.previewCorrection?'data-replay-preview':''}
     ${editable?'data-checkoff-edit':''}
