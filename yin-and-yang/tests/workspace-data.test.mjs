@@ -1540,6 +1540,28 @@ test('Reading keeps standalone library books, fractional reviews and rereads in 
   assert.equal(edit.changes.finishedBooks[0].rating,6);
 });
 
+test('Reading favorites survive backups, archives, finished-book edits and duplicate merges',()=>{
+  const state=freshState();
+  const apply=edit=>{assert.ok(!edit.error,edit.error);Object.assign(state,edit.changes);return edit.bookId;};
+  state.finishedBooks.push({id:'review',title:'Finished',author:'',finishedOn:'2026-11-16',rating:5});
+  const [derived]=readingShelf(state.dailyRituals,state.readingNotes,state.finishedBooks,state.libraryBooks);
+  const favorite=id=>state.libraryBooks.find(book=>book.id===id)?.favorite===true;
+  apply(manageShelfBook(state,derived.id,'favorite'));
+  assert.equal(favorite(derived.id),true);
+  Object.assign(state,readBackup(JSON.stringify(createBackup(state,memoryStorage(),[]))).state);
+  assert.equal(favorite(derived.id),true);
+  apply(manageShelfBook(state,derived.id,'archive'));
+  assert.equal(favorite(derived.id),true);
+  apply(manageShelfBook(state,derived.id,'restore'));
+  const renamed=apply(editFinishedBook(state,'review',{title:'Renamed'}));
+  assert.equal(favorite(renamed),true);
+  const other=apply(saveLibraryBook(state,'',{title:'Duplicate'}));
+  const kept=apply(mergeShelfBooks(state,renamed,other));
+  assert.equal(favorite(kept),true);
+  apply(manageShelfBook(state,kept,'favorite'));
+  assert.equal(favorite(kept),false);
+});
+
 test('renaming a library book moves its annotations, collections and linked notes',()=>{
   const state=freshState();
   const added=saveLibraryBook(state,'',{title:'Old title',status:'want'});

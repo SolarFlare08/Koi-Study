@@ -32,6 +32,7 @@ export function loadLibraryBooks(value){
       ...(Number.isInteger(item.cutoff)&&item.cutoff>0?{cutoff:item.cutoff}:{}),
       ...(cleanText(item.lender,120)?{lender:cleanText(item.lender,120),returnBy:validReadingDay(item.returnBy)?item.returnBy:''}:{}),
       ...(item.archived===true?{archived:true}:{}),
+      ...(item.favorite===true?{favorite:true}:{}),
       ...(Number.isSafeInteger(item.shelfOrder)&&item.shelfOrder>=0?{shelfOrder:item.shelfOrder}:{})});
   }
   return [...books.values()];
@@ -303,6 +304,7 @@ export function mergeShelfBooks(state,sourceId,targetId){
   }
   const libraryBooks=(state.libraryBooks||[]).filter(item=>item.id!==sourceId&&item.id!==targetId);
   if(target.library||source.library)libraryBooks.push({...source.library,...target.library,id:targetId,title:target.title,author:target.author,
+    ...(source.library?.favorite||target.library?.favorite?{favorite:true}:{}),
     totalPages:target.library?.totalPages||source.library?.totalPages||null});
   return {bookId:targetId,changes:{...calendarReadingIdentityChanges(state,sourceId,targetId),dailyRituals,readingNotes,stickyNotes,finishedBooks,gardenGrowth,libraryBooks,
     readingCollections:relinkReadingCollections(state.readingCollections,sourceId,targetId)}};
@@ -430,6 +432,10 @@ export function manageShelfBook(state,id,action,targetId){
   }
   if(action==='archive'||action==='restore'){
     update(book,{archived:action==='archive'});
+    return {bookId:id,changes:{libraryBooks}};
+  }
+  if(action==='favorite'){
+    update(book,{favorite:!book.library?.favorite});
     return {bookId:id,changes:{libraryBooks}};
   }
   if(action==='move'||action==='place'){
@@ -638,6 +644,7 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
           <button type="button" data-reading-filter="reading" aria-pressed="false">Reading</button>
           <button type="button" data-reading-filter="want" aria-pressed="false">Want to read</button>
           <button type="button" data-reading-filter="finished" aria-pressed="false">Finished</button>
+          <button type="button" data-reading-filter="favorites" aria-pressed="false"><span aria-hidden="true">♥</span> Favorites</button>
           <button type="button" data-reading-filter="archived" aria-pressed="false">Archived</button>
           <button type="button" data-reading-filter="borrowed" aria-pressed="false">Borrowed</button>
         </div>
@@ -939,7 +946,8 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
     if(!collections.hidden)collections.innerHTML=collectionMarkup(all);
     const finishedOn=book=>[book.finished?.finishedOn||'',...(book.finished?.rereads||[]).map(item=>item.finishedOn)].sort().at(-1);
     const last=book=>[book.entries[0]?.date||'',book.library?.addedOn||'',finishedOn(book)].sort().at(-1);
-    const books=members.filter(book=>(filter==='borrowed'?book.library?.lender:filter==='archived'?book.library?.archived:!book.library?.archived&&(filter==='all'||bookStatus(book)===filter))&&normalized(`${book.title} ${book.author}`).includes(query));
+    const books=members.filter(book=>(filter==='borrowed'?book.library?.lender:filter==='archived'?book.library?.archived:!book.library?.archived&&
+      (filter==='all'||filter==='favorites'&&book.library?.favorite||bookStatus(book)===filter))&&normalized(`${book.title} ${book.author}`).includes(query));
     books.sort((a,b)=>{
       if(sort.value==='shelf')return room?0:shelfOrder(a,b);
       if(sort.value==='title')return a.title.localeCompare(b.title)||a.author.localeCompare(b.author);
@@ -959,10 +967,10 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
       const status=borrowedReturnStatus(book.library,now),day=book.library?.returnBy;
       const due=status?`${status==='overdue'?'Overdue since':'Due'} ${formatDay(day)}${status==='week'?' · This week':''}`:'';
       const rating=book.finished?.rating?`${book.finished.rating}/5 · ${tierBadges[ratingTier(book.finished.rating)].label}`:'';
-      const label=[book.title,book.author,rating,due].filter(Boolean).join(' · ');
+      const label=[book.title,book.author,rating,book.library?.favorite?'Favorite':'',due].filter(Boolean).join(' · ');
       return `<div class="reading-spine-item" style="--book-width:${spineWidth(book)}px"><button type="button" class="reading-spine-button" ${bookAttributes(book)} data-reading-book="${escape(book.id)}"
         ${status?`data-loan-due="${status}"`:''} draggable="${arranged}" aria-label="${escape(label)}" aria-haspopup="dialog">
-        <span class="reading-spine"><span>${escape(book.title)}</span>${tierBadge(ratingTier(book.finished?.rating))}
+        <span class="reading-spine"><span>${escape(book.title)}</span>${book.library?.favorite?'<i class="reading-spine-favorite" aria-hidden="true">♥</i>':''}${tierBadge(ratingTier(book.finished?.rating))}
           ${status?`<time class="reading-return-date" datetime="${escape(day)}" title="${escape(due)}">${escape(shelfDateFormat.format(new Date(day+'T12:00:00')))}</time>`:''}</span>
         <span class="reading-spine-preview" aria-hidden="true"></span></button>
         ${book.finished?'':`<button type="button" class="reading-spine-log" data-quick-reading-log="${escape(book.id)}"
@@ -976,7 +984,7 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
             aria-label="Edit ${bookendDesigns[book.bookend.kind].name} bookend, shelf ${row+1}, slot ${index+1}">${bookendArt(book.bookend.kind,book.bookend.facing)}</button>`:
           book&&!book.library?.archived?bookMarkup(book):''}</div>`;
       }).join('')}</div>`).join(''):books.map(bookMarkup).join('')||
-      `<p>${query?'No books match your search.':filter!=='all'?'No books on this shelf yet.':'Add a book to start your library.'}</p>`;
+      `<p>${query?'No books match your search.':filter==='favorites'?'Open a book and select Favorite to add it here.':filter!=='all'?'No books on this shelf yet.':'Add a book to start your library.'}</p>`;
     if(!details.open)return;
     if(review){
       details.dataset.tier='unrated';
@@ -1013,6 +1021,7 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
       ${current.finished?'':readingPlanMarkup(current,readingPlanOffset)}
       ${current.library?.lender?`<div class="reading-resume"><strong>Borrowed from ${escape(current.library.lender)}</strong><span>${current.library.returnBy?(current.library.returnBy<readingDay()?'Overdue since ':'Due ')+formatDay(current.library.returnBy):'No return date'}</span><button type="button" data-shelf-action="return">Mark returned</button></div>`:''}
       <div class="reading-note-actions reading-shelf-actions">
+        <button type="button" class="reading-favorite-toggle" data-shelf-action="favorite" aria-pressed="${Boolean(current.library?.favorite)}"><span aria-hidden="true">${current.library?.favorite?'♥':'♡'}</span> Favorite</button>
         <button type="button" data-shelf-action="${current.library?.archived?'restore':'archive'}">${current.library?.archived?'Restore to shelf':'Archive book'}</button>
         ${index<0?'':moveButton(-1,'Move left')+moveButton(1,'Move right')}
       </div>
@@ -1145,6 +1154,7 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
   root.querySelector('#reading-calendar').addEventListener('click',openCalendar);
   const bookButtonFor=id=>[...list.querySelectorAll('[data-reading-book]')].find(button=>button.dataset.readingBook===id);
   function changeShelf(action,target){
+    if(action==='favorite'&&!saveEditorDrafts())return false;
     const room=activeRoom();
     const arranging=action==='move'||action==='place';
     const result=room?.books.includes(selected)&&arranging?changeRoom(room,selected,action,target):manageBook(selected,action,target);
@@ -1152,8 +1162,14 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
     if(action==='move'||action==='place'){
       sort.value='shelf';
       if(action==='place'){filter='all';search.value='';}
-    }else details.close();
+    }else if(action!=='favorite')details.close();
     render();
+    if(action==='favorite'){
+      const favorite=history.querySelector('[data-shelf-action="favorite"]');
+      status.textContent=favorite?.getAttribute('aria-pressed')==='true'?'Book added to Favorites.':'Book removed from Favorites.';
+      favorite?.focus({preventScroll:true});
+      return true;
+    }
     status.textContent={return:'Book marked returned.',move:'Shelf order saved.',place:'Book placed.',archive:'Book archived.',restore:'Book restored.',delete:'Book deleted.'}[action];
     return true;
   }

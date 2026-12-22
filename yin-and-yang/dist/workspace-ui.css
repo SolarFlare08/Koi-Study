@@ -732,6 +732,26 @@
   #app :is(#calendar-panel,#mini-calendar) [data-calendar-current] { border-color: Highlight; }
 }
 
+/* Fade the colored surfaces only; preserve text, priority borders and status badges. */
+#app :is(#calendar-panel,#mini-calendar) [data-calendar-past="recent"] { --past-wash: 22%; --past-fill: .85; }
+#app :is(#calendar-panel,#mini-calendar) [data-calendar-past="earlier"] { --past-wash: 40%; --past-fill: .7; }
+#app :is(#calendar-panel,#mini-calendar) [data-calendar-past="older"] { --past-wash: 58%; --past-fill: .55; }
+#app :is(#calendar-panel,#mini-calendar) [data-calendar-past]:is(:hover,:focus-within,[aria-pressed="true"]) {
+  --past-wash: 0%; --past-fill: 1;
+}
+#app :is(#calendar-panel,#mini-calendar) [data-calendar-past][data-calendar-current-to]:is(.calendar-block,.planner-event,.planner-month-event),
+#app #calendar-panel #calendar-grid[data-schedule-overlay] .calendar-day > .calendar-block[data-calendar-past],
+#app :is(#calendar-panel,#mini-calendar) [data-calendar-past] .daily-ritual {
+  --past-surface: color-mix(in srgb,var(--surface-field) var(--past-wash),transparent);
+  background-image: linear-gradient(var(--past-surface),var(--past-surface));
+}
+#app :is(#calendar-panel,#mini-calendar) .calendar-block[data-calendar-past] > .calendar-focus-fill {
+  opacity: var(--past-fill);
+}
+@media (forced-colors: active) {
+  #app :is(#calendar-panel,#mini-calendar) [data-calendar-past] { --past-wash: 0%; --past-fill: 1; }
+}
+
 @media (forced-colors: active) {
   #app :is(#workspace-tabs,#calendar-panel,#today-dashboard,.panel,.sky) :is(button,input,select,textarea,summary):focus-visible { outline-color: Highlight; }
   #app :is(#workspace-tabs,#calendar-panel,#today-dashboard,.sky) button[aria-pressed="true"] { border: 2px solid Highlight; }

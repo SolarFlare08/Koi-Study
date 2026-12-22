@@ -1304,6 +1304,7 @@ export const helpTopics = [
       'Choose Shelf order to use multiple shelves. Books in adjacent slots sit flush. Spine thickness follows the page count and uses 350 pages for sizing when the count is missing. Leave an empty slot when you want a gap. Drag a spine into any slot, or open Place on shelf in book details to choose a shelf and slot on touch screens. Dragging onto another book swaps their positions. Add shelf makes another row.',
       'In Shelf order, choose Add bookend and select a design and an empty slot. Click a placed bookend to move, mirror, or remove it.',
       'Open a book and choose Archive book to move it to Archived. Restore to shelf brings it back. Delete book asks you to confirm before removing the book, its reading records, and its Garden lantern.',
+      'Open any book and select Favorite to mark it with a heart on its spine. Select Favorite again to remove the heart. Choose the Favorites filter to show only your favorite books in the current library room. The main library includes favorites from every collection. Archived favorites keep their heart and return to Favorites when restored.',
       'Choose Find pages on Open Library in the book editor. Search by title and author for a typical page count or use ISBN for a specific edition. Select a result and save. You can enter pages manually.',
       'In an unfinished book, use Edit library entry to change its information or shelf, or Mark book finished to move it to Finished.',
       'If a typo split a book, open the duplicate and choose `Merge duplicate book`. Pick the book you want to keep. Logs, chapter notes, and sticky links move there. If both are finished, their review text is combined and the kept book’s completion and lantern take priority.',
@@ -1313,7 +1314,7 @@ export const helpTopics = [
       'Use `Resume chapter note draft` for a new note or `Resume note draft` next to an existing one. The draft and text cursor return after closing or refreshing. Choose `Discard draft` to go back to the saved version.',
       'Use Calendar and the daily Annotate item to add your next log or goal. Ctrl+K can also find a book and open its history directly.'],
     tip:'Your library saves to this browser profile and site address. If books are missing after switching ports or browsers, reopen the original address and export a backup from there.',
-    action:'reading', actionLabel:'Open Reading', related:['reading-week-plan','reading-collections','chapter-reviews','reading-discussion','finished-books','reading-goal','search']
+    action:'reading', actionLabel:'Open Reading', related:['reading-week-plan','reading-collections','chapter-reviews','reading-discussion','finished-books','reading-goal','search'], keywords:'favorite favourites favorites heart shelf filter library book'
   },
   {
     id:'reading-collections', group:'Reading & journal', title:'Arrange and decorate Reading Library rooms',
