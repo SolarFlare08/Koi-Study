@@ -790,3 +790,22 @@
 .sidebar-size-handle:is(:hover,:focus-visible,[data-resizing])::before { background: var(--surface-accent); }
 #app:is(.focus-view,.evening-view) .sidebar-size-handle[data-sidebar-size="garden"] { visibility: hidden; }
 
+#app[data-workspace="calendar"] #calendar-panel [data-calendar-task-title] { cursor: text; }
+#calendar-panel .calendar-inline-rename {
+  position: absolute; z-index: 12; display: flex; align-items: center; gap: 4px;
+  padding: 4px; border: 1px solid var(--surface-accent); border-radius: 8px;
+  background: var(--surface-paper); color: var(--surface-ink); box-shadow: 0 4px 16px #14282040;
+}
+#calendar-panel .calendar-inline-rename input {
+  flex: 1; min-width: 0; width: 100%; min-height: 29px; padding: 5px 7px;
+  border: 1px solid var(--surface-control-line); border-radius: 5px;
+  color: var(--surface-ink); background: var(--surface-field); font-size: 12px; outline-offset: 1px;
+}
+#calendar-panel .calendar-inline-rename button {
+  flex: none; display: grid; place-items: center; width: 29px; height: 29px;
+  border: 1px solid var(--surface-control-line); border-radius: 5px; font-size: 15px;
+}
+#calendar-panel .calendar-inline-rename button[type="submit"] {
+  background: var(--surface-button); color: var(--surface-button-ink,var(--surface-field));
+}
+

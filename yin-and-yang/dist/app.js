@@ -69,6 +69,7 @@ import {installPostcardViewpoints} from './postcard-viewpoints.js';
 import {dailyRitualMarkup,loadRitualSchedules,ritualComplete,rituals,scheduledRituals} from './daily-rituals.js';
 import {createGardenAudio,soundChannels,completionSounds} from './garden-audio.js';
 import {installSidebarSizes,loadSidebarLayout} from './sidebar-layout.js';
+import {installCalendarInlineRename} from './calendar-inline-rename.js';
 import {createSpotifyEmbed,spotifyPath} from './spotify-embed.js';
 import {createYouTubeEmbed,youtubeContent,youtubeLinks} from './youtube-embed.js';
 import {blockingScheduleUndo,captureAddedTask,captureTaskChange,captureCalendarChange,groupScheduleUndos,restoreDeletedTask,restoreActiveTask,undoDate,undoEventTime,undoSlot,withUndoDetails} from './task-undo.js';
@@ -186,6 +187,10 @@ let calendarAnchor=null,calendarExit=null,menuTaskId=null,menuAnchor=null,taskCo
 const plannerDateCount=43;
 let plannerDays=[],plannerColumnWidth=0,plannerOffset=0,plannerVisibleRange='',plannerScrollEnd;
 let dragOffset=0,workspace='focus';
+const calendarInlineRename=installCalendarInlineRename({calendar:calendarPanel,host:calendarPanel,
+  enabled:()=>workspace==='calendar'&&scheduleLayer!=='actual'&&!activePanel&&taskMenu.hidden&&!$('.brush-active'),
+  getTask:id=>state.tasks.find(task=>task.id===id),saveTitle:saveCalendarInlineTitle,notify:toast,
+  onSaved:({undo,text})=>confirmChange('Task renamed.',undo,`Renamed ${text}`)});
 let capturePointer=null,nativeNotes=[],captureApiAvailable=true,syncingCaptures=false;
 let activeCaptureContext;
 let captureDraft;
@@ -1198,6 +1203,7 @@ desktopTasks.addEventListener('change',()=>setTaskSidebar(workspace==='focus'&&p
 
 function showWorkspace(next){
   if(next!=='reading'&&reading.close()===false)return;
+  if(next!=='calendar')calendarInlineRename.close();
   if(next!=='calendar')todayCalendarReturn=null;
   if(next!=='calendar'&&calendarOverlapSelection)clearCalendarOverlap();
   if(workspace==='planner'&&next!=='planner')planner.leaveProjectVisit();
@@ -9562,11 +9568,24 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const hover=[name,tentativeLabel,almost?'Almost finished':'',task.optional?'Optional':'',time,deadlineStatus,rhythm,midnightHint,slot?.pinned?'Pinned':'',overlap?'Overlap':'',...(links||[])].filter(Boolean).join(' · ');
   const hoverText=[hover,focusText,progress.finishedEarly||progress.overrunMs?progressLabel:'',timingText].filter(Boolean).join(' · ');
   return `<button type="button" draggable="${!pinned&&!block.nextDay}"${overnightAttrs}${nextDayAttrs} class="calendar-block${task.priority?' calendar-priority':''}${done?' calendar-done':''}" data-priority="${taskPriority(task)}" ${taskColorAttributes(taskDisplayColor(task),placement+shade)}${density}${group} ${tentative?'data-tentative':''} ${late?'data-deadline-late':''} ${pinned?'data-study-pinned':''} ${task.optional?'data-optional':''} ${almost?'data-almost-finished':''} data-important="${important}" data-task="${escape(task.id)}" data-block="${escape(blockId)}" data-occurrence="${occurrence}" data-task-day="${escape(block.taskDay)}" data-block-status="${progress.status}"${calendarCurrentAttributes(currentRange,progress.status)} data-block-label="${label}" data-block-hover="${escape(hover)}" ${timingText?`data-block-timing="${timingText}"`:''} data-focus-span="${length}" data-focus-offset="${offset}" ${progress.finishedEarly?'data-finished-early':''} ${progress.overrunMs?'data-focus-overrun':''} aria-label="${[label,progressLabel,escape(focusText),timingText].filter(Boolean).join(', ')}" aria-haspopup="dialog" title="${escape(hoverText)}">
-    <i class="calendar-focus-fill" aria-hidden="true"></i>${restBands}${late?'<i class="calendar-deadline-edge" aria-hidden="true"></i>':''}<strong>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${late?'<span class="calendar-deadline-flag" aria-hidden="true">!</span>':''}${tentative?tentativeBadge():''} ${continuation}${almostFinishedBadge(task,slot?.taskDay||occurrence,true)}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span>${timingBadge}<span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
+    <i class="calendar-focus-fill" aria-hidden="true"></i>${restBands}${late?'<i class="calendar-deadline-edge" aria-hidden="true"></i>':''}<strong data-calendar-task-title>${pinned?`<span class="study-block-pin-icon" aria-hidden="true">${icon('pin')}</span>`:''}${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${late?'<span class="calendar-deadline-flag" aria-hidden="true">!</span>':''}${tentative?tentativeBadge():''} ${continuation}${almostFinishedBadge(task,slot?.taskDay||occurrence,true)}${escape(task.text)}</strong><span class="calendar-block-time">${escape(time)}</span>${timingBadge}<span class="calendar-block-state" ${progressLabel?'':'hidden'}>${progressLabel}</span>${handles}</button>`;
 }
 
 function renderCalendar(){
   planner.render();
+  calendarInlineRename.position();
+}
+function saveCalendarInlineTitle(id,original,text){
+  const task=state.tasks.find(item=>item.id===id);
+  if(!task)return {error:'This task is no longer available.'};
+  const latest=loadState(storage).tasks.find(item=>item.id===id);
+  if(task.text!==original||latest?.text!==original)return {error:'This task changed in another window. Cancel and reopen its title to edit the latest version.'};
+  const finish=captureTaskChange(task,['text']);
+  task.text=text;
+  const undo=withUndoDetails(finish(),[{title:'Task name',before:original,after:text}]);
+  if(!persist()){undo?.(state);return {error:'Could not save the task name.'};}
+  refreshTasks();
+  return {undo,text};
 }
 installBatchMove({button:$('#calendar-batch'),getState:()=>state,visibleTasks:()=>planner.calendarTasks(),visibleEvents:shownCalendarEvents,startDay:leadingPlannerDay,notify:confirmChange,
   reasonField:moveReasonField(),compare:compareCalendarMove,comparisonMarkup:moveDayMarkup,
@@ -10376,7 +10395,7 @@ function renderPlannerDays(now=new Date()){
     const header=`${heading}${dailyTotals}${overlapButton}${actual||create&&state.hiddenCalendars.includes('tasks')?'':renderDailyRituals(key)}${create?subscriptionRenewalsMarkup(date):''}${create||allDay.length||imports.length?`<div class="calendar-all-day" ${create?`data-calendar-all-day-create="${key}"`:''}>
       ${create?`<button type="button" class="calendar-all-day-new" data-calendar-all-day-create="${key}" aria-label="Add an all-day event on ${dayLabel}">+</button>`:''}${allDay.map(task=>{
         const links=taskLinks?.get(task.id),almost=taskAlmostFinished(task,key);
-        return `<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(taskDisplayColor(task))} ${task.optional?'data-optional':''} ${almost?'data-almost-finished':''} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${almost?', almost finished':''}${task.optional?', optional':''}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,almost?'Almost finished':'',task.optional?'Optional':'',...(links||[])].filter(Boolean).join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${almostFinishedBadge(task,key,true)}${escape(task.text)}</button>`;
+        return `<button type="button" class="calendar-all-day-task${taskStatus(task,date)==='done'?' all-day-done':''}" ${taskColorAttributes(taskDisplayColor(task))} ${task.optional?'data-optional':''} ${almost?'data-almost-finished':''} data-important="${taskPriority(task)===1}" aria-label="${escape(task.text)}${almost?', almost finished':''}${task.optional?', optional':''}${taskPriority(task)===1?', important':''}${links?.size?', linked work':''}" data-task="${escape(task.id)}" data-occurrence="${key}" title="${escape([task.text,almost?'Almost finished':'',task.optional?'Optional':'',...(links||[])].filter(Boolean).join(' · '))}">${links?.size?'<span class="calendar-linked-indicator" aria-hidden="true">↳</span>':''}${almostFinishedBadge(task,key,true)}<span data-calendar-task-title>${escape(task.text)}</span></button>`;
       }).join('')}${imports.map(event=>`<button type="button" class="calendar-all-day-task ${event.manual?'manual-event':'imported-block'}" ${calendarEventAppearance(event)} data-calendar-event="${escape(event.id)}" data-event-day="${eventOccurrenceDay(event)}" title="${escape(event.title)}">${escape(event.title)}</button>`).join('')}</div>`:''}`;
     let planned=actual?[]:plannedOn(date,nearbyEvents),dayEnd=1440;
     if(canvas&&planned.some(block=>block.task&&!block.continues&&block.end===1440)){

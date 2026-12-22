@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.63',date:'2026-12-21',title:'Rename Calendar tasks inline',changes:[
+    'Double-click a task title or focus a Calendar task block and press F2 to rename it in place. Enter saves, Escape cancels, and Undo restores the original title. Linked bookings and recurring occurrences share the updated task name.'
+  ]},
   {version:'7.1.62',date:'2026-12-21',title:'Remember sidebar widths and collapsed sections',changes:[
     'Resize the Garden task sidebar, Planner navigation, Calendars sidebar, and Calendar task shelf using their edge grips or arrow keys. Their widths and the main open or collapsed sections are remembered after reopening, and travel with Settings backups.'
   ]},
