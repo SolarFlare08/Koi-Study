@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import {customCalendarColor,eventColorAttributes,calendarCatalog,calendarSlotMinute,calendarTheme,eventCalendarColor,loadCalendars,visibleCalendarEvents} from '../dist/calendar-layers.js';
 import {scheduledRituals} from '../dist/daily-rituals.js';
 import {loadSoundSettings,completionSounds} from '../dist/garden-audio.js';
+import {loadSidebarLayout} from '../dist/sidebar-layout.js';
 import {calendarAllDayTasks,calendarBlocks,calendarEventFromFields,calendarTaskBlock,focusTaskQueue} from '../dist/calendar.js';
 import {captureCalendarDay,copyCalendarDay,loadDayTemplates,previewCalendarDay} from '../dist/calendar-day-templates.js';
 import {loadProjectResources} from '../dist/project-planning.js';
@@ -1539,6 +1540,19 @@ test('Reading keeps standalone library books, fractional reviews and rereads in 
   const edit=editFinishedBook(restored,'review',{title:'The personal library',rating:6,totalPages:410});
   assert.equal(edit.changes.libraryBooks[0].id,edit.bookId);
   assert.equal(edit.changes.finishedBooks[0].rating,6);
+});
+
+test('sidebar widths and collapsed sections round-trip through settings and backups',()=>{
+  const state=freshState();
+  assert.equal(state.settings.sidebarLayout.gardenOpen,null);
+  const layout=loadSidebarLayout({widths:{garden:455,planner:999,calendars:260,shelf:315,extra:390},
+    gardenOpen:false,gardenDone:true,gardenUpcoming:true,plannerCompact:true,calendarCollapsed:true,shelfOpen:true,
+    plannerFolded:['today','overdue','today',null]});
+  assert.deepEqual(layout.widths,{garden:455,planner:420,calendars:260,shelf:315});
+  assert.deepEqual(layout.plannerFolded,['today','overdue']);
+  state.settings.sidebarLayout=layout;
+  assert.deepEqual(loadState({getItem:()=>JSON.stringify(state)}).settings.sidebarLayout,layout);
+  assert.deepEqual(readBackup(JSON.stringify(createBackup(state,memoryStorage(),[]))).state.settings.sidebarLayout,layout);
 });
 
 test('task completion sound choices are opt-in and round-trip through backups',()=>{

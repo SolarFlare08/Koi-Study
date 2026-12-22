@@ -273,12 +273,14 @@ export const helpTopics = [
     summary:'What each workspace is for, and how to find features quickly.',
     steps:['Use the bottom bar to switch between `Garden`, `Planner`, and `Calendar`. Notes, Reading, Journal, Crochet, and Prompt are beside them on wide screens or under `More` on small screens.',
       'In Garden, use `Tasks` at the top right to show or hide the sidebar below it. Use the chevron inside the sidebar to collapse only the task list. Choose `Today` for session totals, history, and the end-of-day recap. Choose `Landscape` to open Studio with your live design ready to edit.',
+      'On a wide screen, drag the grip on the inner edge of the Garden task sidebar, Planner navigation, Calendar’s Calendars sidebar, or Task shelf to resize it. Tab to a grip and use Left or Right to resize by 16 pixels, or Home and End for the minimum and maximum widths. Each width is saved independently.',
+      'Garden remembers whether its sidebar, task list, completed tasks, and Upcoming sections were open. Planner remembers its collapsed navigation and list groups. Calendar remembers the desktop Calendars sidebar and Task shelf. Narrow screens use compact layouts, and the saved sizes return on larger screens. Layout preferences are included in Settings backups.',
       'Open `Settings` in Garden to switch between Timer, Appearance, Music & video, and Backups. The sun and music-note buttons in the Garden toolbar open Appearance and Music & video directly.',
       'Use `Tools` to search for settings, Quick notes, Garden Studio, the Field Guide, and Help.',
       'Use Planner for task lists, projects, reviews, and reports. Calendar is the full schedule shared with Planner and the Garden’s 5-hour calendar.',
       'Choose `Search` or press `Ctrl+K` to search across tasks, sticky notes, books, and journal entries, or run a command.'],
     tip:'The filled tab marks your current workspace in its accent color. On small screens, More picks up the active workspace’s accent. Press Tab to move between controls and look for the outline around the focused control. Open Help with F1 or find it in Ctrl+K.',
-    related:['search','command-prompt','calendar','backup']
+    related:['search','command-prompt','calendar','backup'],keywords:'sidebar width resize grip collapse sections remember layout task shelf navigation'
   },
   {
     id:'command-prompt', group:'Search & shortcuts', title:'Run typed commands in Command Prompt',

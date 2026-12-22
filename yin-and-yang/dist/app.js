@@ -68,6 +68,7 @@ import {openSemesterReplay} from './semester-replay.js';
 import {installPostcardViewpoints} from './postcard-viewpoints.js';
 import {dailyRitualMarkup,loadRitualSchedules,ritualComplete,rituals,scheduledRituals} from './daily-rituals.js';
 import {createGardenAudio,soundChannels,completionSounds} from './garden-audio.js';
+import {installSidebarSizes,loadSidebarLayout} from './sidebar-layout.js';
 import {createSpotifyEmbed,spotifyPath} from './spotify-embed.js';
 import {createYouTubeEmbed,youtubeContent,youtubeLinks} from './youtube-embed.js';
 import {blockingScheduleUndo,captureAddedTask,captureTaskChange,captureCalendarChange,groupScheduleUndos,restoreDeletedTask,restoreActiveTask,undoDate,undoEventTime,undoSlot,withUndoDetails} from './task-undo.js';
@@ -172,7 +173,7 @@ const taskMenu=$('#task-menu');
 const builtinRoutines=[{id:'classic',name:'Classic',focus:25*60000,rest:5*60000},{id:'deep',name:'Deep work',focus:50*60000,rest:10*60000}];
 const desktopTasks=matchMedia('(min-width: 981px)');
 let editingTaskId=null,editingBlockId=null,renderedTaskDay='',agendaMinute=-1,agendaOffset=0,agendaMarkup='';
-let gardenDoneExpanded=false;
+const sidebarSizes=installSidebarSizes(app,()=>state.settings.sidebarLayout,saveSidebarLayout);
 const taskEditorUnsaved=$('#task-editor-unsaved'),taskEditorConflict=$('#task-editor-conflict');
 let taskEditorBaseline,taskEditorLeave,taskEditorOriginal,reviewedTaskEdit,resubmitTaskEdit;
 let eventEditorBaseline,internalWorkspaceVisit=false;
@@ -268,6 +269,12 @@ function persist(moveReason){
   return true;
 }
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$('#toast').classList.remove('visible'),4200);}
+function saveSidebarLayout(changes){
+  const previous=state.settings.sidebarLayout;
+  state.settings.sidebarLayout=loadSidebarLayout({...previous,...changes});
+  if(!persist()){state.settings.sidebarLayout=previous;return false;}
+  return true;
+}
 function announce(text){$('#announcer').textContent=text;}
 function constellationUnlockMessage(previous){
   const old=new Set(gardenStarProgress(previous).unlocked.map(item=>item.id));
@@ -661,6 +668,7 @@ guardWindowClose(closeHasUnsavedChanges);
 const bundleEditor=installBundleEditor({dialog:$('#bundle-dialog'),tasks:gardenTasks,save:item=>saveBundle(item),remove:id=>saveBundle(null,id)});
 const planner=installPlanner({
   root:calendarPanel,storage,getState:()=>state,commit:()=>{const saved=persist();refreshTasks();return saved;},
+  saveSidebarLayout,
   setDayCapacity,
   reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,
   editTask:openTaskEditor,openBlock:openCalendarBlock,taskMenu:openTaskMenu,
@@ -1090,7 +1098,9 @@ function saveScratchpad(body){
   return true;
 }
 
-function setTaskSidebar(open){
+function preferredGardenSidebar(){return state.settings.sidebarLayout.gardenOpen??desktopTasks.matches;}
+function setTaskSidebar(open,remember=false){
+  if(remember&&!saveSidebarLayout({gardenOpen:open}))return;
   open=open&&!state.focusMode;
   if(open&&!desktopTasks.matches&&!pickupPanel.hidden)closePickup();
   taskSidebar.hidden=!open;
@@ -1182,9 +1192,9 @@ function syncSettingsNavigation(panel,id){
     ${gardenSettingsSections.map(([section,label])=>`<button type="button" id="garden-setting-${id}-${section}" data-garden-setting="${section}" ${section===id?'aria-current="page"':''} ${section==='backup'?'aria-haspopup="dialog"':''}>${label}</button>`).join('')}</nav>`);
 }
 function inSchedule(){return workspace==='planner'||workspace==='calendar';}
-let sidebarBeforeFocus=desktopTasks.matches;
+let sidebarBeforeFocus=preferredGardenSidebar();
 setTaskSidebar(sidebarBeforeFocus);
-desktopTasks.addEventListener('change',()=>setTaskSidebar(workspace==='focus'&&desktopTasks.matches));
+desktopTasks.addEventListener('change',()=>setTaskSidebar(workspace==='focus'&&preferredGardenSidebar()));
 
 function showWorkspace(next){
   if(next!=='reading'&&reading.close()===false)return;
@@ -1250,7 +1260,7 @@ $('#workspace-tabs').addEventListener('click',event=>{
     if(next==='focus'){if(!restoreDraft||!resumeWorkspaceEditor())button.focus({preventScroll:true});return;}
   }
   showWorkspace(next);
-  setTaskSidebar(next==='focus'&&desktopTasks.matches);
+  setTaskSidebar(next==='focus'&&preferredGardenSidebar());
   if(restoreDraft&&resumeWorkspaceEditor())return;
   if(restoreDraft&&next==='notes'&&stickyBoard.focusLastEdit())return;
   if(next==='prompt'&&!inMore){commandPrompt.focus();return;}
@@ -4568,12 +4578,12 @@ taskBoardToggle.onclick=()=>{
   syncTaskBoard();
   taskSidebar.scrollTop=0;
 };
-$('#close-task-sidebar').onclick=()=>{setTaskSidebar(false);taskToggle.focus();};
+$('#close-task-sidebar').onclick=()=>{setTaskSidebar(false,true);taskToggle.focus();};
 document.querySelectorAll('[data-panel]').forEach(el=>el.onclick=()=>{
   if(el.id==='garden-today'){openToday(el);return;}
   if(el===taskToggle){
-    if(!desktopTasks.matches&&inSchedule()){closeCalendar();setTaskSidebar(true);taskToggle.focus();}
-    else setTaskSidebar(taskSidebar.hidden);
+    if(!desktopTasks.matches&&inSchedule()){closeCalendar();setTaskSidebar(true,true);taskToggle.focus();}
+    else setTaskSidebar(taskSidebar.hidden,true);
     return;
   }
   if(el.id==='garden-tools'){gardenToolQuery='';lastGardenTool='';}
@@ -4586,7 +4596,7 @@ function syncFocusMode(){
   if(enabled){
     if(hasUnsavedTaskEdits())return;
     if(renderedTaskDay){
-      sidebarBeforeFocus=inSchedule()?reopenTasksAfterCalendar:workspace==='crochet'?desktopTasks.matches:!taskSidebar.hidden;
+      sidebarBeforeFocus=inSchedule()?reopenTasksAfterCalendar:workspace==='crochet'?preferredGardenSidebar():!taskSidebar.hidden;
     }
     closePanel(false);
     closeTaskMenu(false);
@@ -5431,7 +5441,8 @@ function syncTaskBoard(){
   taskBoardToggle.setAttribute('aria-expanded',String(!collapsed));
 }
 function renderTasks(date=new Date()){
-  const upcomingOpen=$('.task-upcoming')?.open;
+  const upcomingOpen=state.settings.sidebarLayout.gardenUpcoming;
+  const gardenDoneExpanded=state.settings.sidebarLayout.gardenDone;
   const groups={todo:[],done:[],upcoming:[]};
   const tasks=gardenTasks().filter(task=>!task.waitingFor&&!task.batchClosedChecklist);
   const queue=gardenFocusQueue(date,tasks);
@@ -5470,10 +5481,15 @@ function renderTasks(date=new Date()){
   syncTaskBoard();
   renderedTaskDay=dayKey(date);
   $('#garden-toggle-completed').onclick=()=>{
-    gardenDoneExpanded=!gardenDoneExpanded;
+    if(!saveSidebarLayout({gardenDone:!gardenDoneExpanded}))return;
     renderTasks();
     $('#garden-toggle-completed').focus({preventScroll:true});
   };
+  const upcoming=$('.task-upcoming');
+  upcoming?.addEventListener('toggle',()=>{
+    if(upcoming.isConnected&&upcoming.open!==state.settings.sidebarLayout.gardenUpcoming&&
+      !saveSidebarLayout({gardenUpcoming:upcoming.open}))upcoming.open=state.settings.sidebarLayout.gardenUpcoming;
+  });
   const clear=$('#garden-clear-done');
   if(clear)clear.onclick=()=>clearGardenDone(visibleDone);
 }
@@ -9458,6 +9474,7 @@ function renderCalendarRail(selectedDate,monthOverride){
 }
 
 function syncCalendarRail(){
+  calendarPanel.classList.toggle('calendar-rail-collapsed',!compactCalendarRail.matches&&state.settings.sidebarLayout.calendarCollapsed);
   const open=compactCalendarRail.matches?calendarPanel.classList.contains('calendar-rail-open'):
     !calendarPanel.classList.contains('calendar-rail-collapsed');
   calendarRailToggle.setAttribute('aria-expanded',String(open));
@@ -9682,13 +9699,14 @@ function renderCalendarShelf(){
   calendarTray.scrollTop=scroll;
 }
 
-function setCalendarShelf(open){
+function setCalendarShelf(open,remember=false,focus=true){
+  if(remember&&!saveSidebarLayout({shelfOpen:open}))return;
   calendarShelf.hidden=!open;
   calendarShelfToggle.setAttribute('aria-expanded',String(open));
-  (open?calendarShelfSearch:calendarShelfToggle).focus({preventScroll:true});
+  if(focus)(open?calendarShelfSearch:calendarShelfToggle).focus({preventScroll:true});
 }
-calendarShelfToggle.onclick=()=>setCalendarShelf(calendarShelf.hidden);
-$('#calendar-queue-close').onclick=()=>setCalendarShelf(false);
+calendarShelfToggle.onclick=()=>setCalendarShelf(calendarShelf.hidden,true);
+$('#calendar-queue-close').onclick=()=>setCalendarShelf(false,true);
 calendarShelfSearch.oninput=renderCalendarShelf;
 
 function renderDailyRituals(date,kinds,showDetails=true){
@@ -10986,7 +11004,7 @@ function openSchedule(destination,anchor,date,minute){
   todayCalendarReturn=null;
   closeTaskMenu(false);
   if(!inSchedule()){
-    reopenTasksAfterCalendar=workspace==='focus'?!taskSidebar.hidden:desktopTasks.matches;
+    reopenTasksAfterCalendar=workspace==='focus'?!taskSidebar.hidden:preferredGardenSidebar();
     calendarAnchor=anchor;
   }
   calendarExit?.cancel();
@@ -11001,6 +11019,7 @@ function openSchedule(destination,anchor,date,minute){
   $('#sidebar-calendar').setAttribute('aria-expanded',String(destination==='calendar'));
   calendarLayoutDay='';
   calendarPanel.classList.remove('calendar-rail-open');syncCalendarRail();
+  setCalendarShelf(scheduleLayer!=='actual'&&state.settings.sidebarLayout.shelfOpen,false,false);
   calendarOpenMinute=minute??(destination==='calendar'&&dayKey(date)===dayKey()?currentCalendarMinute():undefined);
   const requestedMinute=calendarOpenMinute;
   if(startOnToday)anchorPlannerToday(date);
@@ -14454,7 +14473,8 @@ calendarPanel.addEventListener('click',event=>{
   const reply=event.target.closest('[data-record-waiting-reply]');
   if(reply){openWaitingReply(reply.dataset.recordWaitingReply,reply);return;}
   if(event.target.closest('#calendar-toggle-sidebar')){
-    calendarPanel.classList.toggle(compactCalendarRail.matches?'calendar-rail-open':'calendar-rail-collapsed');
+    if(compactCalendarRail.matches)calendarPanel.classList.toggle('calendar-rail-open');
+    else if(!saveSidebarLayout({calendarCollapsed:!state.settings.sidebarLayout.calendarCollapsed}))return;
     syncCalendarRail();return;
   }
   const miniStep=event.target.closest('[data-calendar-mini-step]');
@@ -14490,6 +14510,7 @@ calendarPanel.addEventListener('click',event=>{
     const minute=height?timelineMinuteAt(calendarScroll.scrollTop,height):undefined;
     setCalendarActivity(layer);
     if(layer==='actual'&&!calendarShelf.hidden){setCalendarShelf(false);activity.focus();}
+    else if(layer!=='actual')setCalendarShelf(state.settings.sidebarLayout.shelfOpen,false,false);
     if(layer!=='planned'&&!wasTimeline){
       returnToCalendarMonth=true;planner.setCalendarLayout('day',date);
     }else if(layer==='planned'&&returnToCalendarMonth){
@@ -16404,7 +16425,7 @@ document.addEventListener('keydown',e=>{
     else if(activePanel)closePanel();
     else if(workspace==='calendar'&&planner.calendarVisible()&&!calendarOverlapInspector.hidden)clearCalendarOverlap(true);
     else if(!pickupPanel.hidden)closePickup(true);
-    else if(inSchedule()&&planner.calendarVisible()&&!calendarShelf.hidden)setCalendarShelf(false);
+    else if(inSchedule()&&planner.calendarVisible()&&!calendarShelf.hidden)setCalendarShelf(false,true);
     else if(inSchedule()&&compactCalendarRail.matches&&calendarPanel.classList.contains('calendar-rail-open')){
       calendarPanel.classList.remove('calendar-rail-open');
       syncCalendarRail();
@@ -16450,7 +16471,9 @@ window.addEventListener('storage',e=>{
   const key=workspaceStorageEvent(e.key,adminSandbox);
   if(key===undefined)return;
   if(key===STORAGE_KEY){
-    state=loadState(storage);savedTimer=JSON.stringify(state.timer);savedSchedule=snapshotSchedule(state);savedPlan=snapshotPlan(state);syncSound();checkCompletion();refreshTasks();stickyBoard.render();renderCaptures();
+    state=loadState(storage);sidebarSizes.apply();syncCalendarRail();setCalendarShelf(scheduleLayer!=='actual'&&state.settings.sidebarLayout.shelfOpen,false,false);
+    if(workspace==='focus')setTaskSidebar(preferredGardenSidebar());
+    savedTimer=JSON.stringify(state.timer);savedSchedule=snapshotSchedule(state);savedPlan=snapshotPlan(state);syncSound();checkCompletion();refreshTasks();stickyBoard.render();renderCaptures();
     if(workspace==='reading')reading.refreshFromStorage();
     if(workspace==='journal')journal.refresh();
     if(activePanel&&!['daily-ritual','task-types'].includes(activePanel)&&!visiblePanel()?.contains(document.activeElement))refreshPanel();

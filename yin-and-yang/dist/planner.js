@@ -61,7 +61,7 @@ const blankId=()=>crypto.randomUUID();
 const milestoneTime=minutes=>minutes<60?`${minutes} min`:`${Math.floor(minutes/60)} h${minutes%60?` ${minutes%60} min`:''}`;
 const milestoneMapLabels={complete:'Complete',ready:'Ready',blocked:'Blocked',snoozed:'Snoozed',scheduled:'Scheduled later',unlinked:'No tasks linked'};
 
-export function installPlanner({root,storage,getState,commit,setDayCapacity,reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,renewalMarkup,renewingSoon,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,calendarActivityMode,isPlannerVisible,bundleStatus,startBundle,stopBundle,editBundle}) {
+export function installPlanner({root,storage,getState,commit,saveSidebarLayout,setDayCapacity,reviewTaskCapture,updateTaskCaptureMatches,handleTaskCaptureClick,editTask,openBlock,taskMenu,calendarChanged,calendarDate,calendarRail,shownEvents,eventAppearance,dailyRituals,monthRituals,renewalMarkup,renewingSoon,blockProgress,notify,completeTask,hasPanel,previewSchedule,linkedNotes=()=>'',nextProjectTask,resumeProject,openResources,projectTimerLocked,projectReward,finishProject,openExamPlans,calendarActivityMode,isPlannerVisible,bundleStatus,startBundle,stopBundle,editBundle}) {
   const $=selector=>root.querySelector(selector);
   const sidebar=$('#planner-sidebar'), content=$('#planner-content'), dialog=$('#planner-dialog');
   const sidebarToggle=$('#planner-toggle-sidebar'), smallScreen=matchMedia('(max-width: 680px)');
@@ -82,13 +82,14 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   let projectOverviewMarkup='';
   let projectVisitId='',keepProjectVisit=false;
   let reminderMinute=-1;
-  const layouts=new Map(), collapsed=new Set();
+  const layouts=new Map();
   const quickDrafts=new Map();
   const report={mode:'activity',period:'all',project:'all',type:'task',metric:'ms',courseSort:'total'};
   const layoutKey=()=>`${view}:${selection}`;
   const defaultLayout=()=>['upcoming','project'].includes(view)?'board':'list';
 
   function syncSidebar(){
+    root.classList.toggle('planner-sidebar-compact',!smallScreen.matches&&state().settings.sidebarLayout.plannerCompact);
     const open=smallScreen.matches?root.classList.contains('planner-sidebar-open'):!root.classList.contains('planner-sidebar-compact');
     sidebarToggle.setAttribute('aria-expanded',String(open));
     sidebarToggle.title=open?'Collapse Planner sidebar':'Expand Planner sidebar';
@@ -288,7 +289,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   }
 
   function listGroup(key,title,body,{action='',count}={}) {
-    const open=!collapsed.has(key);
+    const open=!state().settings.sidebarLayout.plannerFolded.includes(key);
     return `<section class="planner-list-group"><header><h3><button type="button" data-fold="${key}" aria-expanded="${open}" aria-controls="planner-group-${key}">${icon('down')} ${escape(title)}${count===undefined?'':`<small>${count}</small>`}</button></h3>${action}</header>
       <div id="planner-group-${key}" ${open?'':'hidden'}>${body}</div></section>`;
   }
@@ -1429,6 +1430,7 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
   }
 
   function render() {
+    syncSidebar();
     const refocus=document.activeElement===$('#planner-quick-name');
     const project=view==='project'?state().projects.find(item=>item.id===selection):null;
     const filter=view==='filter'?state().plannerFilters.find(item=>item.id===selection):null;
@@ -2184,8 +2186,9 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
     if (data.calendarLayout&&data.calendarLayout!==layout) return setCalendarLayout(data.calendarLayout);
     if (data.plannerView) return setView(data.plannerView,data.value);
     if (data.fold) {
-      const open=collapsed.has(data.fold);
-      if (open) collapsed.delete(data.fold); else collapsed.add(data.fold);
+      const folded=state().settings.sidebarLayout.plannerFolded;
+      const open=folded.includes(data.fold);
+      if(!saveSidebarLayout({plannerFolded:open?folded.filter(key=>key!==data.fold):[...folded,data.fold]}))return;
       button.setAttribute('aria-expanded',String(open));
       $(`#planner-group-${data.fold}`).hidden=!open;
       return;
@@ -2212,7 +2215,8 @@ export function installPlanner({root,storage,getState,commit,setDayCapacity,revi
       quick=null; content.scrollLeft=0; return render();
     }
     if (button.id==='planner-toggle-sidebar') {
-      root.classList.toggle(smallScreen.matches?'planner-sidebar-open':'planner-sidebar-compact');
+      if(smallScreen.matches)root.classList.toggle('planner-sidebar-open');
+      else if(!saveSidebarLayout({plannerCompact:!state().settings.sidebarLayout.plannerCompact}))return;
       syncSidebar(); return;
     }
     if ('plannerAdd' in data) return add(button);

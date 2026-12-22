@@ -759,3 +759,34 @@
   #app :is(#calendar-panel,#mini-calendar) .calendar-done { border-style: dashed; }
 }
 
+/* Desktop sidebar widths are saved independently; compact layouts keep their responsive sizing. */
+@media (min-width: 981px) {
+  #app #task-sidebar { width: min(var(--saved-garden-sidebar-width,clamp(266px,26vw,365px)),44vw); }
+}
+@media (min-width: 681px) {
+  #calendar-panel:not([data-planner-view="calendar"]):not(.planner-sidebar-compact) {
+    grid-template-columns: min(var(--saved-planner-sidebar-width,clamp(188px,19vw,252px)),40vw) minmax(0,1fr);
+  }
+  #planner-calendar-view:has(#calendar-queue:not([hidden])) {
+    grid-template-columns: minmax(0,1fr) min(var(--saved-shelf-sidebar-width,clamp(205px,22vw,294px)),45%);
+  }
+}
+@media (min-width: 861px) {
+  #calendar-panel[data-planner-view="calendar"]:not(.calendar-rail-collapsed) {
+    grid-template-columns: min(var(--saved-calendars-sidebar-width,clamp(200px,19vw,244px)),35vw) minmax(0,1fr);
+  }
+}
+.sidebar-size-handle {
+  position: absolute; z-index: 7; width: 12px; height: 52px; cursor: ew-resize; touch-action: none;
+  display: grid; place-items: center; border-radius: 7px; color: var(--surface-ink);
+}
+.sidebar-size-handle::before {
+  content: ''; width: 4px; height: 32px; border-radius: 4px;
+  background: color-mix(in srgb,currentColor 48%,transparent);
+}
+.sidebar-size-handle:is(:hover,:focus-visible,[data-resizing]) {
+  background: var(--surface-paper); outline: 1px solid var(--surface-accent);
+}
+.sidebar-size-handle:is(:hover,:focus-visible,[data-resizing])::before { background: var(--surface-accent); }
+#app:is(.focus-view,.evening-view) .sidebar-size-handle[data-sidebar-size="garden"] { visibility: hidden; }
+

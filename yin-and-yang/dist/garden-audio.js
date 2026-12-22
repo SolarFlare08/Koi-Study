@@ -1,11 +1,18 @@
 export const soundChannels={rain:'Rain',water:'Water',wind:'Wind',focus:'Focus chimes',break:'Break reminders'};
+export const completionSounds={bell:'Soft bell',droplet:'Water droplet',chime:'Gentle chime',silence:'Silence'};
+const completionTones={
+  bell:[{frequency:523.25,length:.85,gain:.10},{frequency:1046.5,length:.52,gain:.028}],
+  droplet:[{frequency:520,endFrequency:970,length:.21,gain:.105},{frequency:780,endFrequency:560,delay:.12,length:.25,gain:.035}],
+  chime:[{frequency:659.25,length:.48,gain:.075},{frequency:783.99,delay:.14,length:.48,gain:.075},{frequency:1046.5,delay:.28,length:.52,gain:.065}]
+};
 const levels={rain:.22,water:.25,wind:.29};
 const volume=value=>Number.isFinite(value)?Math.max(0,Math.min(100,Math.round(value))):0;
 
 export function loadSoundSettings(value){
   const settings=Object.fromEntries(Object.keys(soundChannels).map(key=>[key,volume(value?.[key])]));
   return {...settings,muted:value?.muted===true,musicMode:value?.musicMode===true,
-    finishAlert:value?.finishAlert==='repeat'?'repeat':'chime'};
+    finishAlert:value?.finishAlert==='repeat'?'repeat':'chime',
+    completionSound:Object.hasOwn(completionSounds,value?.completionSound)?value.completionSound:'silence'};
 }
 
 export function createGardenAudio(){
@@ -55,7 +62,7 @@ export function createGardenAudio(){
   }
 
   function unlock(){
-    if (!AudioEngine||!Object.keys(soundChannels).some(key=>settings[key])) return;
+    if (!AudioEngine||(!Object.keys(soundChannels).some(key=>settings[key])&&!completionTones[settings.completionSound])) return;
     try {
       if (!context){
         context=new AudioEngine();
@@ -121,5 +128,28 @@ export function createGardenAudio(){
     return true;
   }
 
-  return {supported:Boolean(AudioEngine),sync,unlock,cue,finish,stopFinish,testRing};
+  async function completion(){
+    if(blocked||!completionTones[settings.completionSound])return false;
+    await unlock();
+    const tones=completionTones[settings.completionSound];
+    if(context?.state!=='running'||blocked||!tones)return false;
+    try{
+      const start=context.currentTime+.02;
+      for(const {frequency,endFrequency=frequency,delay=0,length,gain} of tones){
+        const at=start+delay,oscillator=context.createOscillator(),envelope=context.createGain();
+        oscillator.type='sine';
+        oscillator.frequency.setValueAtTime(frequency,at);
+        oscillator.frequency.exponentialRampToValueAtTime(endFrequency,at+length);
+        envelope.gain.setValueAtTime(.0001,at);
+        envelope.gain.exponentialRampToValueAtTime(gain,at+.018);
+        envelope.gain.exponentialRampToValueAtTime(.0001,at+length);
+        oscillator.connect(envelope).connect(master);
+        oscillator.start(at);oscillator.stop(at+length+.02);
+        oscillator.onended=()=>{oscillator.disconnect();envelope.disconnect();};
+      }
+      return true;
+    }catch{return false;}
+  }
+
+  return {supported:Boolean(AudioEngine),sync,unlock,cue,finish,stopFinish,testRing,completion};
 }

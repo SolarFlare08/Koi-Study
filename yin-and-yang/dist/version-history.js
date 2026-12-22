@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.62',date:'2026-12-21',title:'Remember sidebar widths and collapsed sections',changes:[
+    'Resize the Garden task sidebar, Planner navigation, Calendars sidebar, and Calendar task shelf using their edge grips or arrow keys. Their widths and the main open or collapsed sections are remembered after reopening, and travel with Settings backups.'
+  ]},
   {version:'7.1.61',date:'2026-12-21',title:'Customize task completion sounds',changes:[
     'Choose Soft bell, Water droplet, Gentle chime, or Silence in Music & video → Garden sounds. Preview the selection and hear it when a task is completed. Silence is the default, and mute and music settings continue to apply.'
   ]},
