@@ -4,7 +4,7 @@ import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
 import {gardenConstellationSketch} from './scenery.js';
 import {addTaskBlock, allDayEvents, applyCalendarReplan, applyReplanAlternative, blockFocusTiming, calendarAllDayTasks, calendarBlockIsVisible, calendarBlockProgress, calendarBlocks, calendarDragType, calendarEventFromFields, calendarFocusBooking, calendarFocusKey, calendarFocusRecords, calendarTimingComparison, calendarPlanningBuffers, calendarProgressLabel, calendarTaskBlock, taskCheckoffBooking, changesPinnedSchedule, releaseTentativeTaskBooking, setTentativeTaskBooking, setStudyBlockPin, weekDays, focusCalendarBlock, focusTaskHolds, focusTaskQueue, layoutBlocks, nextCalendarWorkDay, openFocusBlock, replanToday, reserveTomorrowFocus, scheduledTaskTime, scheduleTask, shiftDay, timeLabel, timeMinutes, timeValue} from './calendar.js';
-import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents} from './calendar-layers.js';
+import {calendarCatalog,calendarColors,calendarColor,calendarColorName,customCalendarColor,eventColorAttributes,calendarTheme,calendarSlotMinute,eventCalendarColor,eventCalendarId,importFreshness,loadCalendars,personalCalendarId,visibleCalendarEvents,loadFavoriteTaskColors} from './calendar-layers.js';
 import {actualScheduleSessions,checkedOffSessions,checkoffCreditLabels,editCheckedOffTime,setCheckedOffCredit,addReplayEvent,finishPairedFocusTask,stuckSwitchTaskId,replayTaskSwitch,replaySessions,replayBlocks} from './focus-replay.js';
 import {activityKinds,activityRecord,actualActivityBlocks,actualActivityGap} from './actual-activities.js';
 import {actualDayEntries,actualOverlapPairs,distinctActualTime} from './actual-overlaps.js';
@@ -7074,6 +7074,7 @@ function taskEditor(){
             </label></div>
           ${optionalCutoffField(values)}
           ${customColorFields(values.calendarColor,!customCalendarColor(values.calendarColor))}
+          ${favoriteTaskColorMarkup(values.calendarColor,Boolean(customCalendarColor(values.calendarColor)))}
           ${task?'':'<p class="task-type-default-status" data-task-type-default-status role="status"></p>'}
           ${taskTemplateFields(!task)}
           <label class="field-label" for="task-description">Description</label>
@@ -7316,14 +7317,13 @@ function taskColorPicker(task){
       ${Object.entries({'':'Automatic',...taskCalendarColors}).map(([value,label])=>`<button type="button" data-task-color-choice="${value}" ${taskColorAttributes(value||taskDisplayColor({...task,calendarColor:''}))} aria-pressed="${color===value}">
         <span class="task-color-swatch" aria-hidden="true"></span>${label}
       </button>`).join('')}
-    </div>${customColorFields(color)}
+    </div>${customColorFields(color)}${favoriteTaskColorMarkup(color,true)}
     <button type="button" class="text-button" data-task-color-choice="custom">Apply custom color</button></fieldset>`;
 }
 
-function saveQuickTaskColor(button){
+function saveQuickTaskColor(button,choice=button.dataset.taskColorChoice){
   const task=state.tasks.find(item=>item.id===button.closest('[data-color-task]').dataset.colorTask);
   if(!task)return;
-  const choice=button.dataset.taskColorChoice;
   const color=choice==='custom'?customCalendarColor(button.closest('[data-color-task]').querySelector('[data-color-hex]').value):taskCalendarColor(choice);
   if(choice==='custom'&&!color){toast('Enter a hex color like #548F7D.');return;}
   const previous=task.calendarColor||'';
@@ -7343,7 +7343,7 @@ function saveQuickTaskColor(button){
     lastAnchor?.setAttribute('aria-expanded','true');
   }
   refreshPanel();
-  visiblePanel()?.querySelector('[data-task-color-choice][aria-pressed="true"]')?.focus({preventScroll:true});
+  visiblePanel()?.querySelector(':is([data-task-color-choice],[data-favorite-color-use])[aria-pressed="true"]')?.focus({preventScroll:true});
   announce(color?`Task color set to ${taskCalendarColors[color]||color.toUpperCase()}.`:'Default task color restored.');
 }
 
@@ -13937,13 +13937,68 @@ function customColorFields(color,hidden=false){
     <label class="event-field">Hex color<input type="text" name="customColor" data-color-hex value="${hex.toUpperCase()}" maxlength="7" placeholder="#548F7D" spellcheck="false" autocomplete="off"></label>
   </div>`;
 }
+function favoriteTaskColorList(selected){
+  return state.settings.favoriteTaskColors.map(color=>`<div class="favorite-color-chip">
+    <button type="button" data-favorite-color-use="${color}" aria-label="Use favorite color ${color.toUpperCase()}" aria-pressed="${selected===color}"><span class="task-color-swatch" ${taskColorAttributes(color)} aria-hidden="true"></span>${color.toUpperCase()}</button>
+    <button type="button" data-favorite-color-remove="${color}" aria-label="Unpin color ${color.toUpperCase()}" title="Unpin color ${color.toUpperCase()}">×</button></div>`).join('')||'<small>No pinned colors yet.</small>';
+}
+function favoriteTaskColorMarkup(selected,canPin,hidden=false){
+  const color=customCalendarColor(selected),hex=color||'#548f7d',pinned=state.settings.favoriteTaskColors.includes(hex);
+  return `<section class="task-color-favorites" data-favorite-task-colors ${hidden?'hidden':''} aria-label="Pinned task colors">
+    <div class="favorite-color-heading"><strong>Pinned colors</strong><button type="button" data-pin-task-color ${canPin?'':'disabled'} aria-pressed="${pinned&&canPin}">${canPin?(pinned?'Unpin ':'Pin ')+hex.toUpperCase():'Pin custom color'}</button></div>
+    <div class="favorite-color-list" data-favorite-color-list>${favoriteTaskColorList(color)}</div>
+  </section>`;
+}
+function taskFavoriteColorScope(element){
+  return element.closest('[data-color-task],#task-editor-form,#calendar-event-form');
+}
+function syncFavoriteTaskColors(scope,refreshList=false){
+  const panel=scope?.querySelector('[data-favorite-task-colors]');
+  if(!panel)return;
+  const quick=scope.hasAttribute('data-color-task'),taskEditor=scope.id==='task-editor-form';
+  panel.hidden=!quick&&!taskEditor&&scope.elements.entryType.value!=='task';
+  const selected=quick?state.tasks.find(task=>task.id===scope.dataset.colorTask)?.calendarColor:
+    taskEditor?scope.elements.calendarColor.value:scope.elements.color.value;
+  const hex=customCalendarColor(scope.querySelector('[data-color-hex]').value);
+  const color=quick?customCalendarColor(selected):selected==='custom'?hex:'';
+  const canPin=Boolean(hex&&(quick||selected==='custom'));
+  const pinned=canPin&&state.settings.favoriteTaskColors.includes(hex);
+  const pin=panel.querySelector('[data-pin-task-color]');
+  pin.disabled=!canPin;pin.setAttribute('aria-pressed',String(pinned));
+  pin.textContent=canPin?(pinned?'Unpin ':'Pin ')+hex.toUpperCase():'Pin custom color';
+  if(refreshList)panel.querySelector('[data-favorite-color-list]').innerHTML=favoriteTaskColorList(color);
+  else for(const button of panel.querySelectorAll('[data-favorite-color-use]'))button.setAttribute('aria-pressed',String(button.dataset.favoriteColorUse===color));
+}
+function changeFavoriteTaskColor(button){
+  const scope=taskFavoriteColorScope(button);
+  if(!scope)return;
+  const {favoriteColorUse:use,favoriteColorRemove:remove}=button.dataset;
+  if(use){
+    if(scope.hasAttribute('data-color-task')){saveQuickTaskColor(button,use);return;}
+    const hex=scope.querySelector('[data-color-hex]');
+    if(scope.id==='task-editor-form')scope.elements.calendarColor.value='custom';
+    else scope.querySelector('input[name="color"][value="custom"]').checked=true;
+    hex.value=use.toUpperCase();hex.dispatchEvent(new Event('input',{bubbles:true}));
+    return;
+  }
+  const color=customCalendarColor(remove||scope.querySelector('[data-color-hex]').value);
+  if(!color)return;
+  const previous=state.settings.favoriteTaskColors;
+  const pinned=previous.includes(color);
+  if(remove&&!pinned){syncFavoriteTaskColors(scope,true);return;}
+  state.settings.favoriteTaskColors=loadFavoriteTaskColors(pinned?previous.filter(item=>item!==color):[...previous,color]);
+  if(!persist()){state.settings.favoriteTaskColors=previous;return;}
+  syncFavoriteTaskColors(scope,true);
+  if(remove)(scope.querySelector('[data-favorite-color-use]')||scope.querySelector('[data-pin-task-color]:not(:disabled)')||scope.querySelector('select[name="calendarColor"],input[name="color"]:checked'))?.focus({preventScroll:true});
+  announce(`${color.toUpperCase()} ${pinned?'removed from':'added to'} pinned colors.`);
+}
 function syncCustomColor(input){
   const fields=input.closest('.custom-color-fields'),wheel=fields.querySelector('[data-color-wheel]'),hex=fields.querySelector('[data-color-hex]');
   if(input===wheel)hex.value=wheel.value.toUpperCase();
   else if(customCalendarColor(hex.value))wheel.value=customCalendarColor(hex.value);
   hex.removeAttribute('aria-invalid');
 }
-function calendarColorPicker(label,selected,inherited){
+function calendarColorPicker(label,selected,inherited,entryType){
   const options=inherited===undefined?calendarColors:{'':'Calendar default',...calendarColors};
   const custom=customCalendarColor(selected);
   return `<fieldset class="calendar-color-picker"><legend>${label}</legend><div class="calendar-color-choices">
@@ -13951,7 +14006,7 @@ function calendarColorPicker(label,selected,inherited){
       <input type="radio" class="sr-only" name="color" value="${color}" ${(custom?'custom':selected)===color?'checked':''}>
       <span class="calendar-color-dot" ${eventColorAttributes(color==='custom'?custom||'#548f7d':color||inherited)}></span><span ${color===''?'data-inherited-color-label':''}>${name}</span>
     </label>`).join('')}
-    </div>${customColorFields(custom,!custom)}</fieldset>`;
+    </div>${customColorFields(custom,!custom)}${entryType?favoriteTaskColorMarkup(custom,Boolean(custom),entryType!=='task'):''}</fieldset>`;
 }
 function updateTaskColorFields(form){
   const custom=form.elements.calendarColor.value==='custom';
@@ -13962,6 +14017,7 @@ function updateTaskColorFields(form){
   swatch.dataset.taskColor=color;
   if(customCalendarColor(color))swatch.style.setProperty('--task-color',color);
   else swatch.style.removeProperty('--task-color');
+  syncFavoriteTaskColors(form);
 }
 function calendarColorPreview(title,detail,color){
   return `<div class="calendar-color-preview" ${eventColorAttributes(color)}>
@@ -13988,6 +14044,7 @@ function checkedCustomColor(form,choice){
 function updateCalendarColorPreview(form){
   const {elements}=form,preview=form.querySelector('.calendar-color-preview');
   const selected=elements.color.value,custom=customCalendarColor(elements.customColor.value);
+  syncFavoriteTaskColors(form);
   form.querySelector('.custom-color-fields').hidden=selected!=='custom';
   displayEventColor(form.querySelector('input[name="color"][value="custom"] + .calendar-color-dot'),custom||elements.customColor.closest('.custom-color-fields').querySelector('[data-color-wheel]').value);
   const picked=pickedCalendarColor(form);
@@ -14137,7 +14194,7 @@ function calendarEventEditor(){
         </div>
         <p class="deadline-block-warning" role="status" hidden></p>
       </div>
-      ${calendarColorPicker('Color',color,inherited)}
+      ${calendarColorPicker('Color',color,inherited,type)}
       ${calendarColorPreview(title||`Untitled ${type}`,[allDay?'All day':timeLabel(timeMinutes(time(start))),type==='task'?'Tasks & rituals':state.calendars.find(item=>item.id===selectedCalendar)?.name,color?calendarColorName(color):type==='task'?'Task default':'Calendar default'].filter(Boolean).join(' · '),color||inherited)}
       <label class="event-field">Notes <textarea name="description" rows="2" maxlength="3000" placeholder="Optional">${escape(event?.description??source?.description)}</textarea></label>
       ${event||source?.date?moveReasonField():''}
@@ -14938,6 +14995,8 @@ root.addEventListener('click',e=>{
       '<p>Paste at least one rubric item to preview.</p>';
     return;
   }
+  const favorite=e.target.closest('[data-pin-task-color],[data-favorite-color-use],[data-favorite-color-remove]');
+  if(favorite){changeFavoriteTaskColor(favorite);return;}
   const color=e.target.closest('[data-task-color-choice]');
   if(color){saveQuickTaskColor(color);return;}
   const deleteCalendar=e.target.closest('[data-calendar-list-delete]');
@@ -15544,6 +15603,7 @@ root.addEventListener('input',e=>{
   if(e.target.matches('[data-color-wheel],[data-color-hex]')){
     syncCustomColor(e.target);
     if(e.target.form?.id==='task-editor-form')updateTaskColorFields(e.target.form);
+    else if(!e.target.form)syncFavoriteTaskColors(taskFavoriteColorScope(e.target));
   }
   if(e.target.form?.matches('#calendar-event-form,#calendar-list-form'))updateCalendarColorPreview(e.target.form);
   if(e.target.form?.id==='calendar-event-form'){

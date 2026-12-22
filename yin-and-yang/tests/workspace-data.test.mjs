@@ -1,5 +1,5 @@
 import {test} from 'node:test';
-import {customCalendarColor,eventColorAttributes,calendarCatalog,calendarSlotMinute,calendarTheme,eventCalendarColor,loadCalendars,visibleCalendarEvents} from '../dist/calendar-layers.js';
+import {customCalendarColor,eventColorAttributes,calendarCatalog,calendarSlotMinute,calendarTheme,eventCalendarColor,loadCalendars,visibleCalendarEvents,loadFavoriteTaskColors} from '../dist/calendar-layers.js';
 import {scheduledRituals} from '../dist/daily-rituals.js';
 import {loadSoundSettings,completionSounds} from '../dist/garden-audio.js';
 import {loadSidebarLayout} from '../dist/sidebar-layout.js';
@@ -1540,6 +1540,15 @@ test('Reading keeps standalone library books, fractional reviews and rereads in 
   const edit=editFinishedBook(restored,'review',{title:'The personal library',rating:6,totalPages:410});
   assert.equal(edit.changes.libraryBooks[0].id,edit.bookId);
   assert.equal(edit.changes.finishedBooks[0].rating,6);
+});
+
+test('pinned task colors normalize and deduplicate custom hex values and survive settings backups',()=>{
+  const state=freshState();
+  assert.deepEqual(state.settings.favoriteTaskColors,[]);
+  state.settings.favoriteTaskColors=loadFavoriteTaskColors(['#AbC','#aabbcc','#123456','jade','invalid',null]);
+  assert.deepEqual(state.settings.favoriteTaskColors,['#aabbcc','#123456']);
+  assert.deepEqual(loadState({getItem:()=>JSON.stringify(state)}).settings.favoriteTaskColors,state.settings.favoriteTaskColors);
+  assert.deepEqual(readBackup(JSON.stringify(createBackup(state,memoryStorage(),[]))).state.settings.favoriteTaskColors,state.settings.favoriteTaskColors);
 });
 
 test('sidebar widths and collapsed sections round-trip through settings and backups',()=>{

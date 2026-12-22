@@ -9,6 +9,9 @@ export function customCalendarColor(value){
   if(/^#[0-9a-f]{3}$/.test(color))return '#'+[...color.slice(1)].map(digit=>digit.repeat(2)).join('');
   return '';
 }
+export function loadFavoriteTaskColors(value){
+  return Array.isArray(value)?[...new Set(value.map(customCalendarColor).filter(Boolean))]:[];
+}
 export const calendarColor=value=>Object.hasOwn(calendarColors,value)?value:customCalendarColor(value);
 export const calendarColorName=color=>calendarColors[color]||color.toUpperCase();
 export function customColorStyle(property,value){

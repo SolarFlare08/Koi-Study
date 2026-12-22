@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.64',date:'2026-12-21',title:'Pin favorite task colors',changes:[
+    'Save custom hex colors to a Pinned colors row shared by the task editor, Calendar task creation, and quick task color picker. Reuse or unpin colors in one click. The palette is saved on the device and included in Settings backups.'
+  ]},
   {version:'7.1.63',date:'2026-12-21',title:'Rename Calendar tasks inline',changes:[
     'Double-click a task title or focus a Calendar task block and press F2 to rename it in place. Enter saves, Escape cancels, and Undo restores the original title. Linked bookings and recurring occurrences share the updated task name.'
   ]},

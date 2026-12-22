@@ -639,8 +639,9 @@ export const helpTopics = [
     summary:'Flag priority tasks and identify them by color across calendar views.',
     steps:['In Calendar, choose `Create → Task`. Turn on `Important` or type a title like `**Submit lab report**` to set it to P1. A gold edge and star distinguish the task on Calendar while keeping any color you chose.',
       'Click a scheduled task block and choose a swatch under Task color. You can also open a task’s actions menu and choose Change color, or use Task color near its name in the task editor.',
-      'Choose Custom to use the color picker or enter a hex code like #4C8B79. In the block’s quick picker, choose Apply custom color. The color follows the task across all its blocks.'],
-    action:'calendar',actionLabel:'Open Calendar',related:['tasks','calendar','quick-task-capture']
+      'Choose Custom to use the color picker or enter a hex code like #4C8B79. In the block’s quick picker, choose Apply custom color. The color follows the task across all its blocks.',
+      'Choose Pin followed by the hex code to save a custom color to Pinned colors. Use a pinned swatch in the quick picker, task editor, or Calendar’s Create → Task form. Click × next to a pinned color to remove it from the picker. Pinning or unpinning leaves existing task colors as they are, and your palette is included in Settings backups.'],
+    action:'calendar',actionLabel:'Open Calendar',related:['tasks','calendar','quick-task-capture'],keywords:'custom hex favorites favorite pin pinned colors colour swatches task palette'
   },
   {
     id:'task-dependencies', group:'Tasks & projects', title:'Set task prerequisites',
