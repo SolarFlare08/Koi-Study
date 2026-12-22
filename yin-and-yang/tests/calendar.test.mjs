@@ -5,7 +5,7 @@ import {dayKey, freshState, loadState, pendingTaskCompletion, record, recordTask
 import {actualScheduleSessions,stuckSwitchTaskId} from '../dist/focus-replay.js';
 import {exportCalendar} from '../dist/calendar-export.js';
 import {loadRitualSchedules,ritualComplete} from '../dist/daily-rituals.js';
-import {calendarCurrentAt,calendarCurrentAttributes,calendarCurrentRange,calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
+import {calendarCurrentAt,calendarCurrentAttributes,calendarCurrentRange,calendarPastAge,calendarTaskBlock,calendarBlockDurationChange,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusBooking,calendarFocusFillMinutes,calendarFocusKey,calendarFocusRecords,calendarProgressLabel,calendarTimingComparison,lateBlockStartOptions,moveTimedTaskBlock,planRunningBlockExtension,splitAcrossTwoSlots} from '../dist/calendar.js';
 import {extendCalendarTimer} from '../dist/state.js';
 
 test('almost finished markers persist, apply to a single recurring occurrence, and clear on completion with Undo',()=>{
@@ -48,6 +48,20 @@ test('the calendar glow follows exact boundaries and only the visible portion of
   assert.equal(calendarCurrentAt(second,second.start,'',false),false);
   assert.match(calendarCurrentAttributes(second,'',{now:second.start}),/aria-current="time"/);
   assert.doesNotMatch(calendarCurrentAttributes(first,'',{now:end}),/aria-current="time"/);
+});
+
+test('past bookings fade according to elapsed time while active and upcoming bookings stay vivid',()=>{
+  const end=+new Date('2026-12-21T10:00'),range={start:end-3600000,end};
+  assert.equal(calendarPastAge(range,end-1),'');
+  assert.equal(calendarPastAge(range,end),'recent');
+  assert.equal(calendarPastAge(range,end+3600000),'earlier');
+  assert.equal(calendarPastAge(range,end+6*3600000),'older');
+  assert.equal(calendarPastAge(null,end),'');
+  assert.match(calendarCurrentAttributes(range,'done',{now:end}),/data-calendar-past="recent"/);
+  assert.doesNotMatch(calendarCurrentAttributes(range,'done',{now:end-1}),/data-calendar-past=/);
+  const recorded=calendarCurrentAttributes(range,'',{now:end-1,pastOnly:true});
+  assert.match(recorded,/data-calendar-past-only/);
+  assert.doesNotMatch(recorded,/aria-current/);
 });
 
 test('a stuck switch keeps the booked focus and break, and records separate Actual spans after reload',()=>{

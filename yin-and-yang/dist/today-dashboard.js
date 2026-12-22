@@ -40,9 +40,20 @@ function sourceButton(source){
     data-journal-passage="${escape(JSON.stringify(source))}">Open Journal passage</button>`;
 }
 
-function tomorrowMarkup({date,task,handoff,journalAction,booked,following,fallbackRows=[]}){
+function tomorrowWorkloadMarkup(workload){
+  if(!workload)return '';
+  const {bookedMs,taskCount,unbookedTaskCount}=workload;
+  return `<dl class="today-tomorrow-workload" aria-label="Tomorrow’s workload">
+    <div><dt>Booked time</dt><dd data-tomorrow-booked>${duration(bookedMs)}</dd></div>
+    <div><dt>Tasks</dt><dd data-tomorrow-task-count>${taskCount}</dd>
+      ${unbookedTaskCount?`<small>${unbookedTaskCount} without booked time</small>`:''}</div>
+  </dl>`;
+}
+
+function tomorrowMarkup({date,task,handoff,journalAction,booked,following,fallbackRows=[]},workload){
   return `<section class="today-card today-tomorrow" aria-labelledby="today-tomorrow-title">
-    <header><div><h3 id="today-tomorrow-title">Tomorrow</h3><p>${dateLabel.format(date)}</p></div></header>
+    <header><div><h3 id="today-tomorrow-title">Tomorrow</h3><p>${dateLabel.format(date)}</p></div>${action('tomorrow-calendar','Open Calendar')}</header>
+    ${tomorrowWorkloadMarkup(workload)}
     ${task?`<div class="today-tomorrow-main">
       <div><p class="today-kicker">Pinned first task</p><h4>${escape(task.text)}</h4>
         ${journalAction?`<p><strong>First action</strong> ${escape(journalAction.quote)}</p>${sourceButton(journalAction)}`:''}
@@ -109,7 +120,7 @@ function planMarkup(model,plan){
       </section>
     </div>
   </div>
-  ${tomorrowMarkup(plan.tomorrow)}
+  ${tomorrowMarkup(plan.tomorrow,model.tomorrowWorkload)}
   <nav class="today-actions" aria-label="Planning actions">
     ${action('quick-add','Quick add','aria-haspopup="dialog"')}${action('replan','Replan today')}
     ${action('inbox',`Note inbox${inboxCount?` · ${inboxCount}`:''}`)}
@@ -339,6 +350,7 @@ function wrapReviewMarkup(model,review,selected,draft){
         `<p class="today-quiet">${review.hasSnapshot?'The schedule matches your saved plan.':'No original plan was saved today.'}</p>`}
       ${review.hasSnapshot?'<button type="button" class="today-comparison-link" data-compare-original-plan>Compare plans</button>':''}</section>
     <section class="today-card"><header><div><h3>Tomorrow</h3><p>${dateLabel.format(shiftDay(model.date,1))}</p></div></header>
+      ${tomorrowWorkloadMarkup(model.tomorrowWorkload)}
       ${review.firstTask?`<p><small>Pinned first task</small>${action('priority-task',escape(review.firstTask.text),
         `class="today-text" data-task-id="${escape(review.firstTask.id)}"`)}</p>`:''}
       ${list(visible,item=>`<li><div><strong>${escape(item.title)}</strong><small>${escape(item.time)}</small></div></li>`,'Nothing lined up yet.')}

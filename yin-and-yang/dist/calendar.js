@@ -394,12 +394,19 @@ export function calendarCurrentAt(range,now,status='',live=true){
     now>=range.start&&now<range.end);
 }
 
-export function calendarCurrentAttributes(range,status='',{now=Date.now(),liveId=''}={}){
+export function calendarPastAge(range,now){
+  if(!range||now<range.end)return '';
+  const hours=(now-range.end)/3600000;
+  return hours<1?'recent':hours<6?'earlier':'older';
+}
+
+export function calendarCurrentAttributes(range,status='',{now=Date.now(),liveId='',pastOnly=false}={}){
   if(!range)return '';
   const safeId=String(liveId).replace(/[&"<>]/g,char=>({'&':'&amp;','"':'&quot;','<':'&lt;','>':'&gt;'}[char]));
   const live=liveId?` data-calendar-current-live="${safeId}"`:'';
-  const marker=calendarCurrentAt(range,now,status)?' data-calendar-current aria-current="time"':'';
-  return ` data-calendar-current-from="${range.start}" data-calendar-current-to="${range.end}"${live}${marker}`;
+  const marker=!pastOnly&&calendarCurrentAt(range,now,status)?' data-calendar-current aria-current="time"':'';
+  const age=calendarPastAge(range,now);
+  return ` data-calendar-current-from="${range.start}" data-calendar-current-to="${range.end}"${live}${marker}${pastOnly?' data-calendar-past-only':''}${age?` data-calendar-past="${age}"`:''}`;
 }
 
 export const blockProgressLabels={done:'Done',focused:'Focused',partial:'Partly done',missed:'Missed',skipped:'Skipped',closed:'Batch closed'};

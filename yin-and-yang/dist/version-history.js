@@ -1,4 +1,10 @@
 export const releases = [
+  {version:'7.1.59',date:'2026-12-21',title:'Dim past Calendar blocks',changes:[
+    'Timed blocks fade in three stages after ending, including recorded activity in Actual time and Overlay. Titles, status labels and booking borders remain legible, with normal color restored on hover, selection or keyboard focus.'
+  ]},
+  {version:'7.1.58',date:'2026-12-20',title:'Preview tomorrow’s workload in Today',changes:[
+    'Today and Wrap up show tomorrow’s total booked time, unfinished task count, and how many tasks lack a timed booking. Overlapping timed commitments count once, and Open Calendar jumps to tomorrow.'
+  ]},
   {version:'7.1.57',date:'2026-12-20',title:'Adjust your countdown in one click',changes:[
     'Use −5 min, +5 min, and +10 min beneath the timer to adjust a ready, running, or paused countdown while retaining its recorded elapsed time. Adding time previews overlaps with upcoming commitments; the controls change the current phase.'
   ]},

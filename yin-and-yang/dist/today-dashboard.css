@@ -105,6 +105,19 @@
 .today-card h3 { margin: 0; font-size: 15px; }
 .today-card header p, .today-quiet { margin: 4px 0; color: var(--surface-muted); font-size: 12px; }
 .today-tomorrow { margin-top: 12px; }
+#today-dashboard .today-tomorrow-workload {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 9px 0 12px;
+}
+#today-dashboard .today-tomorrow-workload > div {
+  min-width: 0; padding: 9px 11px; border: 1px solid var(--surface-line);
+  border-radius: 8px; background: var(--surface-raised); overflow-wrap: anywhere;
+}
+#today-dashboard .today-tomorrow-workload dt,
+#today-dashboard .today-tomorrow-workload small { color: var(--surface-muted); font-size: 11px; }
+#today-dashboard .today-tomorrow-workload dd {
+  margin: 4px 0 0; color: var(--surface-ink); font: 500 clamp(17px,3vw,24px)/1.2 Georgia,serif;
+}
+#today-dashboard .today-tomorrow-workload small { display: block; margin-top: 3px; }
 .today-priorities { margin-block: 12px; }
 .today-priority-count { color: var(--surface-muted); font-size: 12px; }
 .today-priority-status { display: block; padding: 0 3px 4px; }

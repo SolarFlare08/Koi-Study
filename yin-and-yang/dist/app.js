@@ -90,7 +90,7 @@ import {taskReminderHeld,tasksWithinTime,taskTimeFit} from './calendar.js';
 import {calendarFocusWindow,focusWindowTasks,nextCalendarEntry} from './calendar.js';
 import {eventSeriesRule,followingTaskSchedule,nextSeriesDates,splitFollowingEvent} from './calendar.js';
 import {taskEstimateOn,taskScheduleOn} from './state.js';
-import {calendarCurrentAt,calendarCurrentAttributes,calendarCurrentRange,calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences,focusPlanAgendaRange} from './calendar.js';
+import {calendarCurrentAt,calendarCurrentAttributes,calendarCurrentRange,calendarPastAge,calendarAgendaWindow,calendarBlockTimeLabel,calendarBookingDragLabel,calendarBufferBands,calendarDragRange,calendarEarlyFinishes,calendarEntryOnDay,calendarFocusFillMinutes,eventOccurrenceDay,calendarEventOccurrences,focusPlanAgendaRange} from './calendar.js';
 import {calendarRestBands,overlappingBlockGroups,setCalendarBookingRhythm} from './calendar.js';
 import {parseRubric,rubricPoints,rubricSummary} from './rubric.js';
 import {blockFlexibility,markWaitingTaskReady,recordWaitingReply,waitingForRecord} from './task-readiness.js';
@@ -9384,7 +9384,11 @@ function syncCurrentCalendarBlocks(now){
     const {calendarCurrentFrom,calendarCurrentTo,calendarCurrentLive,blockStatus,attendanceStatus}=block.dataset;
     const status=attendanceStatus==='missed'?'missed-attendance':attendanceStatus==='early'?'ended-early':blockStatus;
     const live=!calendarCurrentLive||state.timer.id===calendarCurrentLive&&['running','overtime'].includes(state.timer.status);
-    const current=calendarCurrentAt({start:Number(calendarCurrentFrom),end:Number(calendarCurrentTo)},now,status,live);
+    const range={start:Number(calendarCurrentFrom),end:Number(calendarCurrentTo)};
+    const age=calendarPastAge(range,now);
+    if(age){if(block.dataset.calendarPast!==age)block.dataset.calendarPast=age;}
+    else if(block.hasAttribute('data-calendar-past'))block.removeAttribute('data-calendar-past');
+    const current=!block.hasAttribute('data-calendar-past-only')&&calendarCurrentAt(range,now,status,live);
     if(block.hasAttribute('data-calendar-current')===current)continue;
     block.toggleAttribute('data-calendar-current',current);
     if(current)block.setAttribute('aria-current','time');else block.removeAttribute('aria-current');
@@ -9456,6 +9460,12 @@ function timelineBlockAttributes(length,title,time,overlapping=false){
   return ` data-timeline-density="${density}"${density==='full'?'':` data-timeline-label="${escape(title+' · '+time+(overlapping?' · Overlap':''))}"`}${overlapping?' data-overlap':''}`;
 }
 function tentativeBadge(){return '<span class="calendar-tentative-badge" aria-hidden="true">Tentative</span>';}
+function ritualClockAttributes(booking,date){
+  const day=dayKey(date),start=shiftDay(date,0),end=shiftDay(date,0);
+  start.setMinutes(booking.start);end.setMinutes(booking.end);
+  const done=ritualComplete(booking.ritual,state.dailyRituals[day]?.[booking.ritual],journal.completedAt(day));
+  return calendarCurrentAttributes(calendarCurrentRange({start,end},date),done?'done':'',{pastOnly:done});
+}
 function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=block.end,mini=false,clipOffset=0,taskLinks,timingRecords){
   const {task,blockId,lane,lanes,continues,occurrence}=block;
   if(block.nextDay)date=shiftDay(date,1);
@@ -9463,10 +9473,7 @@ function calendarBlockMarkup(block,date,visibleStart=block.start,visibleEnd=bloc
   const timeline=!mini&&workspace==='calendar';
   const placement=`--start:${visibleStart};--length:${visibleEnd-visibleStart};--lane:${lane};--lanes:${lanes};`;
   if(block.ritual){
-    const day=dayKey(date),start=shiftDay(date,0),end=shiftDay(date,0);
-    start.setMinutes(block.start);end.setMinutes(block.end);
-    const done=ritualComplete(block.ritual,state.dailyRituals[day]?.[block.ritual],journal.completedAt(day));
-    const current=done?'':calendarCurrentAttributes(calendarCurrentRange({start,end},date));
+    const day=dayKey(date),current=ritualClockAttributes(block,date);
     return `<div class="calendar-block calendar-ritual-block" ${block.overlapping?'data-overlap':''}${current} style="${placement}">${renderDailyRituals(day,[block.ritual],false)}</div>`;
   }
   const slot=block.event||calendarTaskBlock(task,blockId,occurrence);
@@ -9934,10 +9941,12 @@ function focusReplayMarkup(){
     </section>`:''}`;
 }
 function actualBlockMarkup(block,columnDay){
+  const recorded=block.actualEntry&&{start:block.actualEntry.from,end:block.actualEntry.to};
+  const past=calendarCurrentAttributes(recorded,'',{pastOnly:true});
   if(block.crochetSession){
     const {crochetSession:session,start,end,lane,lanes,elapsed}=block;
     const detail=`${replayClock(block.actualEntry?.from??session.from)}–${replayClock(block.actualEntry?.to??session.to)} · ${durationWords(elapsed)} crochet`;
-    return `<button type="button" class="calendar-block replay-block crochet-session-block" data-crochet-session="${escape(session.id)}"
+    return `<button type="button" class="calendar-block replay-block crochet-session-block" data-crochet-session="${escape(session.id)}"${past}
       ${calendarOverlapAttributes(block.overlapGroup,session.title)}
       ${timelineBlockAttributes(end-start,session.title,detail)} aria-haspopup="dialog" aria-label="${escape(session.title+', '+detail)}"
       title="${escape(session.title+' · '+detail)}" style="--start:${start};--length:${end-start};--lane:${lane};--lanes:${lanes}">
@@ -9949,7 +9958,7 @@ function actualBlockMarkup(block,columnDay){
     const label=`${entry.title}, ${time}, ${kind}`;
     const kindClass=attendance?'event-attendance-block':'actual-activity-block';
     const idAttribute=attendance?'data-event-attendance':'data-actual-activity';
-    return `<button type="button" class="calendar-block replay-block ${kindClass}" ${idAttribute}="${escape(entry.id)}"
+    return `<button type="button" class="calendar-block replay-block ${kindClass}" ${idAttribute}="${escape(entry.id)}"${past}
       ${calendarOverlapAttributes(block.overlapGroup,entry.title)}
       ${timelineBlockAttributes(end-start,entry.title,`${time} · ${kind}`)} aria-haspopup="dialog" aria-label="${escape(label)}" title="${escape(label)}"
       style="--start:${start};--length:${end-start};--lane:${lane};--lanes:${lanes}"><strong>${escape(entry.title)}</strong>
@@ -9971,7 +9980,7 @@ function actualBlockMarkup(block,columnDay){
   const liveDate=new Date(columnDay+'T12:00:00');
   const liveDay=start>=1440?shiftDay(liveDate,1):liveDate;
   const liveRange=active&&calendarCurrentRange({start:from,end:+shiftDay(liveDay,1)},liveDay);
-  return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"${calendarCurrentAttributes(liveRange,'',{liveId:session.id})}
+  return `<button type="button" class="calendar-block replay-block" data-replay-session="${escape(session.id)}"${liveRange?calendarCurrentAttributes(liveRange,'',{liveId:session.id}):past}
     ${calendarOverlapAttributes(block.overlapGroup,title)}
     ${session.previewCorrection?'data-replay-preview':''}
     ${editable?'data-checkoff-edit':''}
@@ -10263,7 +10272,7 @@ function timedCalendarRituals(date){
 }
 function monthRituals(date){
   const key=dayKey(date);
-  return renderDailyRituals(key)+timedCalendarRituals(date).map(booking=>`<div class="calendar-month-ritual"><small>${timeLabel(booking.start)}</small>${renderDailyRituals(key,[booking.ritual],false)}</div>`).join('');
+  return renderDailyRituals(key)+timedCalendarRituals(date).map(booking=>`<div class="calendar-month-ritual"${ritualClockAttributes(booking,date)}><small>${timeLabel(booking.start)}</small>${renderDailyRituals(key,[booking.ritual],false)}</div>`).join('');
 }
 let timelineDates=[],timelineColumns=[],timelineHydrated=new Set(),buildTimelineDay,plannerScrollFrame=0;
 let timelineScales=[],canvasScale=null;

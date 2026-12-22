@@ -1,11 +1,12 @@
 import {actualActivityBlocks} from './actual-activities.js';
 import {unrecordedBookings} from './booking-review.js';
 import {earlyOpeningReview} from './early-openings.js';
-import {allDayEvents,calendarAllDayTasks,calendarBlocks,calendarBlockTimeLabel,openFocusBlock,shiftDay} from './calendar.js';
+import {allDayEvents,calendarAllDayTasks,calendarBlocks,calendarBlockTimeLabel,calendarTaskBlock,openFocusBlock,shiftDay,timeMinutes} from './calendar.js';
 import {attendanceBlocks} from './event-attendance.js';
 import {actualScheduleSessions,actualScheduleTotals,replayBlocks} from './focus-replay.js';
 import {journalWorkDuration,journalWorkSessions} from './journal-work.js';
 import {dayKey,taskStatus} from './state.js';
+import {ritualComplete,scheduledRituals} from './daily-rituals.js';
 import {biggestDayPlanChange,compareDayPlan} from './day-plan-snapshot.js';
 import {dayPlanRows,planChangesOn} from './plan-history.js';
 import {actualDayEntries,distinctActualTime} from './actual-overlaps.js';
@@ -22,6 +23,46 @@ function bookedMinutes(blocks){
   }
   return minutes;
 }
+
+export function tomorrowWorkload(state,date,tasks){
+  const next=shiftDay(date,1),day=dayKey(next);
+  const recap=summarizeDay(state,tasks,date);
+  const first=+next,last=+shiftDay(next,1);
+  const ranges=[],bookedTasks=new Set(),allTasks=new Set(),byId=new Map(tasks.map(task=>[task.id,task]));
+  const addRange=(start,end)=>{
+    const from=Math.max(first,+start),to=Math.min(last,+end);
+    if(to>from)ranges.push({from,to});
+  };
+  const addTask=(task,booked=false)=>{
+    const ids=task.batchTaskIds?.length?task.batchTaskIds.filter(id=>{
+      const member=byId.get(id);
+      return member&&!['done','skipped'].includes(taskStatus(member,next));
+    }):[task.id];
+    for(const id of ids){
+      allTasks.add(id);
+      if(booked)bookedTasks.add(id);
+    }
+  };
+  for(const block of recap.blocks){
+    const slot=block.event||calendarTaskBlock(block.task,block.blockId,block.occurrence);
+    if(!slot)continue;
+    addRange(slot.start,block.event?Math.max(slot.start+60000,slot.end):slot.end);
+    if(block.task)addTask(block.task,true);
+  }
+  for(const task of recap.due){
+    if(!['done','skipped'].includes(taskStatus(task,next)))addTask(task);
+  }
+  if(recap.firstTask)addTask(recap.firstTask);
+  for(const kind of scheduledRituals(state.ritualSchedules,next,'timed')){
+    if(ritualComplete(kind,state.dailyRituals[day]?.[kind]))continue;
+    const {time,minutes}=state.ritualSchedules[kind];
+    const start=new Date(next),end=new Date(next);
+    start.setMinutes(timeMinutes(time));end.setMinutes(timeMinutes(time)+minutes);
+    addRange(start,end);
+  }
+  return {bookedMs:distinctActualTime(ranges),taskCount:allTasks.size,unbookedTaskCount:allTasks.size-bookedTasks.size};
+}
+
 function priorityOutcomes(state,day,now,finished,focusBlocks){
   const tasks=new Map(state.tasks.map(task=>[task.id,task]));
   return prioritiesOn(state.todayPriorities,day).map(pin=>{
@@ -91,7 +132,8 @@ export function todayOverview(state,{date,now,tasks,events,crochet=[],crochetFor
   const totalByKind=kind=>strip.reduce((total,item)=>total+(item.kind===kind?item.elapsed:0),0);
   const bookingReview=includePlanChanges?unrecordedBookings(state,tasks,planned,date,now):null;
   const earlyOpenings=includePlanChanges?earlyOpeningReview(state,date,now,sessions,crochet,crochetForDay):[];
-  return {day,date,schedule,finished,strip,priorities,originalPlan,comparison,bookingReview,earlyOpenings,firstTask:firstTaskOutcome(firstPlan,focusBlocks,start),
+  return {day,date,schedule,finished,strip,priorities,originalPlan,comparison,bookingReview,earlyOpenings,
+    tomorrowWorkload:tomorrowWorkload(state,date,tasks),firstTask:firstTaskOutcome(firstPlan,focusBlocks,start),
     planChanges:includePlanChanges?planChangesOn(state.planHistory,date):[],
     focus:totals.focus,rest:totals.break,booked:bookedMinutes(planned)*60000,
     crochet:totalByKind('Crochet'),logged:totalByKind('Logged'),attended:totalByKind('Attended')};

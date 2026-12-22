@@ -238,7 +238,7 @@ test('course skies connect earned exams in date order and keep legacy and standa
   assert.doesNotMatch(gardenGrowthMarkup(history,{courses,through:'2026-10-01'}).stars,/<polyline /);
 });
 import {recordScheduleMoves,snapshotSchedule,summarizeDay,firstTaskMorning,recapMoveTarget,unfinishedRecapItems} from '../dist/day-recap.js';
-import {endOfDayReview,todayOverview,todayReflection} from '../dist/today-overview.js';
+import {endOfDayReview,todayOverview,todayReflection,tomorrowWorkload} from '../dist/today-overview.js';
 import {dayPlanRows,recordPlanChanges,snapshotPlan} from '../dist/plan-history.js';
 import {changeTodayPriorities,prioritiesOn} from '../dist/today-priorities.js';
 import {rememberFirstTaskPlans} from '../dist/first-task-plans.js';
@@ -296,6 +296,31 @@ test('Day review compares dated priorities with actual focus and all task comple
     ['Submit problem set','completed',0],['Read chapter','worked',20*60000],['Lab notes','open',0]
   ]);
   assert.deepEqual(overview.finished.map(item=>item.taskId),['other','a']);
+});
+
+test('tomorrow workload counts distinct tasks and the union of timed commitments, including overnight and hidden calendars',()=>{
+  const state=freshState(),day='2026-12-20',next='2026-12-21',date=new Date(day+'T12:00');
+  const at=(day,time)=>+new Date(day+'T'+time);
+  state.tasks=[
+    {id:'lab',text:'Lab',date:next,time:'09:00',estimate:60,done:false,blocks:[{id:'extra',date:next,time:'13:00',minutes:30}]},
+    {id:'study',text:'Study',date:next,time:'09:30',estimate:60,done:false},
+    {id:'deadline',text:'Deadline',date:'',deadline:next,done:false},
+    {id:'overnight',text:'Late study',date:day,time:'23:30',estimate:60,done:false},
+    {id:'first',text:'Pinned first task',date:'',done:false},
+    {id:'complete',text:'Already finished',date:next,time:'16:00',estimate:60,done:true},
+    {id:'drop',text:'Dropped',date:next,done:false,optionalDroppedFrom:next}
+  ];
+  state.tomorrowPin={day:next,taskId:'first'};
+  state.calendarEvents=[
+    {id:'meeting',title:'Meeting',start:at(next,'10:00'),end:at(next,'11:00')},
+    {id:'hidden',title:'Hidden class',manual:true,calendarId:'hidden',start:at(next,'13:15'),end:at(next,'14:00')},
+    {id:'all-day',title:'All day',day:next,endDay:'2026-12-22'}
+  ];
+  state.hiddenCalendars=['hidden'];
+  state.ritualSchedules.journal={placement:'timed',days:[0,1,2,3,4,5,6],time:'14:00',minutes:30};
+  assert.deepEqual(tomorrowWorkload(state,date,state.tasks),{bookedMs:240*60000,taskCount:5,unbookedTaskCount:2});
+  const empty=freshState();
+  assert.deepEqual(tomorrowWorkload(empty,date,[]),{bookedMs:0,taskCount:0,unbookedTaskCount:0});
 });
 
 test('Wrap up ranks changes from the original plan and lists tomorrow and unfinished priorities',()=>{
