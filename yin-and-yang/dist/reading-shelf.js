@@ -12,6 +12,15 @@ const normalized=value=>String(value??'').normalize('NFKC').trim().replace(/\s+/
 const formatDay=day=>new Date(day+'T12:00:00').toLocaleDateString([],{dateStyle:'medium'});
 const shelfDateFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
 const bookKey=(title='',author='')=>JSON.stringify([normalized(title),normalized(author)]);
+export function loadRecentReadingBooks(value){
+  return Array.isArray(value)?[...new Set(value.filter(id=>typeof id==='string'&&id))].slice(0,3):[];
+}
+export function rememberRecentReadingBook(recent,id){
+  return loadRecentReadingBooks([id,...(recent||[])]);
+}
+function relinkRecentReadingBooks(recent,from,to){
+  return loadRecentReadingBooks((recent||[]).map(id=>id===from?to:id));
+}
 export const libraryStatuses={want:'Want to read',reading:'Reading'};
 const cleanText=(value,limit)=>typeof value==='string'?value.trim().slice(0,limit):'';
 const pageCount=value=>Number.isInteger(value)&&value>=1&&value<=100000?value:null;
@@ -238,7 +247,8 @@ function readingIdentityChanges(state,oldKey,updated,{syncPages=false}={}){
     const related=note.related.filter(item=>item.kind!=='book'||item.id!==oldKey&&item.id!==newKey);
     return {...note,related:[...related,{kind:'book',id:newKey}]};
   });
-  return {...calendarReadingIdentityChanges(state,oldKey,newKey),dailyRituals,readingNotes,stickyNotes,readingCollections:relinkReadingCollections(state.readingCollections,oldKey,newKey)};
+  return {...calendarReadingIdentityChanges(state,oldKey,newKey),dailyRituals,readingNotes,stickyNotes,readingCollections:relinkReadingCollections(state.readingCollections,oldKey,newKey),
+    recentReadingBooks:relinkRecentReadingBooks(state.recentReadingBooks,oldKey,newKey)};
 }
 
 export function saveLibraryBook(state,id,values,roomId=''){
@@ -307,7 +317,8 @@ export function mergeShelfBooks(state,sourceId,targetId){
     ...(source.library?.favorite||target.library?.favorite?{favorite:true}:{}),
     totalPages:target.library?.totalPages||source.library?.totalPages||null});
   return {bookId:targetId,changes:{...calendarReadingIdentityChanges(state,sourceId,targetId),dailyRituals,readingNotes,stickyNotes,finishedBooks,gardenGrowth,libraryBooks,
-    readingCollections:relinkReadingCollections(state.readingCollections,sourceId,targetId)}};
+    readingCollections:relinkReadingCollections(state.readingCollections,sourceId,targetId),
+    recentReadingBooks:relinkRecentReadingBooks(state.recentReadingBooks,sourceId,targetId)}};
 }
 
 const shelfOrder=(a,b)=>(a.library?.shelfOrder??Infinity)-(b.library?.shelfOrder??Infinity)||
@@ -456,6 +467,7 @@ export function manageShelfBook(state,id,action,targetId){
   const rewards=new Set([id,...finished.map(item=>item.id)]);
   return {bookId:id,changes:{
     libraryBooks:libraryBooks.filter(item=>item.id!==id),
+    recentReadingBooks:relinkRecentReadingBooks(state.recentReadingBooks,id,''),
     finishedBooks:state.finishedBooks.filter(item=>!finished.includes(item)),
     gardenGrowth:state.gardenGrowth.filter(item=>item.kind!=='book'||!rewards.has(item.sourceId)),
     dailyRituals:Object.fromEntries(Object.entries(state.dailyRituals).map(([date,day])=>
@@ -622,7 +634,7 @@ function pageLookupMarkup(){
   </div>`;
 }
 
-export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,getLibrary,saveLibrary,manageBook,getShelfRows,getBookends,openCalendar,linkedNotes=()=>'',getFinished,bookReward,finishBook,saveBook,mergeBooks,getCollections,saveCollections,notify}){
+export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,getLibrary,saveLibrary,manageBook,getShelfRows,getBookends,openCalendar,linkedNotes=()=>'',getFinished,bookReward,finishBook,saveBook,mergeBooks,getCollections,saveCollections,getRecentBooks,rememberBook,notify}){
   let noteDraft,reviewDraft;
   root.innerHTML=`<div class="reading-wrap">
     <header class="reading-heading"><div><h2 id="reading-heading">My library</h2><p id="reading-count"></p></div>
@@ -630,6 +642,7 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
       <button type="button" id="reading-review">Review queue</button><button type="button" id="reading-compare-notes" aria-haspopup="dialog">Compare notes</button><button type="button" id="reading-calendar">Calendar</button>
       <button type="button" id="reading-add-book">+ Add book</button></div></header>
     <p class="sr-only" id="reading-note-status" role="status"></p>
+    <section id="reading-recent" aria-labelledby="reading-recent-heading" hidden><h3 id="reading-recent-heading">Recently opened</h3><div id="reading-recent-books"></div></section>
     <section id="reading-collections" aria-label="Reading collections" hidden></section>
     <section class="reading-books" aria-label="Bookshelf">
       <div class="reading-room-bar">
@@ -664,6 +677,8 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
     <dialog id="reading-bookend-editor" class="workspace-dialog" aria-labelledby="reading-bookend-title"></dialog>`;
   const search=root.querySelector('#reading-search');
   const list=root.querySelector('#reading-books');
+  const recentSection=root.querySelector('#reading-recent'),recentList=root.querySelector('#reading-recent-books');
+  let recentMarkup='';
   const details=root.querySelector('#reading-history'),history=details.querySelector('#reading-detail');
   const libraryEditor=root.querySelector('#reading-library-editor');
   const quickLog=root.querySelector('#reading-quick-log');
@@ -682,6 +697,20 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
 
   const status=root.querySelector('#reading-note-status');
   const shelf=()=>readingShelf(getRituals(),getNotes(),getFinished(),getLibrary());
+  function renderRecentBooks(books){
+    const byId=new Map(books.map(book=>[book.id,book]));
+    const recent=getRecentBooks().map(id=>byId.get(id)).filter(Boolean);
+    recentSection.hidden=!recent.length;
+    const markup=recent.map(book=>{
+      const subtitle=[book.author,book.library?.archived?'Archived':statusLabels[bookStatus(book)]].filter(Boolean).join(' · ');
+      return `<button type="button" class="reading-recent-book" data-recent-book="${escape(book.id)}" aria-haspopup="dialog" title="${escape([book.title,subtitle].join(' · '))}">
+        <span class="reading-recent-emblem" aria-hidden="true">${escape(bookMonogram(book.title))}</span>
+        <span class="reading-recent-copy"><strong>${escape(book.title)}</strong><small>${escape(subtitle)}</small></span>
+        ${book.finished?.rating?tierBadge(ratingTier(book.finished.rating)):''}
+      </button>`;
+    }).join('');
+    if(recentMarkup!==markup){recentList.innerHTML=markup;recentMarkup=markup;}
+  }
   const activeRoom=()=>getCollections().find(group=>group.id===roomId);
   function shelfLayout(books,room=activeRoom()){
     if(room)return readingRoomLayout(room,books);
@@ -932,6 +961,7 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
     reviewButton.textContent=`Review queue${due.length?` (${due.length})`:''}`;
     for(const button of root.querySelectorAll('[data-reading-filter]'))button.setAttribute('aria-pressed',String(button.dataset.readingFilter===filter));
     const all=shelf();
+    renderRecentBooks(all);
     const room=activeRoom();
     if(!room)roomId='';
     const roomOptions='<option value="">Main library</option>'+getCollections().map(group=>
@@ -1518,6 +1548,7 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
   }
   function showDetail(id,anchor){
     if(!saveEditorDrafts())return;
+    if(id&&shelf().some(book=>book.id===id))rememberBook(id);
     selected=id;review=!id;editingNote='';editingBook=false;editingReread=null;readingPlanOffset=0;detailAnchor=anchor;
     if(!details.open)details.showModal();
     render();details.scrollTop=0;focusDetailTitle();
@@ -1614,8 +1645,14 @@ export function installReadingShelf({root,storage,getRituals,getNotes,saveNotes,
     const bookButton=[...list.querySelectorAll('[data-reading-book]')].find(button=>button.dataset.readingBook===selected);
     const indexButton=detailAnchor?.hasAttribute('data-index-book')&&!index.hidden&&
       [...indexBooks.querySelectorAll('[data-index-book]')].find(button=>button.dataset.indexBook===selected);
-    const anchor=detailAnchor?.isConnected?detailAnchor:indexButton||bookButton||addBook;
+    const recentButton=detailAnchor?.hasAttribute('data-recent-book')&&
+      [...recentList.querySelectorAll('[data-recent-book]')].find(button=>button.dataset.recentBook===selected);
+    const anchor=detailAnchor?.isConnected?detailAnchor:recentButton||indexButton||bookButton||addBook;
     anchor.focus({preventScroll:true});
+  });
+  recentList.addEventListener('click',event=>{
+    const button=event.target.closest('[data-recent-book]');
+    if(button)showDetail(button.dataset.recentBook,button);
   });
   let refreshPending=false;
   function refreshFromStorage(){

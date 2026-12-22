@@ -11,7 +11,7 @@ import {loadCalendarZoom} from './calendar-day-canvas.js';
 import {captureTaskChange} from './task-undo.js';
 import {loadGardenSchedule} from './garden-appearance.js';
 import {loadDailyRituals,loadRitualSchedules} from './daily-rituals.js';
-import {loadFinishedBooks,loadReadingNotes,loadLibraryBooks,loadShelfRows,loadBookends} from './reading-shelf.js';
+import {loadFinishedBooks,loadReadingNotes,loadLibraryBooks,loadShelfRows,loadBookends,loadRecentReadingBooks} from './reading-shelf.js';
 import {loadCalendarReadingTargets,loadReadingFocusTarget} from './calendar-reading.js';
 import {loadReadingCollections} from './reading-progress.js';
 import {loadAvailability} from './availability.js';
@@ -456,7 +456,7 @@ export function loadSoundtracks(value){
 }
 export function freshState() {
   return { settings: { focus:25, break:5, savesInlineDuration:true, taskBoardCollapsed:false, fitMinutes:20, sidebarLayout:loadSidebarLayout(), favoriteTaskColors:[], calendarZoom:100 }, appearance:loadAppearance(), gardenSchedule:loadGardenSchedule(), calendarEvents:[], subscriptions:[], calendars:loadCalendars(), hiddenCalendars:[], calendarTheme:'day', calendarDayTemplates:[], dailyRituals:{}, ritualSchedules:loadRitualSchedules(), studyCapacity:240, processedCaptures:[], sounds:loadSoundSettings(), notifications:false, routines:[], intention:'', tasks:[], taskTemplates:[], projects:[], plannerFilters:[], plannerLabels:[], taskActivity:[], gardenClearedDone:{}, activeTask:null, focusPins:null, notes:'', stickyNotes:[], history:[], spotify:'', youtube:'', mediaSource:'spotify', soundtracks:[], focusOvertime:false, focusMode:false,
-    replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], calendarReadingTargets:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], planHistory:[], captureArchive:[], gardenReminderDismissals:[],contextReminders:[],
+    replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], recentReadingBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], calendarReadingTargets:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], planHistory:[], captureArchive:[], gardenReminderDismissals:[],contextReminders:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
     taskBundles:[],activeBundle:null,weeklyDecision:null,weeklyTrials:[],weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
     taskTypeCatalog:[],todayPriorities:[],firstTaskPlans:[],dayPlanSnapshots:[],bookingReviews:[],actualActivities:[],actualTimeTrims:[],intentionalActualOverlaps:[],actualTomorrowDraft:null,eventAttendance:[],timerFinishNotice:null,timer:{ mode:'focus', status:'idle', remaining:25*60000, endAt:null, total:25*60000, startedAt:null, id:null } };
@@ -560,6 +560,7 @@ export function loadState(storage) {
     base.readingNotes=loadReadingNotes(raw.readingNotes);
     base.readingCollections=loadReadingCollections(raw.readingCollections);
     base.libraryBooks=loadLibraryBooks(raw.libraryBooks);
+    base.recentReadingBooks=loadRecentReadingBooks(raw.recentReadingBooks);
     base.readingShelfRows=loadShelfRows(raw.readingShelfRows);
     base.readingBookends=loadBookends(raw.readingBookends);
     base.availability=loadAvailability(raw.availability);

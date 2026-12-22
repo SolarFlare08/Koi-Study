@@ -12,7 +12,7 @@ import {CAPTURE_PREFIX,readCaptures} from '../dist/capture.js';
 import {CROCHET_KEY,crochetSessionBlocks,crochetTimerChange,loadCrochet,logCrochetTime} from '../dist/crochet.js';
 import {JOURNAL_KEY,loadJournal} from '../dist/journal.js';
 import {boardMapProjection,loadNoteAreas} from '../dist/notes-board.js';
-import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readingForecast,readingShelf,saveLibraryBook} from '../dist/reading-shelf.js';
+import {annotationContext,editFinishedBook,manageShelfBook,mergeShelfBooks,readingForecast,readingShelf,saveLibraryBook,loadRecentReadingBooks,rememberRecentReadingBook} from '../dist/reading-shelf.js';
 import {loadReadingPlan,readingDay,readingWeekPlan,readingCarryOffer,updatePageBookmark} from '../dist/reading-progress.js';
 import {readingIndexKey,readingRoomLayout,updateReadingRoom} from '../dist/reading-rooms.js';
 import {youtubeContent,youtubeLinks} from '../dist/youtube-embed.js';
@@ -1540,6 +1540,26 @@ test('Reading keeps standalone library books, fractional reviews and rereads in 
   const edit=editFinishedBook(restored,'review',{title:'The personal library',rating:6,totalPages:410});
   assert.equal(edit.changes.libraryBooks[0].id,edit.bookId);
   assert.equal(edit.changes.finishedBooks[0].rating,6);
+});
+
+test('recent Reading books keep the three most recently opened distinct titles and follow edits and Reading restores',()=>{
+  const state=freshState();
+  const apply=edit=>{assert.ok(!edit.error,edit.error);Object.assign(state,edit.changes);return edit.bookId;};
+  const ids=['A','B','C','D'].map(title=>apply(saveLibraryBook(state,'',{title})));
+  assert.deepEqual(loadRecentReadingBooks([ids[0],null,ids[0],ids[1],ids[2],ids[3]]),ids.slice(0,3));
+  for(const id of [...ids,ids[1]])state.recentReadingBooks=rememberRecentReadingBook(state.recentReadingBooks,id);
+  assert.deepEqual(state.recentReadingBooks,[ids[1],ids[3],ids[2]]);
+  const renamed=apply(saveLibraryBook(state,ids[1],{title:'B revised'}));
+  assert.deepEqual(state.recentReadingBooks,[renamed,ids[3],ids[2]]);
+  apply(mergeShelfBooks(state,ids[3],ids[2]));
+  assert.deepEqual(state.recentReadingBooks,[renamed,ids[2]]);
+  apply(manageShelfBook(state,ids[2],'archive'));
+  assert.deepEqual(state.recentReadingBooks,[renamed,ids[2]]);
+  const storage=memoryStorage(),backup=readBackup(JSON.stringify(createBackup(state,storage,[])));
+  applyBackupRestore(storage,planBackupRestore(storage,freshState(),backup,new Set(['reading'])));
+  assert.deepEqual(loadState(storage).recentReadingBooks,[renamed,ids[2]]);
+  apply(manageShelfBook(state,ids[2],'delete'));
+  assert.deepEqual(state.recentReadingBooks,[renamed]);
 });
 
 test('Calendar timeline zoom persists with Settings backups and validates old or unknown values',()=>{

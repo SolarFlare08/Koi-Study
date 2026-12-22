@@ -1307,6 +1307,7 @@ export const helpTopics = [
     summary:'Add books directly to your bookshelf and open their reviews and annotation history.',
     steps:['Open Reading and click Add book. Enter a title, optional author and page count, and choose Want to read or Reading.',
       'Hover over a spine or focus it with Tab to pull out its cover and see your bookmark and next goal. Select the spine to open its details. Every rated spine has a badge. A ringed planet marks 6/5, a crystal marks 5–5.9/5, and gold, silver, bronze, and poop mark the lower ratings.',
+      'Recently opened at the top of Reading keeps your last three distinct books in order, with the most recently opened first. Click a card to return to that book’s details from any library room or filter. The list survives reopening and Reading backups, follows book renames and merges, and removes deleted books.',
       'Click the `+` on an unfinished book’s spine to `Log reading` without opening the book. Fill in a page, a chapter, or a short note and choose `Save log`. Your page and chapter appear on the bookmark, and notes go into the book’s Chapter notes.',
       'Choose Shelf order to use multiple shelves. Books in adjacent slots sit flush. Spine thickness follows the page count and uses 350 pages for sizing when the count is missing. Leave an empty slot when you want a gap. Drag a spine into any slot, or open Place on shelf in book details to choose a shelf and slot on touch screens. Dragging onto another book swaps their positions. Add shelf makes another row.',
       'In Shelf order, choose Add bookend and select a design and an empty slot. Click a placed bookend to move, mirror, or remove it.',
@@ -1321,7 +1322,7 @@ export const helpTopics = [
       'Use `Resume chapter note draft` for a new note or `Resume note draft` next to an existing one. The draft and text cursor return after closing or refreshing. Choose `Discard draft` to go back to the saved version.',
       'Use Calendar and the daily Annotate item to add your next log or goal. Ctrl+K can also find a book and open its history directly.'],
     tip:'Your library saves to this browser profile and site address. If books are missing after switching ports or browsers, reopen the original address and export a backup from there.',
-    action:'reading', actionLabel:'Open Reading', related:['reading-week-plan','reading-collections','chapter-reviews','reading-discussion','finished-books','reading-goal','search'], keywords:'favorite favourites favorites heart shelf filter library book'
+    action:'reading', actionLabel:'Open Reading', related:['reading-week-plan','reading-collections','chapter-reviews','reading-discussion','finished-books','reading-goal','search'], keywords:'favorite favourites favorites heart shelf filter library book recently opened recent books last viewed quick return'
   },
   {
     id:'reading-collections', group:'Reading & journal', title:'Arrange and decorate Reading Library rooms',

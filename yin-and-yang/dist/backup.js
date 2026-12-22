@@ -254,6 +254,9 @@ export function planBackupRestore(storage,current,incoming,sections){
     if(current.readingShelfRows!==incoming.state.readingShelfRows)details.push({label:'Bookshelves',added:0,replaced:1,unchanged:0,
       changes:[backupConflict('Shelf count',current.readingShelfRows,incoming.state.readingShelfRows)]});
     if(apply)state.readingShelfRows=incoming.state.readingShelfRows;
+    if(comparable(current.recentReadingBooks)!==comparable(incoming.state.recentReadingBooks))details.push({label:'Recently opened books',added:0,replaced:1,unchanged:0,
+      changes:[backupConflict('Recent Reading list',current.recentReadingBooks,incoming.state.recentReadingBooks)]});
+    if(apply)state.recentReadingBooks=incoming.state.recentReadingBooks;
     stateList(apply,'readingCollections','Reading collections');
   });
   section('journal','Journal','Entries, weekly reflections, templates, and daily completion marks.',apply=>{
@@ -301,7 +304,7 @@ const rehearsalSections={
     fields:['activeBundle','tomorrowPlan','tomorrowPin','focusPins','recapOpen','gardenClearedDone','weeklyDecision']},
   calendar:{lists:['calendars','hiddenCalendars','calendarEvents','actualActivities','eventAttendance','bookingReviews','subscriptions','calendarDayTemplates','availability','calendarOpenings','calendarImports','planHistory','actualTimeTrims','intentionalActualOverlaps'],fields:['calendarTheme','ritualSchedules','actualTomorrowDraft']},
   notes:{lists:['stickyNotes','captureArchive','processedCaptures','notePins','noteAreas'],fields:['notes']},
-  reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections'],fields:['readingShelfRows'],ritual:'annotate'},
+  reading:{lists:['readingNotes','finishedBooks','libraryBooks','readingBookends','readingCollections','recentReadingBooks'],fields:['readingShelfRows'],ritual:'annotate'},
   journal:{lists:['journalTemplates','weeklyReflections'],ritual:'journal'},
   stitchbook:{lists:[],ritual:'crochet'},
   garden:{lists:['history','courseSessions','breakIdeas','routines','gardenGrowth','gardenLooks','soundtracks','focusSetups','gardenLayouts','gardenArrangements','postcardViewpoints','contextReminders'],fields:preferences}

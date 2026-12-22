@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.67',date:'2026-12-21',title:'Return to recently opened books',changes:[
+    'Reading shows the last three distinct books you opened, most recent first. Open their details in one click from any library room or filter. The list survives reopening and Reading backups, follows renamed or merged titles, and removes deleted books.'
+  ]},
   {version:'7.1.66',date:'2026-12-21',title:'Preview focus and break finish times',changes:[
     'Garden shows the projected focus and following break finish times beside the countdown. Estimates follow changes to the timer, task splits, routines, and Calendar booking rhythms. Ready, paused, overnight, and overtime sessions have clear time labels.'
   ]},

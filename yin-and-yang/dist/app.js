@@ -42,7 +42,7 @@ import {installFocusNotes,installStickyNotes,noteRelatedItems,noteTaskIds,scratc
 import {loadNoteAreas} from './notes-board.js';
 import {currentPageBookmark,ratingTier,radiantRatingLabels} from './reading-progress.js';
 import {calendarReadingKey,calendarReadingTarget,nextCalendarReadingTarget,readingPageRange,readingTargetForBooking} from './calendar-reading.js';
-import {annotationContext,bookPageCount,chapterReviewQueue,clearLibraryPageGoal,editFinishedBook,finishedBook,installReadingShelf,manageShelfBook,mergeShelfBooks,readingPagePosition,readingShelf,saveLibraryBook} from './reading-shelf.js';
+import {annotationContext,bookPageCount,chapterReviewQueue,clearLibraryPageGoal,editFinishedBook,finishedBook,installReadingShelf,manageShelfBook,mergeShelfBooks,readingPagePosition,readingShelf,saveLibraryBook,rememberRecentReadingBook} from './reading-shelf.js';
 import {bindReadingDraft} from './reading-draft.js';
 import {installBackup,loadRestorePoints,restoreBackup} from './backup.js';
 import {adminSandboxStorage,adminSandboxUrl,isAdminSandbox,workspaceStorageEvent} from './admin-sandbox.js';
@@ -893,6 +893,12 @@ const reading=installReadingShelf({root:$('#reading-workspace'),storage,notify:c
     return false;
   },openCalendar:()=>calendarToggle.click(),linkedNotes:id=>linkedStickyNotes('book',id),
   getShelfRows:()=>state.readingShelfRows,getBookends:()=>state.readingBookends,
+  getRecentBooks:()=>state.recentReadingBooks,rememberBook:id=>{
+    const previous=state.recentReadingBooks,next=rememberRecentReadingBook(previous,id);
+    if(previous.length===next.length&&previous.every((book,index)=>book===next[index]))return;
+    state.recentReadingBooks=next;
+    if(!persist())state.recentReadingBooks=previous;
+  },
   getLibrary:()=>state.libraryBooks,saveLibrary:(id,values,room)=>saveReadingChanges(saveLibraryBook(state,id,values,room)),
   manageBook:(id,action,target)=>saveReadingChanges(manageShelfBook(state,id,action,target)),
   getFinished:()=>state.finishedBooks,bookReward:id=>gardenReward(state.gardenGrowth,'book',id),
