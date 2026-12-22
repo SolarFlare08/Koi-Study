@@ -596,7 +596,8 @@ export const helpTopics = [
       'Choose `Save task` in the footer, which stays visible as you scroll. Click the task’s title to edit it again. Closing the editor returns you to the same scroll position in the task list or calendar.',
       'If you try to close the task editor with unsaved edits, choose `Keep editing`, `Discard`, or `Save and close`. Pressing Escape in this prompt keeps your edits. If a field needs attention, Save and close leaves the editor open so you can fix it.',
       'If another window saves changes to the same task, the editor compares what you opened with what was saved elsewhere. Choose `Keep editing` to revise your draft, or `Save my edits` to apply it after reviewing the changes.',
-      'Right-click a task or open its menu. Choose Copy task title to paste the name into a search, or use the menu to edit, prioritize, finish, reopen, or delete the task.'],
+      'Right-click a task or open its menu. Choose Copy task title to paste the name into a search, or use the menu to edit, prioritize, finish, reopen, or delete the task.',
+      'When you finish a task, a brief completion card shows its recorded focus time and any checked-off time credited from Calendar. If no time was recorded or credited, it says No time logged. Remaining today counts the distinct unfinished tasks in Day review, including batch members individually. Recurring tasks show time for the completed occurrence. Undo is still available.'],
     tip:'To add a future task without booking time, use Planner → Reminders. A task’s estimate is also useful for scheduling and estimate-accuracy reports.',
     action:'planner', actionLabel:'Open Planner', related:['repeat','quick-add','completion','waiting-for','duplicate-task']
   },

@@ -70,6 +70,7 @@ import {dailyRitualMarkup,loadRitualSchedules,ritualComplete,rituals,scheduledRi
 import {createGardenAudio,soundChannels,completionSounds} from './garden-audio.js';
 import {installSidebarSizes,loadSidebarLayout} from './sidebar-layout.js';
 import {installCalendarInlineRename} from './calendar-inline-rename.js';
+import {taskCompletionSummary} from './task-completion-summary.js';
 import {createSpotifyEmbed,spotifyPath} from './spotify-embed.js';
 import {createYouTubeEmbed,youtubeContent,youtubeLinks} from './youtube-embed.js';
 import {blockingScheduleUndo,captureAddedTask,captureTaskChange,captureCalendarChange,groupScheduleUndos,restoreDeletedTask,restoreActiveTask,undoDate,undoEventTime,undoSlot,withUndoDetails} from './task-undo.js';
@@ -128,6 +129,7 @@ try{liveStorage=localStorage;}catch{liveStorage={getItem:()=>null,setItem:()=>{t
 const adminSandbox=isAdminSandbox(),storage=adminSandbox?adminSandboxStorage(liveStorage):liveStorage;
 let state=loadState(storage),activePanel=null,lastAnchor=null,idleTimeout,toastTimeout,lastBlossoms=-1;
 const pendingTaskCompletions=[],prerequisiteUnlocks=new Map();
+let displayedCompletion=null,completionSummaryTimeout;
 let renderedUnlocks='';
 const app=$('#app');
 $('[data-open-admin]').hidden=!adminSandbox;
@@ -264,14 +266,39 @@ function persist(moveReason){
     pendingTaskCompletions.length=0;
     toast('Your browser could not save changes. Keep this tab open.');return false;
   }
-  let completedTask=false;
+  let completedTask=null;
   for(const {activity,taskIds} of pendingTaskCompletions.splice(0)){
     if(!state.taskActivity.includes(activity))continue;
-    completedTask=true;
+    completedTask=activity;
     for(const id of taskIds)prerequisiteUnlocks.set(id,activity);
   }
-  if(completedTask)gardenAudio.completion();
+  if(completedTask){
+    gardenAudio.completion();
+    showTaskCompletionSummary(completedTask);
+  }else if(displayedCompletion&&!state.taskActivity.some(item=>item.id===displayedCompletion.id&&item.at===displayedCompletion.at)){
+    hideTaskCompletionSummary();
+  }
   return true;
+}
+function hideTaskCompletionSummary(){
+  displayedCompletion=null;clearTimeout(completionSummaryTimeout);
+  $('#task-completion-summary').hidden=true;
+}
+function showTaskCompletionSummary(activity){
+  const summary=taskCompletionSummary(state,activity);
+  if(!summary)return;
+  const panel=$('#task-completion-summary'),{loggedMs,creditedMs,remaining}=summary;
+  const total=loggedMs+creditedMs;
+  panel.querySelector('[data-completion-summary-title]').textContent=summary.title;
+  panel.querySelector('[data-completion-summary-time]').textContent=total?blockLeadTime(total):'No time logged';
+  const source=panel.querySelector('[data-completion-summary-source]');
+  source.textContent=loggedMs&&creditedMs?`${blockLeadTime(loggedMs)} focus · ${blockLeadTime(creditedMs)} credited`:
+    loggedMs?'Recorded focus time':creditedMs?'Checked-off time credited':'';
+  source.hidden=!source.textContent;
+  panel.querySelector('[data-completion-summary-remaining]').textContent=`${remaining} ${remaining===1?'task':'tasks'}`;
+  displayedCompletion=activity;panel.hidden=false;
+  clearTimeout(completionSummaryTimeout);
+  completionSummaryTimeout=setTimeout(hideTaskCompletionSummary,6000);
 }
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$('#toast').classList.remove('visible'),4200);}
 function saveSidebarLayout(changes){

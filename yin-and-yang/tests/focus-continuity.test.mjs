@@ -10,6 +10,36 @@ import {sessionOutputFile,sessionOutputTargets} from '../dist/session-output.js'
 import {journalWorkReflection,journalWorkSessions} from '../dist/journal-work.js';
 import {carryoverTaskHandoff,focusFollowUpBudget,scheduleFocusFollowUp} from '../dist/focus-follow-up.js';
 import {carryoverTaskBudget,focusSpentOnTask} from '../dist/scheduling.js';
+import {taskCompletionSummary,remainingCompletionTasks} from '../dist/task-completion-summary.js';
+
+test('completion summaries distinguish tracked focus and credited checkoffs and count distinct unfinished tasks',()=>{
+  const state=freshState(),day='2026-12-21',now=+new Date(day+'T14:00:00'),minute=60000;
+  const task={id:'work',text:'Report',done:true,repeat:'none'};
+  state.projects=[{id:'archived',archived:true}];
+  state.tasks=[task,{id:'linked',text:'Linked work',date:day,time:'15:00',estimate:40,blocks:[{id:'extra',date:day,time:'16:00',minutes:30}],done:false,repeat:'none'},
+    {id:'batch',text:'Quick work',date:day,time:'17:00',estimate:30,batchTaskIds:['member','finished'],done:false,repeat:'none'},
+    {id:'member',text:'Open member',done:false,repeat:'none'},{id:'finished',text:'Done member',done:true,repeat:'none'},
+    {id:'future',text:'Tomorrow',date:'2026-12-22',done:false,repeat:'none'},{id:'archive',text:'Archived',projectId:'archived',done:false,repeat:'none'}];
+  state.history=[{id:'session',mode:'focus',outcome:'completed',finishedAt:now-minute,day,taskId:task.id,focusMs:25*minute}];
+  const activity={id:'work:once',taskId:task.id,text:task.text,at:now,
+    bookedTime:{from:now-60*minute,to:now,occurrence:day,blockId:null,focusDuration:50*minute}};
+  const summary=taskCompletionSummary(state,activity,now);
+  assert.equal(summary.loggedMs,25*minute);assert.equal(summary.creditedMs,60*minute);assert.equal(summary.remaining,2);
+  assert.equal(taskCompletionSummary(state,{...activity,creditMode:'focus'},now).creditedMs,50*minute);
+  assert.equal(remainingCompletionTasks(state,new Date(now)),2);
+});
+
+test('a recurring task summary includes only the completed occurrence, including an active focus session',()=>{
+  const state=freshState(),day='2026-12-21',now=+new Date(day+'T14:00:00'),minute=60000;
+  const task={id:'daily:1',text:'Daily reading',date:'2026-12-20',repeat:'daily',completedOn:day,completions:[day]};
+  state.tasks=[task];
+  state.history=[{id:'yesterday',mode:'focus',taskId:task.id,finishedAt:now-86400000,day:'2026-12-20',focusMs:30*minute},
+    {id:'today',mode:'focus',taskId:task.id,finishedAt:now-20*minute,day,focusMs:15*minute}];
+  state.timer={mode:'focus',status:'paused',id:'live',total:25*minute,remaining:15*minute,taskSnapshot:{id:task.id,text:task.text},
+    replay:[{action:'start',at:now-15*minute,taskId:task.id},{action:'pause',at:now-5*minute,taskId:task.id}]};
+  const summary=taskCompletionSummary(state,{id:task.id+':'+day,taskId:task.id,text:task.text,at:now},now);
+  assert.equal(summary.loggedMs,25*minute);assert.equal(summary.creditedMs,0);assert.equal(summary.remaining,0);
+});
 
 test('timer finish preview follows the countdown through start, adjustment, pause, resume and midnight',()=>{
   const state=freshState(),at=+new Date('2026-12-21T23:45:00'),minute=60000;

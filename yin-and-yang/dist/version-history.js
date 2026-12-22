@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.68',date:'2026-12-21',title:'Show task completion summaries',changes:[
+    'A brief card after finishing a task shows time spent, distinguishes recorded focus from credited checkoffs, and counts distinct unfinished tasks remaining today. Recurring tasks use the completed occurrence and batch members count individually.'
+  ]},
   {version:'7.1.67',date:'2026-12-21',title:'Return to recently opened books',changes:[
     'Reading shows the last three distinct books you opened, most recent first. Open their details in one click from any library room or filter. The list survives reopening and Reading backups, follows renamed or merged titles, and removes deleted books.'
   ]},

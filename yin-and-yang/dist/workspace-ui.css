@@ -457,6 +457,13 @@
 }
 #focus-completion-task { margin: 3px 0 0; color: var(--surface-muted); overflow-wrap: anywhere; }
 #garden-notice-stack > #prerequisite-unlocks { border-inline-start: 4px solid var(--ui-accent); }
+#garden-notice-stack > #task-completion-summary { border-inline-start: 4px solid var(--ui-accent); pointer-events: none; }
+#task-completion-summary .garden-reminder-heading { color: var(--surface-accent); }
+#task-completion-summary [data-completion-summary-title] { margin: 0; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.task-completion-metrics { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: 8px; margin: 0; }
+.task-completion-metrics > div { display: grid; align-content: start; gap: 3px; min-width: 0; padding: 8px; border-radius: 7px; background: var(--surface-field); border: 1px solid var(--surface-line); }
+.task-completion-metrics :is(dt,small) { color: var(--surface-muted); font-size: 10px; line-height: 1.35; }
+.task-completion-metrics dd { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #prerequisite-unlock-list {
   display: grid;
   gap: 6px;
