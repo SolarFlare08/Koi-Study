@@ -365,10 +365,12 @@ export const helpTopics = [
     steps:['Click the countdown to edit it. Digits fill from right to left: `1` means 1 second, `10` means 10 seconds, `100` means 1 minute, and `5000` means 50 minutes.',
       'Press `Enter` or `Set` to commit the duration. You can immediately press `Space` to start. `Escape` cancels editing.',
       'Use the Focus and Rest buttons to choose a phase. Each keeps its own saved duration.',
+      'Beneath the countdown, Focus ends and Break ends show the projected clock times. When the timer is ready or paused, they estimate what happens if you start or resume now. They update with countdown adjustments and show Tomorrow if the session crosses midnight.',
+      'Break ends uses the next rest in your selected task, timer routine, or Calendar block rhythm. It assumes any manually started phases begin immediately. Uninterrupted bookings show no scheduled break. In overtime, the break estimate assumes you finish overtime now; during a break, the current break’s finish time is shown.',
       'Use the main button to start, pause, or continue. Reset returns to the saved duration; Skip moves to the other phase.'],
     tip:'A reset or skip marks an unfinished session as skipped. Completed focus sessions and skipped sessions stay distinct in your progress. The running countdown survives refreshes and inactive tabs.',
     action:'focus', actionLabel:'Open timer', related:['focus-compass','routines','notifications','block-focus'],
-    keywords:'pomodoro countdown colon seconds minutes inactive background tab time'
+    keywords:'pomodoro countdown colon seconds minutes inactive background tab time projected finish time focus ends break ends session countdown preview overtime'
   },
   {
     id:'focus-task-timing',group:'Focus & rest',title:'Match the timer to your task',

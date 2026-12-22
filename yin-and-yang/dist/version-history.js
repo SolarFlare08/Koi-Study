@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.66',date:'2026-12-21',title:'Preview focus and break finish times',changes:[
+    'Garden shows the projected focus and following break finish times beside the countdown. Estimates follow changes to the timer, task splits, routines, and Calendar booking rhythms. Ready, paused, overnight, and overtime sessions have clear time labels.'
+  ]},
   {version:'7.1.65',date:'2026-12-21',title:'Zoom the Calendar timeline',changes:[
     'Use the new zoom controls to expand or compress the timed Calendar from 75% to 300%. Short blocks reveal more detail when zoomed in, the visible time stays in place, and the preference is saved across reopening. Select the percentage to return to 100%.'
   ]},

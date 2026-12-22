@@ -1,4 +1,4 @@
-import {STORAGE_KEY,freshState,loadState,remaining,startPause,startBlockFocus,skipPhase,reset,record,recoverTimer,consumeTimerWarning,dayCapacityModes,todayProgress,duration,formatDuration,formatTypedDuration,parseDuration,dayKey,taskOccursOn,taskStatus,taskCompletionId,recordTaskCompletion,taskEnergyLevels,taskFrequencies,taskCalendarColors,taskCalendarColor,taskColorAttributes,taskDisplayColor as resolveTaskColor,taskType,taskTypeOptions,taskTypeDefinition,loadTaskTypeCatalog,repeatSettings,taskPriority,createsDependencyCycle,dependentsWaitingOnlyOn,unfinishedPrerequisites,breakIdeaMinutes,breakIdeasThatFit,loadSoundtracks,startTaskTiming,resetTaskTiming,taskFinishBreak,overtimeElapsed,finishOvertime} from './state.js';
+import {STORAGE_KEY,freshState,loadState,remaining,startPause,startBlockFocus,skipPhase,reset,record,recoverTimer,consumeTimerWarning,dayCapacityModes,todayProgress,duration,formatDuration,formatTypedDuration,parseDuration,dayKey,taskOccursOn,taskStatus,taskCompletionId,recordTaskCompletion,taskEnergyLevels,taskFrequencies,taskCalendarColors,taskCalendarColor,taskColorAttributes,taskDisplayColor as resolveTaskColor,taskType,taskTypeOptions,taskTypeDefinition,loadTaskTypeCatalog,repeatSettings,taskPriority,createsDependencyCycle,dependentsWaitingOnlyOn,unfinishedPrerequisites,breakIdeaMinutes,breakIdeasThatFit,loadSoundtracks,startTaskTiming,resetTaskTiming,taskFinishBreak,overtimeElapsed,finishOvertime,timerFinishPreview} from './state.js';
 import {renderLandscape,blossomMarkup,animateLandscape,createShootingStars,eveningCamera,gardenFieldSketch,gardenGrowthMarkup,gardenLandmarkPositions,applySceneryAppearance,mountGardenPreview,applyGardenDesign,constellationLitPoints,mountainRidges,mountainCovers} from './scenery.js';
 import {earnGardenDetail,gardenComparison,gardenCourses,gardenRange,gardenReward,gardenZones,landmarkInscription,landmarkPlacement,landmarkTypes} from './garden-growth.js';
 import {gardenStarProgress,starConstellations} from './garden-growth.js';
@@ -3211,6 +3211,40 @@ function openPickup(task,target=$('#focus-pick-up-title')){
   target.focus({preventScroll:true});
   target.scrollIntoView({block:'nearest'});
 }
+function renderTimerFinishPreview(clock){
+  const preview=$('#timer-finish-preview'),estimate=timerFinishPreview(state,+clock);
+  const {mode,status,phaseEnd,breakEnd,breakLater,overtimeTarget}=estimate;
+  const focus=mode==='focus';
+  function setText(selector,value){
+    const item=preview.querySelector(selector);
+    if(item.textContent!==value)item.textContent=value;
+  }
+  function setEnd(kind,end,fallback){
+    const time=preview.querySelector(`[data-finish-${kind}-time]`),label=preview.querySelector(`[data-finish-${kind}-state]`);
+    time.hidden=end===null;label.hidden=end!==null;
+    if(end===null){setText(`[data-finish-${kind}-state]`,fallback);return;}
+    const date=new Date(end),day=dayKey(date),today=dayKey(clock);
+    const dayLabel=day===today?'':day===dayKey(shiftDay(clock,1))?'Tomorrow · ':`${date.toLocaleDateString([],{month:'short',day:'numeric'})} · `;
+    const text=dayLabel+clockFormat.format(date);
+    if(time.textContent!==text)time.textContent=text;
+    const iso=new Date(Math.floor(end/60000)*60000).toISOString();
+    if(time.dateTime!==iso)time.dateTime=iso;
+  }
+  setText('[data-finish-phase-label]',!focus?'Break ends':status==='overtime'?'Focus':overtimeTarget?'Focus target':'Focus ends');
+  setEnd('phase',phaseEnd,'Overtime');
+  preview.querySelector('[data-finish-break-item]').hidden=!focus;
+  preview.toggleAttribute('data-single',!focus);
+  if(focus){
+    setText('[data-finish-break-label]',breakEnd===null?'Break':breakLater?'Next break ends':'Break ends');
+    setEnd('break',breakEnd,'Not scheduled');
+  }
+  const timing=status==='idle'?'If started now':status==='paused'?'If resumed now':'';
+  const assumption=status==='overtime'?'If you finish overtime now':overtimeTarget?'If focus stops at target':
+    focus&&breakEnd!==null&&!state.timer.block?(breakLater?'If phases start immediately':'If break starts immediately'):'';
+  const context=[timing,assumption].filter(Boolean).join(' · ');
+  setText('[data-finish-context]',context);
+  preview.querySelector('[data-finish-context]').hidden=!context;
+}
 function render(){
   syncFocusMode();
   if(app.dataset.calendarTheme!==state.calendarTheme){app.dataset.calendarTheme=state.calendarTheme;$('#calendar-theme').value=state.calendarTheme;}
@@ -3265,6 +3299,7 @@ function render(){
   $('#wall-clock').innerHTML=hour+'<small>'+period+'</small>';
 
   $('#wall-clock').dateTime=clock.toISOString();
+  renderTimerFinishPreview(clock);
   renderNextCommitment(clock);
   renderOpeningReview(clock);
   if(!$('#duration-form').hidden)renderDurationFinish(clock);

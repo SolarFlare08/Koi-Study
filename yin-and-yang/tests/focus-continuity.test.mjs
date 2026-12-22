@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createTaskBatch,freshState,loadState,moveTaskBatchItem,setTaskBatchItem,startPause,startBlockFocus,record,settle,pendingTaskCompletion,breakIdeasThatFit,startTaskTiming,taskFinishBreak,finishOvertime,overtimeElapsed,loadSoundtracks,stopTimerAtCommitment,recoverTimer} from '../dist/state.js';
+import {createTaskBatch,freshState,loadState,moveTaskBatchItem,setTaskBatchItem,startPause,startBlockFocus,record,settle,pendingTaskCompletion,breakIdeasThatFit,startTaskTiming,taskFinishBreak,finishOvertime,overtimeElapsed,loadSoundtracks,stopTimerAtCommitment,recoverTimer,timerFinishPreview,adjustCountdown,loadRoutinePhase} from '../dist/state.js';
 import {actualScheduleSessions,actualScheduleTotals,replaySessions,replayTaskSwitch,replayBlocks,projectSessionTimeline,setPairedFocusTask,finishPairedFocusTask} from '../dist/focus-replay.js';
 import {calendarBlockIsVisible,calendarBlockProgress,calendarFocusKey,calendarFocusTotals,focusTaskQueue,timerCommitmentOverrun} from '../dist/calendar.js';
 import {createBackup,readBackup} from '../dist/backup.js';
@@ -10,6 +10,55 @@ import {sessionOutputFile,sessionOutputTargets} from '../dist/session-output.js'
 import {journalWorkReflection,journalWorkSessions} from '../dist/journal-work.js';
 import {carryoverTaskHandoff,focusFollowUpBudget,scheduleFocusFollowUp} from '../dist/focus-follow-up.js';
 import {carryoverTaskBudget,focusSpentOnTask} from '../dist/scheduling.js';
+
+test('timer finish preview follows the countdown through start, adjustment, pause, resume and midnight',()=>{
+  const state=freshState(),at=+new Date('2026-12-21T23:45:00'),minute=60000;
+  const ready=timerFinishPreview(state,at);
+  assert.equal(ready.phaseEnd,at+25*minute);
+  assert.equal(ready.breakEnd,at+30*minute);
+  startPause(state,at);
+  assert.equal(timerFinishPreview(state,at+3*minute).phaseEnd,ready.phaseEnd);
+  assert.equal(adjustCountdown(state,5*minute,at+3*minute),true);
+  assert.equal(timerFinishPreview(state,at+4*minute).breakEnd,at+35*minute);
+  startPause(state,at+10*minute);
+  const paused=timerFinishPreview(state,at+12*minute);
+  assert.equal(paused.status,'paused');assert.equal(paused.phaseEnd,at+32*minute);
+  startPause(state,at+12*minute);
+  assert.equal(timerFinishPreview(state,at+13*minute).phaseEnd,paused.phaseEnd);
+  settle(state,paused.phaseEnd);
+  assert.equal(timerFinishPreview(state,paused.phaseEnd).phaseEnd,paused.breakEnd);
+});
+
+test('timer finish preview uses actual task split, routine and booked break timing without changing the timer',()=>{
+  const at=+new Date('2026-12-21T10:00:00'),minute=60000;
+  const state=freshState();state.tasks=[{id:'work',text:'Study',done:false,repeat:'none'}];
+  startTaskTiming(state,'work',90);
+  const before=JSON.stringify(state.timer),split=timerFinishPreview(state,at);
+  assert.equal(split.phaseEnd,at+45*minute);assert.equal(split.breakEnd,at+54*minute);
+  assert.equal(JSON.stringify(state.timer),before);
+  startPause(state,at);settle(state,split.phaseEnd);
+  assert.equal(state.timer.total,split.breakEnd-split.phaseEnd);
+  loadRoutinePhase(state,{name:'Review',phases:[{name:'Warmup',mode:'focus',ms:10*minute},
+    {name:'Practice',mode:'focus',ms:30*minute},{name:'Rest',mode:'break',ms:8*minute}]});
+  const routine=timerFinishPreview(state,at);
+  assert.equal(routine.breakLater,true);assert.equal(routine.breakEnd,at+48*minute);
+  startBlockFocus(state,'work',60*minute,'ratio',at,'2026-12-21',null,'2026-12-21','longer');
+  const booked=timerFinishPreview(state,at);
+  assert.equal(booked.phaseEnd,at+45*minute);assert.equal(booked.breakEnd,at+60*minute);
+  assert.equal(stopTimerAtCommitment(state,at+50*minute,at),true);
+  assert.equal(timerFinishPreview(state,at).breakEnd,at+50*minute);
+  startBlockFocus(state,'work',60*minute,'ratio',at,'2026-12-21',null,'2026-12-21','uninterrupted');
+  assert.equal(timerFinishPreview(state,at).breakEnd,null);
+});
+
+test('overtime preview marks the focus target and estimates a break if finished now',()=>{
+  const state=freshState(),at=+new Date('2026-12-21T10:00:00'),minute=60000;
+  state.focusOvertime=true;startPause(state,at);
+  assert.equal(timerFinishPreview(state,at).overtimeTarget,true);
+  settle(state,at+25*minute);
+  const preview=timerFinishPreview(state,at+27*minute);
+  assert.equal(preview.phaseEnd,null);assert.equal(preview.status,'overtime');assert.equal(preview.breakEnd,at+32*minute);
+});
 
 test('focus outputs keep separate paired-task links through replay and backup restore',()=>{
   const state=freshState(),at=+new Date('2026-12-16T14:00');

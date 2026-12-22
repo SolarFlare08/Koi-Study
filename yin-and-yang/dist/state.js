@@ -907,14 +907,17 @@ function loadTaskTiming(plan,tasks){
 }
 const firstTaskHalfMs=totalMs=>Math.ceil(totalMs/2000)*1000;
 export const taskIntervalRestMs=totalMs=>Math.round(firstTaskHalfMs(totalMs)/5000)*1000;
-export function resetTaskTiming(state,plan){
+function taskStageDuration(plan){
   const {totalMs,stage}=plan,first=firstTaskHalfMs(totalMs);
-  const rest=stage==='interval'||stage==='final';
-  const length=stage==='first'?(totalMs>3600000?first:totalMs):stage==='second'?totalMs-first:
+  return stage==='first'?(totalMs>3600000?first:totalMs):stage==='second'?totalMs-first:
     stage==='interval'?taskIntervalRestMs(totalMs):Math.round(totalMs/5000)*1000;
+}
+export function resetTaskTiming(state,plan){
+  const rest=plan.stage==='interval'||plan.stage==='final';
+  const length=taskStageDuration(plan);
   reset(state,rest?'break':'focus');
   Object.assign(state.timer,{remaining:length,total:length,taskPlan:{...plan}});
-  if(stage!=='first')delete state.timer.taskPlan.setupStepId;
+  if(plan.stage!=='first')delete state.timer.taskPlan.setupStepId;
 }
 export function startTaskTiming(state,taskId,minutes,setupStepId){
   if(!Number.isFinite(minutes)||minutes<=0||minutes>1440)return false;
@@ -964,12 +967,16 @@ export function calendarFocusBudget(available,rhythm){
   return Math.floor(available/cycle)*(cycle-calendarRestMs(cycle,rhythm))+tail-calendarRestMs(tail,rhythm);
 }
 
+function blockRestLength(available,split,restAfter){
+  return split==='ratio'?Math.min(available,restAfter):split?Math.min(available,blockPhaseMinutes.break*60000):available;
+}
+
 function startBlockPhase(state, mode, taskId, available, split, now, calendarBlock, restAfter=0) {
   const ratio=split==='ratio';
   const cycle=Math.min(available,calendarCycleMs(calendarBlock.rhythm));
   const rest=ratio&&mode==='focus'?calendarRestMs(cycle,calendarBlock.rhythm):0;
-  const total=ratio?(mode==='focus'?cycle-rest:Math.min(available,restAfter)):
-    split?Math.min(available,blockPhaseMinutes[mode]*60000):available;
+  const total=mode==='break'?blockRestLength(available,split,restAfter):ratio?cycle-rest:
+    split?Math.min(available,blockPhaseMinutes.focus*60000):available;
   reset(state,mode);
   Object.assign(state.timer,{remaining:total,total,block:{taskId,left:available-total,...calendarBlock,...(ratio?{ratio,restAfter:rest}:{})}});
   startPause(state,now);
@@ -981,14 +988,49 @@ export function startBlockFocus(state, taskId, available, split, now=Date.now(),
   startBlockPhase(state,'focus',taskId,available,split,now,{occurrence,blockId,taskDay,...(rhythm?{rhythm:calendarRhythm(rhythm)}:{})});
 }
 
+function nextTaskStage(state,plan,now){
+  const task=state.tasks.find(item=>item.id===plan.taskId);
+  const date=new Date(now),ready=task&&!task.waitingFor&&!taskStartsLater(task,dayKey(date))&&taskStatus(task,date)==='todo';
+  return plan.stage==='first'?(plan.totalMs>3600000&&ready?'interval':'final'):
+    plan.stage==='interval'?(ready?'second':''):plan.stage==='second'?'final':'';
+}
+function canEnterFocusOvertime(state){
+  const timer=state.timer;
+  return state.focusOvertime&&timer.mode==='focus'&&!timer.block&&!timer.sequence&&!timer.mistakeId&&
+    !timer.taskPlan?.setupStepId&&!timer.commitmentStopAt&&!stuckSwitchTaskId(timer);
+}
+
+export function timerFinishPreview(state,now=Date.now()){
+  const timer=state.timer,{mode,status,taskPlan,sequence,block,commitmentStopAt}=timer;
+  const overtime=status==='overtime';
+  const target=now+remaining(state,now);
+  const end=Number.isFinite(commitmentStopAt)?Math.min(target,Math.max(now,commitmentStopAt)):target;
+  const preview={mode,status,phaseEnd:overtime?null:end,breakEnd:null,breakLater:false,
+    overtimeTarget:!overtime&&Boolean(canEnterFocusOvertime(state))};
+  if(mode!=='focus')return preview;
+  let breakMs=0;
+  if(taskPlan){
+    const stage=nextTaskStage(state,taskPlan,end);
+    if(stage==='interval'||stage==='final')breakMs=taskStageDuration({...taskPlan,stage});
+  }else if(sequence){
+    const phases=sequence.phases.slice(sequence.index+1),index=phases.findIndex(phase=>phase.mode==='break');
+    if(index>=0){
+      preview.breakLater=index>0;
+      breakMs=phases.slice(0,index+1).reduce((sum,phase)=>sum+phase.ms,0);
+    }
+  }else if(block){
+    const available=Number.isFinite(commitmentStopAt)?Math.min(block.left,Math.max(0,commitmentStopAt-end)):block.left;
+    if(available>0)breakMs=blockRestLength(available,block.ratio?'ratio':true,block.restAfter||0);
+  }else breakMs=duration(state,'break');
+  if(breakMs>0)preview.breakEnd=end+breakMs;
+  return preview;
+}
+
 function advanceTimer(state, now) {
   const {mode,block,sequence,taskPlan,batchDeferredIds,commitmentStopAt,keptCommitment,readingTarget}=state.timer;
   const next=mode==='focus'?'break':'focus';
   if(taskPlan){
-    const task=state.tasks.find(item=>item.id===taskPlan.taskId);
-    const date=new Date(now),ready=task&&!task.waitingFor&&!taskStartsLater(task,dayKey(date))&&taskStatus(task,date)==='todo';
-    const stage=taskPlan.stage==='first'?(taskPlan.totalMs>3600000&&ready?'interval':'final'):
-      taskPlan.stage==='interval'?(ready?'second':''):taskPlan.stage==='second'?'final':'';
+    const stage=nextTaskStage(state,taskPlan,now);
     if(stage)resetTaskTiming(state,{...taskPlan,stage});else reset(state,'focus');
   }else if(sequence){
     if(sequence.index+1<sequence.phases.length)loadRoutinePhase(state,sequence,sequence.index+1);
@@ -1093,7 +1135,7 @@ export function pendingTaskCompletion(state){
 export function settle(state, now=Date.now()) {
   if(state.timer.status!=='running' || remaining(state,now)>0) return null;
   const timer=state.timer;
-  if(state.focusOvertime&&timer.mode==='focus'&&!timer.block&&!timer.sequence&&!timer.mistakeId&&!timer.taskPlan?.setupStepId&&!timer.commitmentStopAt&&!stuckSwitchTaskId(timer)){
+  if(canEnterFocusOvertime(state)){
     addReplayEvent(timer,'overtime',timer.endAt);
     timer.status='overtime';timer.remaining=0;
     return null;
