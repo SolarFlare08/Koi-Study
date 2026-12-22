@@ -1555,9 +1555,10 @@ export const helpTopics = [
       'On YouTube, choose `Pop out video` for a mini player inside Yin and Yang. Use `Expand` to return to the full player or hide the video to continue listening.',
       'Use `Open in Spotify` or `Open on YouTube` to play the saved link on the service’s own site.',
       'Optional rain, water, and wind have independent volume sliders. Focus and break chimes have their own sliders and `Test ring` buttons. Set a slider to zero to silence it. Use `Silence` to clear the ambience mix.',
+      'Under Garden sounds → Task completion, choose Soft bell, Water droplet, Gentle chime, or Silence. Use Preview sound to hear your selection. It plays when a task is successfully completed, including batch checklist items, using the same mute and music settings as other app sounds. Silence is the default.',
       'Use `Mute all app sounds` for silence. If music is playing outside the embedded player, turn on `Music playing elsewhere` to pause app sounds.'],
     tip:'The embedded players pause app sounds while they are playing. Outside music needs the switch because this browser app cannot inspect or control all music playing on your computer.',
-    action:'music', actionLabel:'Open Music', related:['notifications','focus-mode'], keywords:'audio mute volume ambient soundtrack'
+    action:'music', actionLabel:'Open Music', related:['notifications','focus-mode'], keywords:'audio mute volume ambient soundtrack task completion sound soft bell water droplet gentle chime preview silence'
   },
   {
     id:'search', group:'Search & shortcuts', title:'Search everything with the command palette',

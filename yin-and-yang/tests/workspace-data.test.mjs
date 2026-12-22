@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import {customCalendarColor,eventColorAttributes,calendarCatalog,calendarSlotMinute,calendarTheme,eventCalendarColor,loadCalendars,visibleCalendarEvents} from '../dist/calendar-layers.js';
 import {scheduledRituals} from '../dist/daily-rituals.js';
+import {loadSoundSettings,completionSounds} from '../dist/garden-audio.js';
 import {calendarAllDayTasks,calendarBlocks,calendarEventFromFields,calendarTaskBlock,focusTaskQueue} from '../dist/calendar.js';
 import {captureCalendarDay,copyCalendarDay,loadDayTemplates,previewCalendarDay} from '../dist/calendar-day-templates.js';
 import {loadProjectResources} from '../dist/project-planning.js';
@@ -1538,6 +1539,19 @@ test('Reading keeps standalone library books, fractional reviews and rereads in 
   const edit=editFinishedBook(restored,'review',{title:'The personal library',rating:6,totalPages:410});
   assert.equal(edit.changes.libraryBooks[0].id,edit.bookId);
   assert.equal(edit.changes.finishedBooks[0].rating,6);
+});
+
+test('task completion sound choices are opt-in and round-trip through backups',()=>{
+  assert.equal(loadSoundSettings().completionSound,'silence');
+  assert.equal(loadSoundSettings({completionSound:'invalid'}).completionSound,'silence');
+  for(const completionSound of Object.keys(completionSounds)){
+    const state=freshState();
+    state.sounds=loadSoundSettings({completionSound,muted:true,focus:35});
+    const restored=readBackup(JSON.stringify(createBackup(state,memoryStorage(),[]))).state;
+    assert.equal(restored.sounds.completionSound,completionSound);
+    assert.equal(restored.sounds.muted,true);
+    assert.equal(restored.sounds.focus,35);
+  }
 });
 
 test('Reading favorites survive backups, archives, finished-book edits and duplicate merges',()=>{

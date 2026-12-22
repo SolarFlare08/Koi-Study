@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.61',date:'2026-12-21',title:'Customize task completion sounds',changes:[
+    'Choose Soft bell, Water droplet, Gentle chime, or Silence in Music & video → Garden sounds. Preview the selection and hear it when a task is completed. Silence is the default, and mute and music settings continue to apply.'
+  ]},
   {version:'7.1.60',date:'2026-12-21',title:'Favorite books',changes:[
     'Mark any book as a favorite from its details. Favorite spines display a heart, and the Favorites filter shows your favorites in the selected library room. Favorite status is saved with Reading backups and survives archiving and merging books.'
   ]},

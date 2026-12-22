@@ -67,7 +67,7 @@ import {stuckFocusAvailable,switchStuckFocus} from './state.js';
 import {openSemesterReplay} from './semester-replay.js';
 import {installPostcardViewpoints} from './postcard-viewpoints.js';
 import {dailyRitualMarkup,loadRitualSchedules,ritualComplete,rituals,scheduledRituals} from './daily-rituals.js';
-import {createGardenAudio,soundChannels} from './garden-audio.js';
+import {createGardenAudio,soundChannels,completionSounds} from './garden-audio.js';
 import {createSpotifyEmbed,spotifyPath} from './spotify-embed.js';
 import {createYouTubeEmbed,youtubeContent,youtubeLinks} from './youtube-embed.js';
 import {blockingScheduleUndo,captureAddedTask,captureTaskChange,captureCalendarChange,groupScheduleUndos,restoreDeletedTask,restoreActiveTask,undoDate,undoEventTime,undoSlot,withUndoDetails} from './task-undo.js';
@@ -125,7 +125,7 @@ let liveStorage;
 try{liveStorage=localStorage;}catch{liveStorage={getItem:()=>null,setItem:()=>{throw new Error('Storage unavailable');}};}
 const adminSandbox=isAdminSandbox(),storage=adminSandbox?adminSandboxStorage(liveStorage):liveStorage;
 let state=loadState(storage),activePanel=null,lastAnchor=null,idleTimeout,toastTimeout,lastBlossoms=-1;
-const pendingPrerequisiteUnlocks=[],prerequisiteUnlocks=new Map();
+const pendingTaskCompletions=[],prerequisiteUnlocks=new Map();
 let renderedUnlocks='';
 const app=$('#app');
 $('[data-open-admin]').hidden=!adminSandbox;
@@ -255,13 +255,16 @@ function persist(moveReason){
     state.firstTaskPlans=previousFirstTaskPlans;
     if(replay)state.timer.replay=replay;
     $('#saved-status').textContent='Storage unavailable — keep this tab open';
-    pendingPrerequisiteUnlocks.length=0;
+    pendingTaskCompletions.length=0;
     toast('Your browser could not save changes. Keep this tab open.');return false;
   }
-  for(const {activity,taskIds} of pendingPrerequisiteUnlocks.splice(0)){
+  let completedTask=false;
+  for(const {activity,taskIds} of pendingTaskCompletions.splice(0)){
     if(!state.taskActivity.includes(activity))continue;
+    completedTask=true;
     for(const id of taskIds)prerequisiteUnlocks.set(id,activity);
   }
+  if(completedTask)gardenAudio.completion();
   return true;
 }
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$('#toast').classList.remove('visible'),4200);}
@@ -3111,7 +3114,7 @@ $('#focus-task-batch').addEventListener('change',event=>{
   const input=event.target,batch=focusedTask();
   if(!input.dataset.batchItem||batch?.id!==event.currentTarget.dataset.batchId)return;
   const task=state.tasks.find(item=>item.id===input.dataset.batchItem);
-  const undo=trackPrerequisiteCompletion(task,input.checked,()=>setTaskBatchItem(state,batch.id,input.dataset.batchItem,input.checked));
+  const undo=trackTaskCompletion(task,input.checked,()=>setTaskBatchItem(state,batch.id,input.dataset.batchItem,input.checked));
   if(!undo){renderTaskBatchChecklist(batch);return;}
   if(!persist()){undo(state);renderTaskBatchChecklist(batch);return;}
   if(input.checked)animateTaskCompletion(input);
@@ -8136,6 +8139,13 @@ function soundControls(){
       ${['focus','break'].map(key=>`<div class="garden-sound-test-row">${slider(key)}
         <button class="sound-test-button" type="button" data-test-timer-ring="${key}" aria-label="Test ring for ${key==='focus'?'focus':'breaks'}">Test ring</button></div>`).join('')}
     </div>
+    <div class="garden-timer-sounds">
+      <h4>Task completion</h4>
+      <label class="garden-finish-alert" for="task-completion-sound"><span>When a task is completed</span>
+        <select id="task-completion-sound">${Object.entries(completionSounds).map(([value,label])=>`<option value="${value}" ${state.sounds.completionSound===value?'selected':''}>${label}</option>`).join('')}</select>
+      </label>
+      <button class="sound-test-button" type="button" id="test-task-completion-sound" ${state.sounds.completionSound==='silence'?'disabled':''}>Preview sound</button>
+    </div>
     <p id="garden-sound-status" class="panel-subtle"></p>
   </section>`;
 }
@@ -11551,17 +11561,17 @@ function animateTaskCompletion(anchor){
   effect.addEventListener('animationend',()=>effect.remove(),{once:true});
   setTimeout(()=>effect.remove(),760);
 }
-function trackPrerequisiteCompletion(task,done,complete){
+function trackTaskCompletion(task,done,complete){
   const waiting=task&&done?dependentsWaitingOnlyOn(state.tasks,task.id):[];
   const undo=complete();
-  if(undo&&waiting.length){
+  if(undo&&task&&done){
     const activity=state.taskActivity.findLast(item=>item.taskId===task.id);
-    if(activity)pendingPrerequisiteUnlocks.push({activity,taskIds:waiting.map(item=>item.id)});
+    if(activity)pendingTaskCompletions.push({activity,taskIds:waiting.map(item=>item.id)});
   }
   return undo;
 }
 function recordGardenTaskCompletion(task,done,day,now,bookedTime){
-  return trackPrerequisiteCompletion(task,done,()=>recordTaskCompletion(state,task,done,day,now,bookedTime));
+  return trackTaskCompletion(task,done,()=>recordTaskCompletion(state,task,done,day,now,bookedTime));
 }
 function markTask(task,done,day=new Date(),anchor,creditTime=true){
   const before=state.activeTask,now=Date.now();
@@ -11698,7 +11708,7 @@ function completeCurrentTask(taskId,mode,{startWithoutTask=true,day,fromPrompt=f
   const finishedBundle=wasBundle?.next?.id===task.id&&!wasBundle.run.paused&&!active?.next;
   const next=finishedBundle?undefined:focusedTask();
   if(next&&state.timer.mode==='focus')startTaskTiming(state,next.id,taskFocusMinutes(next,now));
-  const unlockedNow=new Set(pendingPrerequisiteUnlocks.flatMap(item=>item.taskIds));
+  const unlockedNow=new Set(pendingTaskCompletions.flatMap(item=>item.taskIds));
   const chooseUnlocked=!fromPrompt&&mode==='focus'&&unlockedNow.size&&gardenFocusQueue(today).some(item=>unlockedNow.has(item.id));
   if(!chooseUnlocked&&(next||state.timer.mode==='break'||startWithoutTask&&!finishedBundle&&(!active?.next||active.run.paused)))toggleFocusTimer(next,now);
   if(!persist()){
@@ -15356,6 +15366,10 @@ root.addEventListener('click',e=>{
     else gardenAudio.testRing(mode).then(played=>{if(!played)toast('Timer audio is paused or unavailable. Check the sound settings.');});
     return;
   }
+  if(btn.id==='test-task-completion-sound'){
+    gardenAudio.completion().then(played=>{if(!played)toast('Task audio is paused or unavailable. Check the sound settings.');});
+    return;
+  }
   if(btn.dataset.removeGardenPreset){
     state.gardenSchedule.presets=state.gardenSchedule.presets.filter(item=>item.time!==btn.dataset.removeGardenPreset);
     persist();render();refreshPanel();$('#garden-preset-time')?.focus();
@@ -15703,6 +15717,12 @@ root.addEventListener('change',event=>{
     changeSound('finishAlert',event.target.value);
     if(!persist()){changeSound('finishAlert',previous);event.target.value=previous;}
     renderTimerFinishNotice();
+  }
+  if(event.target.id==='task-completion-sound'){
+    const previous=state.sounds.completionSound;
+    changeSound('completionSound',event.target.value);
+    if(!persist()){changeSound('completionSound',previous);event.target.value=previous;}
+    $('#test-task-completion-sound').disabled=state.sounds.completionSound==='silence';
   }
   if(event.target.id==='mute-garden'||event.target.id==='outside-music'){
     changeSound(event.target.id==='mute-garden'?'muted':'musicMode',event.target.checked);
