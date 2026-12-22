@@ -1,6 +1,11 @@
 const dayMinutes=1440;
-const base=0.8;
-const extra=0.95;
+export const calendarZoomLevels=[75,100,125,150,200,250,300];
+export const loadCalendarZoom=value=>calendarZoomLevels.includes(value)?value:100;
+
+export function calendarTimelineDensity(minutes,zoom=100){
+  const visibleLength=minutes*loadCalendarZoom(zoom)/100;
+  return visibleLength<10?'marker':visibleLength<24?'compact':'full';
+}
 
 // Join only the two pieces of the same booking. Independent bookings keep their own identities.
 export function continuousTaskDay(today,tomorrow){
@@ -25,7 +30,9 @@ export function continuousTaskDay(today,tomorrow){
   return {blocks,end};
 }
 
-export function dayCanvasScale(blocks,dayEnd=dayMinutes){
+export function dayCanvasScale(blocks,dayEnd=dayMinutes,zoom=100){
+  const factor=loadCalendarZoom(zoom)/100;
+  const base=.8*factor,extra=.95*factor;
   const first=blocks.reduce((min,block)=>Math.min(min,block.start),dayMinutes);
   const last=blocks.reduce((max,block)=>Math.max(max,block.end),0);
   const start=blocks.length?Math.max(0,Math.floor((first-30)/60)*60):480;

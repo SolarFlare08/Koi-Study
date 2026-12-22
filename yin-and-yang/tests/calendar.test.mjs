@@ -126,7 +126,7 @@ import {calendarEventOccurrences,eventSeriesRule,followingTaskSchedule,nextSerie
 import {checkedOffSessions,editCheckedOffTime,moveCheckedOffTime,setCheckedOffCredit} from '../dist/focus-replay.js';
 import {calendarBookingDragLabel,calendarRestBands,setCalendarBookingRhythm,taskCheckoffBooking,tasksWithinTime} from '../dist/calendar.js';
 import {checkedOffPlacement} from '../dist/checked-off-drag.js';
-import {continuousTaskDay,dayCanvasGap,dayCanvasScale} from '../dist/calendar-day-canvas.js';
+import {continuousTaskDay,dayCanvasGap,dayCanvasScale,calendarTimelineDensity,loadCalendarZoom} from '../dist/calendar-day-canvas.js';
 
 const workDate=key=>new Date(`${key}T12:00:00`);
 
@@ -436,6 +436,20 @@ test('Day Canvas expands scheduled hours and round-trips times through every sec
     assert.ok(Math.abs(scale.minute(scale.offset(minute))-minute)<1e-8);
   }
   assert.equal(dayCanvasScale([{start:1435,end:1440}]).start,1380);
+});
+
+test('Calendar zoom expands each Day Canvas section and reveals short block labels',()=>{
+  const blocks=[{start:600,end:675},{start:1425,end:1485}];
+  const normal=dayCanvasScale(blocks,1500),zoomed=dayCanvasScale(blocks,1500,250);
+  for(const minute of [0,60,540,650,1440,1485,1500]){
+    assert.ok(Math.abs(zoomed.offset(minute)-normal.offset(minute)*2.5)<1e-8);
+    assert.ok(Math.abs(zoomed.minute(zoomed.offset(minute))-minute)<1e-8);
+  }
+  assert.equal(calendarTimelineDensity(8,100),'marker');
+  assert.equal(calendarTimelineDensity(8,150),'compact');
+  assert.equal(calendarTimelineDensity(8,300),'full');
+  assert.equal(calendarTimelineDensity(10,75),'marker');
+  assert.equal(loadCalendarZoom(999),100);
 });
 
 test('Day Canvas only suggests work in the selected gap and stops at timed rituals',()=>{

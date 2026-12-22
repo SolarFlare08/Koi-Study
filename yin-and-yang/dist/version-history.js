@@ -1,4 +1,7 @@
 export const releases = [
+  {version:'7.1.65',date:'2026-12-21',title:'Zoom the Calendar timeline',changes:[
+    'Use the new zoom controls to expand or compress the timed Calendar from 75% to 300%. Short blocks reveal more detail when zoomed in, the visible time stays in place, and the preference is saved across reopening. Select the percentage to return to 100%.'
+  ]},
   {version:'7.1.64',date:'2026-12-21',title:'Pin favorite task colors',changes:[
     'Save custom hex colors to a Pinned colors row shared by the task editor, Calendar task creation, and quick task color picker. Reuse or unpin colors in one click. The palette is saved on the device and included in Settings backups.'
   ]},

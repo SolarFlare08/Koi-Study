@@ -7,6 +7,7 @@ import {loadCourseContext,loadCourseSessions} from './course-sessions.js';
 import {loadAppearance,loadGardenLooks} from './garden-appearance.js';
 import {loadSoundSettings} from './garden-audio.js';
 import {loadSidebarLayout} from './sidebar-layout.js';
+import {loadCalendarZoom} from './calendar-day-canvas.js';
 import {captureTaskChange} from './task-undo.js';
 import {loadGardenSchedule} from './garden-appearance.js';
 import {loadDailyRituals,loadRitualSchedules} from './daily-rituals.js';
@@ -454,7 +455,7 @@ export function loadSoundtracks(value){
   return [...records.values()];
 }
 export function freshState() {
-  return { settings: { focus:25, break:5, savesInlineDuration:true, taskBoardCollapsed:false, fitMinutes:20, sidebarLayout:loadSidebarLayout(), favoriteTaskColors:[] }, appearance:loadAppearance(), gardenSchedule:loadGardenSchedule(), calendarEvents:[], subscriptions:[], calendars:loadCalendars(), hiddenCalendars:[], calendarTheme:'day', calendarDayTemplates:[], dailyRituals:{}, ritualSchedules:loadRitualSchedules(), studyCapacity:240, processedCaptures:[], sounds:loadSoundSettings(), notifications:false, routines:[], intention:'', tasks:[], taskTemplates:[], projects:[], plannerFilters:[], plannerLabels:[], taskActivity:[], gardenClearedDone:{}, activeTask:null, focusPins:null, notes:'', stickyNotes:[], history:[], spotify:'', youtube:'', mediaSource:'spotify', soundtracks:[], focusOvertime:false, focusMode:false,
+  return { settings: { focus:25, break:5, savesInlineDuration:true, taskBoardCollapsed:false, fitMinutes:20, sidebarLayout:loadSidebarLayout(), favoriteTaskColors:[], calendarZoom:100 }, appearance:loadAppearance(), gardenSchedule:loadGardenSchedule(), calendarEvents:[], subscriptions:[], calendars:loadCalendars(), hiddenCalendars:[], calendarTheme:'day', calendarDayTemplates:[], dailyRituals:{}, ritualSchedules:loadRitualSchedules(), studyCapacity:240, processedCaptures:[], sounds:loadSoundSettings(), notifications:false, routines:[], intention:'', tasks:[], taskTemplates:[], projects:[], plannerFilters:[], plannerLabels:[], taskActivity:[], gardenClearedDone:{}, activeTask:null, focusPins:null, notes:'', stickyNotes:[], history:[], spotify:'', youtube:'', mediaSource:'spotify', soundtracks:[], focusOvertime:false, focusMode:false,
     replanCutoff:'21:00', planningCooldown:5, dayCapacity:null, tomorrowPlan:null, calendarOpenings:[], calendarImports:[], activeTaskDay:null, readingNotes:[], libraryBooks:[], readingShelfRows:loadShelfRows(), readingBookends:[], finishedBooks:[], availability:[], calendarReadingTargets:[], journalTemplates:[], gardenGrowth:[], scheduleMoves:[], planHistory:[], captureArchive:[], gardenReminderDismissals:[],contextReminders:[],
     shutdownSteps:[{id:'notes',text:'Clear the note inbox'},{id:'tomorrow',text:'Choose tomorrow’s first task'}],shutdownProgress:null,recapOpen:null,readingCollections:[],mistakes:[],studyQuestions:[],
     taskBundles:[],activeBundle:null,weeklyDecision:null,weeklyTrials:[],weeklyReflections:[],gardenLooks:[],gardenDesign:loadGardenDesign(),gardenLayouts:[],gardenArrangements:[],gardenActivityLayouts:{},focusSetups:[],lastFocusSetupId:'',postcardViewpoints:[],breakIdeas:[],courseSessions:[],notePins:[],noteAreas:[],
@@ -622,6 +623,7 @@ export function loadState(storage) {
     base.settings.taskBoardCollapsed=raw.settings?.taskBoardCollapsed===true;
     base.settings.sidebarLayout=loadSidebarLayout(raw.settings?.sidebarLayout);
     base.settings.favoriteTaskColors=loadFavoriteTaskColors(raw.settings?.favoriteTaskColors);
+    base.settings.calendarZoom=loadCalendarZoom(raw.settings?.calendarZoom);
     base.settings.promptAliases=loadPromptAliases(raw.settings?.promptAliases);
     base.settings.namedPromptHistory=loadNamedPromptHistory(raw.settings?.namedPromptHistory);
     if(Object.hasOwn(gardenPropCategories,raw.settings?.studioPropCategory))base.settings.studioPropCategory=raw.settings.studioPropCategory;

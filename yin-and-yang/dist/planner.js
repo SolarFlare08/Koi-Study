@@ -1512,6 +1512,7 @@ export function installPlanner({root,storage,getState,commit,saveSidebarLayout,s
     $('#planner-board-tools').hidden=sectionView||standalone||calendar||(view!=='upcoming'&&layout!=='month');
     $('#calendar-toolbar').hidden=!standalone&&!calendar;
     $('#calendar-activity-mode').hidden=!standalone;
+    $('#calendar-zoom-controls').hidden=!standalone||!calendar;
     $('#calendar-next-work').hidden=!standalone||actual;
     $('#actual-calendar-message').hidden=layer==='planned';
     $('#planner-display').hidden=actual||sectionView&&view!=='search';

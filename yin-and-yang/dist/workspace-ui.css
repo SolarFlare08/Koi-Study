@@ -809,3 +809,15 @@
   background: var(--surface-button); color: var(--surface-button-ink,var(--surface-field));
 }
 
+#calendar-zoom-controls {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px; border: 1px solid var(--surface-control-line); border-radius: 8px;
+  background: var(--surface-field); color: var(--surface-ink); white-space: nowrap;
+}
+#calendar-zoom-controls > span { padding-inline: 5px 2px; color: var(--surface-muted); font-size: 11px; }
+#calendar-zoom-controls button {
+  min-width: 29px; min-height: 28px; padding: 3px 6px; border-radius: 5px; font-size: 15px; line-height: 1;
+}
+#calendar-zoom-controls button[data-calendar-zoom="reset"] { min-width: 49px; font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
+#calendar-zoom-controls button:not(:disabled):is(:hover,:focus-visible) { background: var(--surface-raised); }
+

@@ -1542,6 +1542,16 @@ test('Reading keeps standalone library books, fractional reviews and rereads in 
   assert.equal(edit.changes.finishedBooks[0].rating,6);
 });
 
+test('Calendar timeline zoom persists with Settings backups and validates old or unknown values',()=>{
+  const state=freshState();
+  assert.equal(state.settings.calendarZoom,100);
+  state.settings.calendarZoom=200;
+  assert.equal(loadState({getItem:()=>JSON.stringify(state)}).settings.calendarZoom,200);
+  assert.equal(readBackup(JSON.stringify(createBackup(state,memoryStorage(),[]))).state.settings.calendarZoom,200);
+  state.settings.calendarZoom=999;
+  assert.equal(loadState({getItem:()=>JSON.stringify(state)}).settings.calendarZoom,100);
+});
+
 test('pinned task colors normalize and deduplicate custom hex values and survive settings backups',()=>{
   const state=freshState();
   assert.deepEqual(state.settings.favoriteTaskColors,[]);
